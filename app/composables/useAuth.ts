@@ -1,5 +1,5 @@
 import type { Auth, AuthData } from 'home-assistant-js-websocket'
-import { ERR_CANNOT_CONNECT, ERR_INVALID_AUTH, ERR_INVALID_HTTPS_TO_HTTP, getAuth } from 'home-assistant-js-websocket'
+import { ERR_CANNOT_CONNECT, ERR_INVALID_AUTH, ERR_INVALID_AUTH_CALLBACK, ERR_INVALID_HTTPS_TO_HTTP, getAuth } from 'home-assistant-js-websocket'
 
 // Signing in works as in the dashboard: Home Assistant's own OAuth flow, with this app's URL
 // as the client ID, and the tokens kept in this browser's localStorage. The app's server
@@ -50,9 +50,26 @@ function describe(err: unknown) {
     return `Can't reach Home Assistant at ${hassUrl()}.`
   if (err === ERR_INVALID_HTTPS_TO_HTTP)
     return 'This page is HTTPS, so Home Assistant must be too.'
+  if (err === ERR_INVALID_AUTH_CALLBACK)
+    return 'The sign-in didn\'t finish. Try again.'
   return err instanceof Error
     ? err.message
-    : String(err)
+    : `Sign-in error ${String(err)}`
+}
+
+/**
+ * Re-encode the OAuth callback's query before the library reads it.
+ *
+ * Home Assistant sends `state` back with its base64 "=" padding as a bare "=". The library
+ * (home-assistant-js-websocket 9.9.0, parseQuery) splits each "key=value" on every "=", drops
+ * the padding, and then rejects the callback (ERR_INVALID_AUTH_CALLBACK) because the state no
+ * longer matches the one it stored. Whether a state is padded depends on the app's URL length:
+ * this app's is, the dashboard's isn't. Percent-encoding the values keeps the "=" intact.
+ */
+function fixCallbackQuery() {
+  const params = new URLSearchParams(location.search)
+  const query = [...params].map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
+  history.replaceState(null, '', `${location.pathname}?${query}`)
 }
 
 /** A current access token, refreshed when it has expired. */
@@ -96,6 +113,8 @@ async function start() {
     return
   started = true
   const callback = new URLSearchParams(location.search).has('auth_callback')
+  if (callback)
+    fixCallbackQuery()
   if (callback || await loadTokens()) {
     try {
       auth = await getAuth({
@@ -103,13 +122,17 @@ async function start() {
         saveTokens,
         loadTokens,
       })
-      if (callback) // drop the OAuth code from the address bar
-        history.replaceState(null, '', location.pathname)
     }
     catch (err) {
       error.value = describe(err)
       status.value = 'error'
       return
+    }
+    finally {
+      // The code is single-use: drop it from the address bar whether it worked or not, so a
+      // reload or another "Sign in" click starts afresh instead of replaying it.
+      if (callback)
+        history.replaceState(null, '', location.pathname)
     }
   }
   else if (!import.meta.dev) {
