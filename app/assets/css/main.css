@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/* An installed tablet shouldn't rubber-band or select text on long presses. */
+html {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}

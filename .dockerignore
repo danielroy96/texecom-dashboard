@@ -1,0 +1,12 @@
+.git
+.github
+.claude
+node_modules
+.nuxt
+.output
+.data
+.cache
+dist
+.env
+.env.*
+*.log

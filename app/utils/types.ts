@@ -1,0 +1,107 @@
+// The gateway's JSON, as texecom-service serves it (its README documents the API).
+
+export type FieldKind = 'text' | 'enum' | 'int' | 'bool' | 'bitmask' | 'secret'
+
+export interface FieldOption {
+  value: number
+  label: string
+}
+
+export interface Field {
+  key: string
+  label: string
+  help?: string
+  kind: FieldKind
+  size: number
+  options?: FieldOption[]
+  min?: number
+  max?: number
+  unit?: string
+  status: 'verified' | 'inferred'
+  writable: boolean
+}
+
+export interface Resource {
+  key: string
+  label: string
+  count: number
+  first: number
+  fields: Field[]
+}
+
+export interface Schema {
+  panel: string
+  firmware: string
+  writes: boolean
+  resources: Resource[]
+}
+
+export type FieldValue = string | number | boolean | number[]
+export type Values = Record<string, FieldValue>
+
+export interface Item {
+  number: number
+  values: Values
+}
+
+export interface PanelInfo {
+  link: boolean
+  panel: { model: string, zones: number, firmware: string } | null
+  memory_map: { panel: string, firmware: string } | null
+  udl: { logged_in: boolean, banner: string }
+  writes: boolean
+}
+
+export interface AreaState {
+  state: string | null
+  ready: boolean | null
+  reset_required: boolean | null
+}
+
+export interface ZoneState {
+  name: string
+  type: number
+  type_name: string
+  areas: number
+  active: boolean | null
+  condition?: 'secure' | 'active' | 'tamper' | 'short'
+  fault?: boolean
+  bypassed?: boolean
+  masked?: boolean
+  alarmed?: boolean
+  failed_test?: boolean
+}
+
+export interface Power {
+  panel_voltage: number
+  battery_voltage: number
+  panel_current_ma: number
+  battery_current_ma: number
+}
+
+export interface StateSnapshot {
+  link: boolean
+  panel: PanelInfo['panel']
+  areas: Record<string, AreaState>
+  zones: Record<string, ZoneState>
+  users: Record<string, string>
+  power: Power | null
+  conditions: { mains: boolean | null, tampers: string[], faults: string[] }
+}
+
+export interface LogEntry {
+  slot?: number
+  code: number
+  name: string
+  group: number
+  parameter: number
+  areas: number
+  panel_time: string
+}
+
+export type PanelEvent
+  = | ({ type: 'zone', zone: number, active: boolean } & Omit<Partial<ZoneState>, 'type'>)
+    | { type: 'area', area: number, state: string }
+    | { type: 'user', user: number, name: string | null, method: string }
+    | ({ type: 'log' } & LogEntry)
+    | ({ type: 'power', mains: boolean | null } & Power)

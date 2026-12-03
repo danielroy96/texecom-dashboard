@@ -1,0 +1,122 @@
+import type { LogEntry, PanelEvent, PanelInfo, Schema, StateSnapshot } from '~/utils/types'
+
+// One live view of the panel for the whole app: identity, Connect state, the memory map's
+// schema, and the gateway's event stream (kept running, reconnecting on its own).
+
+const info = shallowRef<PanelInfo | null>(null)
+const state = ref<StateSnapshot | null>(null)
+const schema = shallowRef<Schema | null>(null)
+const recent = ref<Array<PanelEvent & { at: Date }>>([])
+const streaming = ref(false)
+const loadError = ref<string | null>(null)
+let started = false
+
+function apply(ev: PanelEvent) {
+  recent.value = [
+    {
+      ...ev,
+      at: new Date(),
+    },
+    ...recent.value,
+  ].slice(0, 50)
+  const s = state.value
+  if (!s)
+    return
+  if (ev.type === 'zone' && s.zones[ev.zone]) {
+    // The event's `type` is "zone", not the zone's type: keep the zone's own.
+    const { type: _event, zone, ...live } = ev
+    s.zones[zone] = {
+      ...s.zones[zone]!,
+      ...live,
+    }
+  }
+  else if (ev.type === 'area' && s.areas[ev.area]) {
+    s.areas[ev.area]!.state = ev.state
+  }
+  else if (ev.type === 'power') {
+    s.power = ev
+  }
+}
+
+/** Reads server-sent events with fetch (EventSource can't send the sign-in header). */
+async function stream(token: () => Promise<string>) {
+  for (;;) {
+    try {
+      const res = await fetch('/api/events', {
+        headers: { Authorization: `Bearer ${await token()}` },
+      })
+      if (!res.ok || !res.body)
+        throw new Error(`event stream: ${res.status}`)
+      streaming.value = true
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+      let buf = ''
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done)
+          break
+        buf += value
+        let end = buf.indexOf('\n\n')
+        while (end >= 0) {
+          const data = buf.slice(0, end).split('\n').find(l => l.startsWith('data: '))
+          if (data)
+            apply(JSON.parse(data.slice(6)) as PanelEvent)
+          buf = buf.slice(end + 2)
+          end = buf.indexOf('\n\n')
+        }
+      }
+    }
+    catch {
+      // dropped or refused: wait, then try again
+    }
+    streaming.value = false
+    await new Promise(r => setTimeout(r, 5000))
+  }
+}
+
+export function usePanel() {
+  const { api } = useApi()
+  const { token } = useAuth()
+
+  async function refresh() {
+    try {
+      const [i, s] = await Promise.all([
+        api<PanelInfo>('panel'),
+        api<StateSnapshot>('state'),
+      ])
+      info.value = i
+      state.value = s
+      if (!schema.value && i.memory_map)
+        schema.value = await api<Schema>('schema')
+      loadError.value = null
+    }
+    catch (err) {
+      loadError.value = (err as Error).message
+    }
+  }
+
+  async function start() {
+    if (started)
+      return
+    started = true
+    await refresh()
+    void stream(token)
+    setInterval(refresh, 60_000) // power and anything the stream can't carry
+  }
+
+  async function log(fresh = false): Promise<LogEntry[]> {
+    const res = await api<{ entries: LogEntry[] }>(`log${fresh ? '?fresh=1' : ''}`)
+    return res.entries
+  }
+
+  return {
+    info,
+    state,
+    schema,
+    recent,
+    streaming,
+    loadError,
+    start,
+    refresh,
+    log,
+  }
+}

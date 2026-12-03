@@ -1,0 +1,69 @@
+# texecom-dashboard
+
+Read and change the Texecom alarm panel's settings in a browser, instead of on its keypad. Nuxt 4 + Nuxt UI, talking to the panel through [texecom-service](https://github.com/danielroy96/texecom-service)'s gateway.
+
+- **Overview:** each area's state and whether it's ready to set; the zones in use and what they see right now; mains and battery; and live events as they happen.
+- **Settings:** zones, areas, users, keypads and keypad messages. Each page is built from the service's memory map (`/v1/schema`), so a field added there appears here with no change to the app.
+- **Event log:** the panel's own record of its last 500 events, searchable, with CSV export.
+
+## How changes work
+
+Nothing you edit goes to the panel straight away.
+
+1. **Staged:** edits collect as staged changes, and the header counts them.
+2. **Reviewed:** "Review and send" lists every change, before and after.
+3. **Sent:** each item goes with the values it had when you started editing. If someone changed it at the keypad in the meantime, the service refuses it and the review says so.
+
+**What can change:** only fields whose memory location has been checked against the real panel can be edited. The rest show read-only, marked "Unconfirmed". The service also refuses any change while the alarm is set, and stays read-only until `gateway.writes` is turned on in the lab repo's `stacks/texecom/config.yml`.
+
+**What's never shown:** user codes, only whether one is set. The service never sends them out.
+
+## Signing in
+
+**The browser** signs in to Home Assistant itself, as the dashboard does: HA's own OAuth flow, with this app's URL as the client ID, and the tokens kept in the browser's `localStorage`.
+
+**The app's server** checks every API call. The browser sends its HA access token, and the server asks Home Assistant whose it is (`auth/current_user` over HA's websocket API). Only **HA admins** get through; the answer is cached for 5 minutes. The gateway's own token stays on the server.
+
+Two things on the Home Assistant side:
+
+1. **CORS:** in Settings → System → Network, add the app's origin (`https://texecom-dashboard.lab.danroy.uk`, and `http://localhost:3000` for development), then click **Confirm**.
+2. **Reachability:** the app's server must reach HA (`NUXT_HA_INTERNAL_URL`) to check sign-ins. On the apps VM that needs a firewall rule (lab repo: `infra/tofu/proxmox/apps.tf`).
+
+## Develop
+
+You don't need the real alarm. Run texecom-service's simulated panel and the service, then this:
+
+```bash
+# in texecom-service
+go run ./cmd/fake-panel -listen 127.0.0.1:10001 -password devpw -activity 10s
+CONFIG=config.yml UDL_PASSWORD=devpw MQTT_PASSWORD=x GATEWAY_TOKEN=dev go run ./cmd/texecom-service
+
+# here
+mise install
+npm install
+NUXT_GATEWAY_TOKEN=dev NUXT_DEV_SKIP_AUTH=true npm run dev   # http://localhost:3000
+```
+
+`NUXT_DEV_SKIP_AUTH=true` skips the Home Assistant check, so you don't need HA running. It only works in `npm run dev`: production builds ignore it and always check. To try sending changes, set `gateway.writes: true` in the service's local `config.yml`. It's the simulator, so nothing real changes.
+
+`npm run lint` (antfu's config; `npm run lint:fix` to fix) and `npm run typecheck`.
+
+## Configuration
+
+| Variable | | Default |
+|---|---|---|
+| `NUXT_GATEWAY_URL` | texecom-service's gateway | `http://127.0.0.1:8710` |
+| `NUXT_GATEWAY_TOKEN` | its `GATEWAY_TOKEN` (secret) | |
+| `NUXT_HA_INTERNAL_URL` | Home Assistant, as the server reaches it | `http://192.168.0.11` |
+| `NUXT_PUBLIC_HA_URL` | Home Assistant, as the browser reaches it; build-time default in the `Dockerfile` | `https://ha.lab.danroy.uk` |
+
+## Build and deploy
+
+`npm run build` gives a Node server in `.output`. The container runs it as an unprivileged user on plain HTTP port 8080, with `/healthz`. Caddy on the lab VM terminates TLS.
+
+Every push to `main` deploys it (lab repo: ADR 0003 and `docs/apps.md`):
+
+1. **Build:** `.github/workflows/build.yml` (the lab's template) builds the `Dockerfile` on GitHub's runners and pushes `ghcr.io/danielroy96/texecom-dashboard:main` and `:sha-<commit>`.
+2. **Deploy:** Komodo notices the new `:main` and redeploys on the apps VM within about 11 minutes.
+
+The app is served at <https://texecom-dashboard.lab.danroy.uk>, on the LAN and over Tailscale only.

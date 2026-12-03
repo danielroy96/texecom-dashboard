@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "texecom-dashboard",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "NUXT_GATEWAY_URL=${NUXT_GATEWAY_URL:-http://127.0.0.1:8710} NUXT_GATEWAY_TOKEN=${NUXT_GATEWAY_TOKEN:-dev} NUXT_DEV_SKIP_AUTH=${NUXT_DEV_SKIP_AUTH:-true} mise exec -- npm run dev"],
+      "port": 3000
+    }
+  ]
+}

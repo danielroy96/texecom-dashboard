@@ -1,0 +1,141 @@
+<script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
+import type { Item, Resource } from '~/utils/types'
+
+// One kind of setting (zones, users...), built from the service's schema: a table of every
+// item, and an editor for the one you pick.
+
+const route = useRoute()
+const { schema } = usePanel()
+const { api } = useApi()
+const { current, find, savedAt } = useChanges()
+
+const resource = computed<Resource | undefined>(() => schema.value?.resources.find(r => r.key === route.params.resource))
+const view = computed(() => viewFor(String(route.params.resource)))
+const items = ref<Item[]>([])
+const loading = ref(false)
+const error = ref<string | null>(null)
+const onlyInUse = ref(true)
+const selected = ref<Item | null>(null)
+
+async function load(fresh = false) {
+  if (!resource.value)
+    return
+  loading.value = true
+  try {
+    const res = await api<{ items: Item[] }>(`config/${resource.value.key}${fresh ? '?fresh=1' : ''}`)
+    items.value = res.items
+    if (selected.value)
+      selected.value = res.items.find(i => i.number === selected.value!.number) ?? null
+    error.value = null
+  }
+  catch (err) {
+    error.value = (err as Error).message
+  }
+  finally {
+    loading.value = false
+  }
+}
+watch(resource, () => {
+  items.value = []
+  selected.value = null
+  void load()
+}, { immediate: true })
+
+watch(savedAt, () => load(true)) // show what the panel now holds
+
+const single = computed(() => resource.value?.count === 1)
+const shown = computed(() => {
+  const inUse = view.value.inUse
+  return onlyInUse.value && inUse
+    ? items.value.filter(i => inUse(i.values))
+    : items.value
+})
+
+const columns = computed<TableColumn<Item>[]>(() => {
+  const r = resource.value
+  if (!r)
+    return []
+  return [
+    {
+      accessorKey: 'number',
+      header: '#',
+      meta: {
+        class: { td: 'w-12 tabular-nums text-muted' },
+      },
+    },
+    ...view.value.columns.map(key => r.fields.find(f => f.key === key)).filter(f => !!f).map(f => ({
+      id: f.key,
+      header: f.label,
+      cell: ({ row }: { row: { original: Item } }) => {
+        const shownValue = formatValue(f, current(r.key, row.original, f.key))
+        const staged = find(r.key, row.original.number)?.after[f.key] !== undefined
+        return staged
+          ? `${shownValue} •`
+          : shownValue
+      },
+    })),
+  ]
+})
+
+const editorOpen = computed({
+  get: () => !!selected.value,
+  set: (v) => {
+    if (!v)
+      selected.value = null
+  },
+})
+</script>
+
+<template>
+  <div v-if="!resource" class="py-24 text-center text-muted">
+    {{ schema ? 'No such setting.' : 'Loading…' }}
+  </div>
+  <div v-else class="space-y-4">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 class="flex items-center gap-2 text-xl font-semibold text-highlighted">
+          <UIcon :name="view.icon" class="size-5" />
+          {{ resource.label }}
+        </h1>
+        <p class="mt-1 text-sm text-muted">
+          {{ view.description }}
+        </p>
+      </div>
+      <div class="flex items-center gap-3">
+        <USwitch v-if="view.inUse && !single" v-model="onlyInUse" :label="view.inUseLabel" />
+        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
+      </div>
+    </div>
+
+    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
+
+    <UCard v-if="single">
+      <div v-if="!items[0]" class="flex justify-center py-12">
+        <UIcon name="i-lucide-loader" class="size-6 animate-spin text-dimmed" />
+      </div>
+      <ItemEditor v-else :resource="resource" :item="items[0]" />
+    </UCard>
+
+    <UCard v-else :ui="{ body: 'p-0 sm:p-0' }">
+      <UTable
+        :data="shown"
+        :columns="columns"
+        :loading="loading && !items.length"
+        class="cursor-pointer"
+        :empty="loading ? 'Reading the panel…' : 'Nothing here.'"
+        @select="(_e: Event, row: { original: Item }) => (selected = row.original)"
+      />
+    </UCard>
+
+    <USlideover
+      v-model:open="editorOpen"
+      :title="selected ? view.title(selected.number, selected.values) : ''"
+      description="Changes are staged until you review and send them."
+    >
+      <template #body>
+        <ItemEditor v-if="selected" :resource="resource" :item="selected" />
+      </template>
+    </USlideover>
+  </div>
+</template>
