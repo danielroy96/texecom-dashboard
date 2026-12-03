@@ -55,7 +55,7 @@ NUXT_GATEWAY_TOKEN=dev NUXT_DEV_SKIP_AUTH=true npm run dev   # http://localhost:
 | `NUXT_GATEWAY_URL` | texecom-service's gateway | `http://127.0.0.1:8710` |
 | `NUXT_GATEWAY_TOKEN` | its `GATEWAY_TOKEN` (secret) | |
 | `NUXT_HA_INTERNAL_URL` | Home Assistant, as the server reaches it | `http://192.168.0.11` |
-| `NUXT_PUBLIC_HA_URL` | Home Assistant, as the browser reaches it; build-time default in the `Dockerfile` | `https://ha.lab.danroy.uk` |
+| `NUXT_PUBLIC_HA_URL` | Home Assistant, as the browser reaches it; the image sets it (read when the server starts, not at build) | `https://ha.lab.danroy.uk` |
 
 ## Build and deploy
 
