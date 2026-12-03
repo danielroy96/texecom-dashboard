@@ -19,6 +19,8 @@ export interface Field {
   unit?: string
   status: 'verified' | 'inferred'
   writable: boolean
+  /** Only applies to items where another field has this value (wiring: wired zones only). */
+  when?: { field: string, equals: FieldValue }
 }
 
 export interface Resource {

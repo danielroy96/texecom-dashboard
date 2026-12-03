@@ -35,6 +35,11 @@ export const AREA_STATES: Record<string, { label: string, color: 'success' | 'wa
   triggered: { label: 'Alarm', color: 'error', icon: 'i-lucide-siren' },
 }
 
+/** Whether a field applies to an item (see Field.when). */
+export function applies(field: Field, values: Values) {
+  return !field.when || values[field.when.field] === field.when.equals
+}
+
 export function areaLetter(n: number) {
   return String.fromCharCode(64 + n)
 }
@@ -58,7 +63,7 @@ export const VIEWS: Record<string, ResourceView> = {
       'type',
       'areas',
       'chime',
-      'omittable',
+      'attributes_1',
     ],
     inUse: v => v.type !== 0,
     inUseLabel: 'In use',

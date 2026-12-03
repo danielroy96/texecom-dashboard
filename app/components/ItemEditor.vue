@@ -13,7 +13,7 @@ const title = computed(() => view.value.title(props.item.number, props.item.valu
 <template>
   <div class="space-y-5">
     <FieldControl
-      v-for="field in resource.fields"
+      v-for="field in resource.fields.filter(f => applies(f, item.values))"
       :key="field.key"
       :field="field"
       :value="current(resource.key, item, field.key)"
