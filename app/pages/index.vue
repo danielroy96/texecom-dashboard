@@ -62,6 +62,8 @@ function describe(ev: PanelEvent) {
   </div>
   <div v-else class="grid gap-4 lg:grid-cols-3">
     <div class="space-y-4 lg:col-span-2">
+      <KeypadCard />
+
       <UCard>
         <template #header>
           <h2 class="font-semibold text-highlighted">

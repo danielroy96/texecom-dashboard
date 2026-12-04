@@ -1,0 +1,315 @@
+<script setup lang="ts">
+// The overview's keypad, drawn like the Premier Elite LCD keypad on the wall: what its screen
+// shows right now (read from the panel every second while this is on screen), its indicators
+// worked out from the panel's state, and its keys. Pressing keys from here isn't turned on yet.
+//
+// Everything is placed in percentages of the case, measured from a photo of the real keypad,
+// and sized in container units, so it keeps the real proportions at any width.
+
+const { screen, error, connected, paused } = useDisplay()
+const { state } = usePanel()
+
+// Only areas with zones: an empty area never reads ready, which would keep the light off.
+const areaStates = computed(() => {
+  const used = Object.values(state.value?.zones ?? {}).reduce((mask, z) => mask | z.areas, 0)
+  return Object.entries(state.value?.areas ?? {})
+    .filter(([n]) => used & (1 << (Number(n) - 1)))
+    .map(([, a]) => a)
+})
+const indicators = computed(() => {
+  const mains = state.value?.conditions.mains
+  const armed = areaStates.value.some(a => a.state?.startsWith('armed') || a.state === 'arming')
+  const alarm = areaStates.value.some(a => a.state === 'triggered')
+  const ready = !armed && areaStates.value.length > 0 && areaStates.value.every(a => a.ready !== false)
+  return [
+    {
+      icon: 'i-lucide-power',
+      top: '14.3%',
+      on: mains !== false,
+      blink: mains === false,
+      hint: mains === false
+        ? 'Power: on battery'
+        : 'Power: mains on',
+    },
+    {
+      icon: 'i-lucide-house',
+      top: '22.7%',
+      on: armed || alarm,
+      blink: alarm,
+      hint: alarm
+        ? 'Alarm'
+        : armed ? 'Armed' : 'Unarmed',
+    },
+    {
+      icon: 'i-lucide-check',
+      top: '30.8%',
+      on: ready,
+      blink: false,
+      hint: ready ? 'Ready to arm' : 'Not ready',
+    },
+  ]
+})
+
+const status = computed(() => {
+  if (paused.value)
+    return { text: 'Paused', detail: 'Not reading the panel while this tab is in the background.', colour: 'neutral' as const }
+  if (error.value)
+    return { text: 'The keypad isn\'t answering', detail: error.value, colour: 'warning' as const }
+  if (screen.value && connected.value)
+    return { text: 'Live', detail: 'Read from the panel every second while this page is open.', colour: 'success' as const }
+  return { text: 'Connecting', detail: 'Waiting for the panel…', colour: 'neutral' as const }
+})
+
+interface Key { label?: string, letters?: string, icon?: string, name: string, col: number, row: number, rows?: number }
+// Columns 1-3 are the number pad; column 4 is a gap; 5 and 6 are the function keys.
+const keys: Key[] = [
+  {
+    label: '1',
+    name: '1',
+    col: 1,
+    row: 1,
+  },
+  {
+    label: '2',
+    letters: 'abc',
+    name: '2',
+    col: 2,
+    row: 1,
+  },
+  {
+    label: '3',
+    letters: 'def',
+    name: '3',
+    col: 3,
+    row: 1,
+  },
+  {
+    label: '4',
+    letters: 'ghi',
+    name: '4',
+    col: 1,
+    row: 2,
+  },
+  {
+    label: '5',
+    letters: 'jkl',
+    name: '5',
+    col: 2,
+    row: 2,
+  },
+  {
+    label: '6',
+    letters: 'mno',
+    name: '6',
+    col: 3,
+    row: 2,
+  },
+  {
+    label: '7',
+    letters: 'pqrs',
+    name: '7',
+    col: 1,
+    row: 3,
+  },
+  {
+    label: '8',
+    letters: 'tuv',
+    name: '8',
+    col: 2,
+    row: 3,
+  },
+  {
+    label: '9',
+    letters: 'wxyz',
+    name: '9',
+    col: 3,
+    row: 3,
+  },
+  {
+    icon: 'i-lucide-check',
+    name: 'Yes',
+    col: 1,
+    row: 4,
+  },
+  {
+    label: '0',
+    letters: '⎵',
+    name: '0',
+    col: 2,
+    row: 4,
+  },
+  {
+    icon: 'i-lucide-x',
+    name: 'No',
+    col: 3,
+    row: 4,
+  },
+  {
+    icon: 'i-lucide-house',
+    name: 'Area',
+    col: 5,
+    row: 1,
+  },
+  {
+    icon: 'i-lucide-music',
+    name: 'Chime',
+    col: 5,
+    row: 2,
+  },
+  {
+    icon: 'i-lucide-house-plus',
+    name: 'Part arm',
+    col: 5,
+    row: 3,
+  },
+  {
+    icon: 'i-lucide-door-open',
+    name: 'Omit',
+    col: 5,
+    row: 4,
+  },
+  {
+    icon: 'i-lucide-rotate-ccw',
+    name: 'Reset',
+    col: 6,
+    row: 1,
+  },
+  {
+    name: 'Up and down',
+    col: 6,
+    row: 2,
+    rows: 2,
+  },
+  {
+    icon: 'i-lucide-menu',
+    name: 'Menu',
+    col: 6,
+    row: 4,
+  },
+]
+
+// The keypad is a physical object: the same colours in light and dark mode.
+const casing = {
+  aspectRatio: '404 / 308',
+  containerType: 'inline-size',
+  background: 'linear-gradient(180deg, #f7f6f1 0%, #ecebe5 100%)',
+  boxShadow: '0 1px 2px rgb(0 0 0 / 0.25), 0 8px 24px rgb(0 0 0 / 0.18), inset 0 1px 0 #fff',
+}
+const bezel = {
+  left: '1.5%',
+  top: '2.6%',
+  width: '97%',
+  height: '35.7%',
+  background: '#1b1d22',
+  boxShadow: 'inset 0 0.3cqw 0.8cqw rgb(0 0 0 / 0.6)',
+}
+const keyStyle = {
+  background: 'linear-gradient(180deg, #ffffff 0%, #eef0f6 100%)',
+  color: '#1f2a5a',
+  boxShadow: '0 0 0 0.35cqw #5a74ff, 0 0 1.6cqw 0.2cqw rgb(70 100 255 / 0.55), 0 0.2cqw 0.2cqw rgb(0 0 0 / 0.2)',
+}
+const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 255 / 0.9)' }
+</script>
+
+<template>
+  <UCard>
+    <template #header>
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold text-highlighted">
+          Keypad
+        </h2>
+        <UTooltip :text="status.detail">
+          <UBadge :color="status.colour" variant="subtle" :label="status.text" />
+        </UTooltip>
+      </div>
+    </template>
+
+    <div class="relative mx-auto w-full max-w-md rounded-lg ring-1 ring-black/10 select-none" :style="casing">
+      <!-- The black border around the screen -->
+      <div class="absolute rounded-md" :style="bezel" />
+      <div class="absolute" :style="{ left: '11.9%', top: '9.1%', width: '73.5%', height: '22.1%' }">
+        <KeypadLcd :raw="screen?.raw" :lines="screen?.lines ?? null" :dim="!screen || !!error || paused" />
+      </div>
+
+      <!-- Its three indicators, down the right -->
+      <UTooltip v-for="i in indicators" :key="i.icon" :text="i.hint">
+        <UIcon
+          :name="i.icon"
+          class="absolute -translate-1/2"
+          :class="i.blink ? 'animate-pulse' : ''"
+          :style="{
+            left: '91%',
+            top: i.top,
+            width: '3.6cqw',
+            height: '3.6cqw',
+            ...(i.on ? { color: '#eef2ff', filter: 'drop-shadow(0 0 0.6cqw rgb(120 150 255 / 0.9))' } : { color: '#6b7080' }),
+          }"
+        />
+      </UTooltip>
+
+      <!-- Along the bottom of the border: PROX, two lights and the maker's name -->
+      <div
+        class="absolute flex -translate-y-1/2 items-center font-semibold"
+        :style="{ left: '6%', top: '34.3%', gap: '0.8cqw', fontSize: 'max(2.4cqw, 8px)', color: '#b9bcc6', letterSpacing: '0.1em' }"
+      >
+        <UIcon name="i-lucide-nfc" :style="{ width: '2.9cqw', height: '2.9cqw' }" />
+        PROX
+      </div>
+      <div
+        v-for="(light, n) in [{ icon: 'i-lucide-house', left: '28.5%' }, { icon: 'i-lucide-move-up-right', left: '68.5%' }]"
+        :key="n"
+        class="absolute flex -translate-y-1/2 items-center"
+        :style="{ left: light.left, top: '34.3%', gap: '1.4cqw' }"
+        aria-hidden="true"
+      >
+        <UIcon :name="light.icon" :style="{ width: '2.8cqw', height: '2.8cqw', color: '#b9bcc6' }" />
+        <span class="rounded-full" :style="{ width: '1.3cqw', height: '1.3cqw', ...blueLed }" />
+      </div>
+      <div
+        class="absolute -translate-1/2 font-bold"
+        :style="{ left: '50%', top: '34.3%', fontSize: '3.6cqw', color: '#e6e7eb', letterSpacing: '0.01em' }"
+      >
+        Texecom
+      </div>
+
+      <!-- The keys -->
+      <div
+        class="absolute grid"
+        :style="{
+          left: '8.4%',
+          top: '47.4%',
+          width: '82.4%',
+          height: '41.9%',
+          gridTemplateColumns: '1fr 1fr 1fr 0.25fr 1fr 1fr',
+          gridTemplateRows: 'repeat(4, 1fr)',
+          columnGap: '3.6cqw',
+          rowGap: '2.6cqw',
+        }"
+      >
+        <button
+          v-for="k in keys"
+          :key="k.name"
+          type="button"
+          disabled
+          :aria-label="k.name"
+          :title="`${k.name} (pressing keys from here comes next)`"
+          class="flex cursor-not-allowed items-center justify-center rounded-md"
+          :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span ${k.rows ?? 1}`, gap: '0.8cqw' }"
+        >
+          <span v-if="k.rows === 2" class="flex h-full flex-col items-center justify-around" :style="{ padding: '1.5cqw 0' }">
+            <UIcon name="i-lucide-triangle" :style="{ width: '3cqw', height: '3cqw', fill: 'currentColor' }" />
+            <UIcon name="i-lucide-triangle" class="rotate-180" :style="{ width: '3cqw', height: '3cqw', fill: 'currentColor' }" />
+          </span>
+          <UIcon v-else-if="k.icon" :name="k.icon" :style="{ width: '3.6cqw', height: '3.6cqw' }" />
+          <template v-else>
+            <span class="font-semibold" :style="{ fontSize: '3.4cqw' }">{{ k.label }}</span>
+            <span class="leading-none opacity-70" :style="{ fontSize: 'max(2cqw, 8px)' }">{{ k.letters }}</span>
+          </template>
+        </button>
+      </div>
+
+      <!-- The fold-down flap along the bottom -->
+      <div class="absolute" :style="{ left: '4%', right: '4%', top: '93.5%', height: '0.3cqw', background: 'rgb(0 0 0 / 0.08)' }" />
+    </div>
+  </UCard>
+</template>

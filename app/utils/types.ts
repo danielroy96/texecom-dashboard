@@ -120,3 +120,17 @@ export type PanelEvent
     | { type: 'user', user: number, name: string | null, method: string }
     | ({ type: 'log' } & LogEntry)
     | ({ type: 'power', mains: boolean | null } & Power)
+
+/** What the keypad shows: two lines of 16 characters. */
+export interface Screen {
+  lines: [string, string]
+  /** The 32 bytes in hex, for characters the text can't show. */
+  raw: string
+  source: 'connect' | 'udl'
+  at: string
+}
+
+export interface DisplayUpdate {
+  screen?: Screen
+  error?: string
+}
