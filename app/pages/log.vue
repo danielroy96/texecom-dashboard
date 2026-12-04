@@ -2,9 +2,27 @@
 import type { TableColumn } from '@nuxt/ui'
 import type { Item, LogEntry } from '~/utils/types'
 
-// The panel's own stored event log (the last 500 events), newest first, searchable.
+// The panel's own stored logs (system, mandatory, alarm), newest first, searchable.
 
-const { log, state } = usePanel()
+const { log, state, schema } = usePanel()
+const route = useRoute()
+const router = useRouter()
+
+const ABOUT: Record<string, string> = {
+  system: 'Everything that happens: codes entered, arming, alarms, faults and setting changes.',
+  mandatory: 'The events EN 50131 says must be kept: arming and disarming, alarms, tampers, mains failures, code and setting changes. Kept apart, so busy days don\'t push them out.',
+  alarm: 'Alarm and tamper events only. The panel doesn\'t keep their order, so they\'re sorted by time; events from before the clock was set after a power cut can show an earlier date.',
+}
+const logs = computed(() => schema.value?.logs ?? [
+  { key: 'system', label: 'System log', capacity: 500 },
+])
+const current = computed({
+  get: () => String(route.query.log ?? logs.value[0]?.key ?? 'system'),
+  set: (key: string) => void router.replace({
+    query: { log: key },
+  }),
+})
+const currentLog = computed(() => logs.value.find(l => l.key === current.value))
 const { api } = useApi()
 const entries = ref<LogEntry[]>([])
 const userNames = ref<Record<number, string>>({})
@@ -16,10 +34,12 @@ async function load(fresh = false) {
   loading.value = true
   try {
     const [log_, users] = await Promise.all([
-      log(fresh),
+      log(current.value, fresh),
       api<{ items: Item[] }>('config/users'),
     ])
-    entries.value = log_
+    entries.value = log_.ordered
+      ? log_.entries
+      : [...log_.entries].sort((a, b) => b.panel_time.localeCompare(a.panel_time))
     // Names from the panel's user table: the live state only knows users seen since startup.
     userNames.value = Object.fromEntries(users.items.filter(u => u.values.name).map(u => [
       u.number,
@@ -35,6 +55,10 @@ async function load(fresh = false) {
   }
 }
 onMounted(() => load())
+watch(current, () => {
+  entries.value = []
+  void load()
+})
 
 // Which log events name a zone or a user in their parameter.
 const ZONE_EVENTS = new Set([
@@ -114,7 +138,7 @@ function exportCsv() {
   }
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([`${lines.join('\n')}\n`], { type: 'text/csv' }))
-  a.download = 'alarm-log.csv'
+  a.download = `alarm-${current.value}-log.csv`
   a.click()
   URL.revokeObjectURL(a.href)
 }
@@ -126,10 +150,10 @@ function exportCsv() {
       <div>
         <h1 class="flex items-center gap-2 text-xl font-semibold text-highlighted">
           <UIcon name="i-lucide-scroll-text" class="size-5" />
-          Event log
+          Event logs
         </h1>
         <p class="mt-1 text-sm text-muted">
-          The panel's own record of the last 500 events, in panel time.
+          The panel's own records, in panel time.
         </p>
       </div>
       <div class="flex items-center gap-2">
@@ -138,6 +162,16 @@ function exportCsv() {
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
       </div>
     </div>
+    <UTabs
+      v-model="current"
+      :items="logs.map(l => ({ label: l.label, value: l.key }))"
+      :content="false"
+      variant="link"
+    />
+    <p class="text-sm text-muted">
+      {{ ABOUT[current] ?? '' }}
+      <span v-if="currentLog">It holds the last {{ currentLog.capacity }}.</span>
+    </p>
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the log" :description="error" />
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
       <UTable :data="filtered" :columns="columns" :loading="loading && !entries.length" :empty="loading ? 'Reading the panel…' : 'No events.'" />

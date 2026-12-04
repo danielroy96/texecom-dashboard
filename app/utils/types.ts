@@ -19,6 +19,10 @@ export interface Field {
   unit?: string
   status: 'verified' | 'inferred'
   writable: boolean
+  /** Where the manual and the keypad menu describe it: "Area options 05". */
+  ref?: string
+  /** Groups fields in the editor. */
+  section?: string
   /** Only applies to items where another field has this value (wiring: wired zones only). */
   when?: { field: string, equals: FieldValue }
 }
@@ -28,7 +32,15 @@ export interface Resource {
   label: string
   count: number
   first: number
+  /** Item names, when items aren't simply numbered (output banks). */
+  names?: string[]
   fields: Field[]
+}
+
+export interface LogInfo {
+  key: string
+  label: string
+  capacity: number
 }
 
 export interface Schema {
@@ -36,6 +48,7 @@ export interface Schema {
   firmware: string
   writes: boolean
   resources: Resource[]
+  logs: LogInfo[]
 }
 
 export type FieldValue = string | number | boolean | number[]

@@ -8,6 +8,8 @@ const props = defineProps<{
   field: Field
   value: FieldValue | undefined
   original: FieldValue | undefined
+  /** Mark unconfirmed fields (when the page mixes them with confirmed ones). */
+  showStatus?: boolean
 }>()
 const emit = defineEmits<{ change: [value: FieldValue] }>()
 
@@ -27,12 +29,15 @@ const bitmaskValue = computed(() => ((props.value as number[] | undefined) ?? []
     :description="field.help"
     :hint="field.kind === 'text' && field.writable ? `${field.size} characters` : undefined"
   >
-    <template v-if="field.status === 'inferred' || changed" #label>
-      <span class="flex items-center gap-2">
+    <template #label>
+      <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
         {{ field.label }}
         <UBadge v-if="changed" color="warning" variant="subtle" size="sm" label="Changed" />
-        <UTooltip v-if="field.status === 'inferred'" text="Where this lives in the panel's memory hasn't been checked yet, so it's read-only">
+        <UTooltip v-if="showStatus && field.status === 'inferred'" text="Where this lives in the panel's memory hasn't been checked yet, so it's read-only">
           <UBadge color="neutral" variant="subtle" size="sm" icon="i-lucide-flask-conical" label="Unconfirmed" />
+        </UTooltip>
+        <UTooltip v-if="field.ref" text="Its name and number in the installation manual and the keypad's programming menu">
+          <span class="text-xs font-normal text-dimmed">{{ field.ref }}</span>
         </UTooltip>
       </span>
     </template>

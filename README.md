@@ -3,8 +3,8 @@
 Read and change the Texecom alarm panel's settings in a browser, instead of on its keypad. Nuxt 4 + Nuxt UI, talking to the panel through [texecom-service](https://github.com/danielroy96/texecom-service)'s gateway.
 
 - **Overview:** each area's state and whether it's ready to set; the zones in use and what they see right now; mains and battery; and live events as they happen.
-- **Settings:** zones, areas, users, keypads and keypad messages. Each page is built from the service's memory map (`/v1/schema`), so a field added there appears here with no change to the app.
-- **Event log:** the panel's own record of its last 500 events, searchable, with CSV export.
+- **Settings,** grouped as the installation manual groups them: zones, areas, area options and arm suites; users; keypads, expanders, wireless devices and outputs; system timers, config, options, text and communications. Each page is built from the service's memory map (`/v1/schema`), so a field added there appears here with no change to the app. Fields come in the manual's sections, with the manual's name and number for each ("System config 37") so it can be found on the keypad too. Settings not yet checked against the panel are read-only and marked.
+- **Event logs:** the panel's system, mandatory and alarm logs, searchable, with CSV export.
 
 ## How changes work
 

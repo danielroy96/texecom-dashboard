@@ -7,7 +7,6 @@ const ALLOWED: Array<[string, RegExp]> = [
   ['GET', /^(panel|state|schema|log)$/],
   ['GET', /^config\/[a-z_]+(?:\/\d+)?$/],
   ['PATCH', /^config\/[a-z_]+\/\d+$/],
-  ['POST', /^raw\/read$/],
 ]
 
 export default defineEventHandler(async (event) => {

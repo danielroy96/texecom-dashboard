@@ -12,15 +12,27 @@ watch(() => auth.status.value, (s) => {
     void panel.start()
 })
 
-const nav = computed(() => [
-  [
-    { label: 'Overview', icon: 'i-lucide-gauge', to: '/' },
-  ],
-  (panel.schema.value?.resources ?? []).map(r => ({ label: r.label, icon: viewFor(r.key).icon, to: `/settings/${r.key}` })),
-  [
-    { label: 'Event log', icon: 'i-lucide-scroll-text', to: '/log' },
-  ],
-])
+// The settings in the manual's order, grouped: Detection, People, Devices, System, then logs.
+const nav = computed(() => {
+  const resources = panel.schema.value?.resources ?? []
+  return [
+    [
+      { label: 'Overview', icon: 'i-lucide-gauge', to: '/' },
+    ],
+    ...NAV_GROUPS.map(group => [
+      { label: group, type: 'label' as const },
+      ...resources.filter(r => viewFor(r.key).group === group).map(r => ({
+        label: r.label,
+        icon: viewFor(r.key).icon,
+        to: `/settings/${r.key}`,
+      })),
+    ]).filter(items => items.length > 1),
+    [
+      { label: 'Logs', type: 'label' as const },
+      { label: 'Event logs', icon: 'i-lucide-scroll-text', to: '/log' },
+    ],
+  ]
+})
 
 const area1 = computed(() => panel.state.value?.areas['1']?.state ?? null)
 const menu = computed(() => [

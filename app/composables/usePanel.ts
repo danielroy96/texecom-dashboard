@@ -103,9 +103,9 @@ export function usePanel() {
     setInterval(refresh, 60_000) // power and anything the stream can't carry
   }
 
-  async function log(fresh = false): Promise<LogEntry[]> {
-    const res = await api<{ entries: LogEntry[] }>(`log${fresh ? '?fresh=1' : ''}`)
-    return res.entries
+  /** One of the panel's logs (schema.logs), newest first when the panel keeps their order. */
+  async function log(key: string, fresh = false): Promise<{ entries: LogEntry[], ordered: boolean }> {
+    return api(`log?log=${encodeURIComponent(key)}${fresh ? '&fresh=1' : ''}`)
   }
 
   return {

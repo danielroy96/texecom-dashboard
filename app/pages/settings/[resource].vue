@@ -17,6 +17,9 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const onlyInUse = ref(true)
 const selected = ref<Item | null>(null)
+const filter = ref('')
+// When nothing on the page has been checked against the panel, say so once (it's read-only).
+const unconfirmed = computed(() => !!resource.value && resource.value.fields.every(f => f.status === 'inferred'))
 
 async function load(fresh = false) {
   if (!resource.value)
@@ -39,6 +42,7 @@ async function load(fresh = false) {
 watch(resource, () => {
   items.value = []
   selected.value = null
+  filter.value = ''
   void load()
 }, { immediate: true })
 
@@ -57,19 +61,33 @@ const columns = computed<TableColumn<Item>[]>(() => {
   if (!r)
     return []
   return [
-    {
-      accessorKey: 'number',
-      header: '#',
-      meta: {
-        class: { td: 'w-12 tabular-nums text-muted' },
-      },
-    },
-    ...view.value.columns.map(key => r.fields.find(f => f.key === key)).filter(f => !!f).map(f => ({
-      id: f.key,
-      header: f.label,
+    r.names
+      ? {
+          id: 'name',
+          header: 'Output',
+          cell: ({ row }: { row: { original: Item } }) => itemTitle(r, row.original.number, row.original.values),
+          meta: {
+            class: { td: 'whitespace-nowrap text-muted' },
+          },
+        }
+      : {
+          accessorKey: 'number',
+          header: '#',
+          meta: {
+            class: { td: 'w-12 tabular-nums text-muted' },
+          },
+        },
+    ...view.value.columns.map(([key, header]) => ({
+      field: r.fields.find(f => f.key === key),
+      header,
+    })).filter(c => !!c.field).map(({ field: f, header }) => ({
+      id: f!.key,
+      header,
       cell: ({ row }: { row: { original: Item } }) => {
-        const shownValue = formatValue(f, current(r.key, row.original, f.key))
-        const staged = find(r.key, row.original.number)?.after[f.key] !== undefined
+        if (!applies(f!, row.original.values))
+          return '—'
+        const shownValue = formatValue(f!, current(r.key, row.original, f!.key))
+        const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
         return staged
           ? `${shownValue} •`
           : shownValue
@@ -103,10 +121,20 @@ const editorOpen = computed({
         </p>
       </div>
       <div class="flex items-center gap-3">
+        <UInput v-if="single" v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-48" />
         <USwitch v-if="view.inUse && !single" v-model="onlyInUse" :label="view.inUseLabel" />
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
       </div>
     </div>
+
+    <UAlert
+      v-if="unconfirmed"
+      color="neutral"
+      variant="subtle"
+      icon="i-lucide-flask-conical"
+      title="Read only for now"
+      description="These settings were decoded from the panel's memory against the installation manual, but haven't been checked by changing them at the keypad, so they can't be changed here yet."
+    />
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
 
@@ -114,7 +142,7 @@ const editorOpen = computed({
       <div v-if="!items[0]" class="flex justify-center py-12">
         <UIcon name="i-lucide-loader" class="size-6 animate-spin text-dimmed" />
       </div>
-      <ItemEditor v-else :resource="resource" :item="items[0]" />
+      <ItemEditor v-else :resource="resource" :item="items[0]" :filter="filter" />
     </UCard>
 
     <UCard v-else :ui="{ body: 'p-0 sm:p-0' }">
@@ -130,7 +158,7 @@ const editorOpen = computed({
 
     <USlideover
       v-model:open="editorOpen"
-      :title="selected ? view.title(selected.number, selected.values) : ''"
+      :title="selected ? itemTitle(resource, selected.number, selected.values) : ''"
       description="Changes are staged until you review and send them."
     >
       <template #body>
