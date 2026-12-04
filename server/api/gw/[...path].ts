@@ -7,6 +7,7 @@ const ALLOWED: Array<[string, RegExp]> = [
   ['GET', /^(panel|state|schema|log)$/],
   ['GET', /^config\/[a-z_]+(?:\/\d+)?$/],
   ['PATCH', /^config\/[a-z_]+\/\d+$/],
+  ['POST', /^keypad$/],
 ]
 
 export default defineEventHandler(async (event) => {
@@ -17,12 +18,21 @@ export default defineEventHandler(async (event) => {
 
   const { gatewayUrl, gatewayToken } = useRuntimeConfig()
   const query = getRequestURL(event).search
-  const body = method === 'GET'
+  let body = method === 'GET'
     ? undefined
     : await readRawBody(event)
-  if (method === 'PATCH') // an audit trail of who changed what, in the container log
+  if (path === 'keypad') {
+    // Just the key: the gateway's other options (which keypad, UDL or Connect) stay its own.
+    // Never logged: a run of digits is someone's code.
+    const key = (JSON.parse(body || '{}') as { key?: unknown }).key
+    if (typeof key !== 'string')
+      throw createError({ statusCode: 400, statusMessage: 'Which key?' })
+    body = JSON.stringify({ key })
+  }
+  else if (method === 'PATCH') { // an audit trail of who changed what, in the container log
     // eslint-disable-next-line no-console
     console.info(`[gateway] ${event.context.user?.name} changes ${path}: ${body}`)
+  }
 
   let res: Response
   try {

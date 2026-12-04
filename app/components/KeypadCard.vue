@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // The overview's keypad, drawn like the Premier Elite LCD keypad on the wall: what its screen
 // shows right now (read from the panel every second while this is on screen), its indicators
-// worked out from the panel's state, and its keys. Pressing keys from here isn't turned on yet.
+// worked out from the panel's state, and its keys, which press the same keys on the panel's
+// virtual keypad. Keys only work while the screen is live, so you can see what they do.
 //
 // Everything is placed in percentages of the case, measured from a photo of the real keypad,
 // and sized in container units, so it keeps the real proportions at any width.
@@ -50,6 +51,38 @@ const indicators = computed(() => {
   ]
 })
 
+const live = computed(() => !!screen.value && connected.value && !error.value && !paused.value)
+
+// Presses go one at a time, in order. Nothing here records which keys: digits are codes.
+const { api } = useApi()
+const toast = useToast()
+const pressing = ref<string | null>(null)
+let queue: Promise<void> = Promise.resolve()
+function press(key: string) {
+  if (!live.value)
+    return
+  queue = queue.then(async () => {
+    pressing.value = key
+    try {
+      await api('keypad', {
+        method: 'POST',
+        body: { key },
+      })
+    }
+    catch (err) {
+      toast.add({
+        title: 'The panel didn\'t take that key',
+        description: (err as Error).message,
+        color: 'error',
+        icon: 'i-lucide-circle-alert',
+      })
+    }
+    finally {
+      pressing.value = null
+    }
+  })
+}
+
 const status = computed(() => {
   if (paused.value)
     return { text: 'Paused', detail: 'Not reading the panel while this tab is in the background.', colour: 'neutral' as const }
@@ -60,7 +93,7 @@ const status = computed(() => {
   return { text: 'Connecting', detail: 'Waiting for the panel…', colour: 'neutral' as const }
 })
 
-interface Key { label?: string, letters?: string, icon?: string, name: string, col: number, row: number, rows?: number }
+interface Key { label?: string, letters?: string, icon?: string, name: string, key?: string, col: number, row: number, rows?: number }
 // Columns 1-3 are the number pad; column 4 is a gap; 5 and 6 are the function keys.
 const keys: Key[] = [
   {
@@ -128,6 +161,7 @@ const keys: Key[] = [
   {
     icon: 'i-lucide-check',
     name: 'Yes',
+    key: 'yes',
     col: 1,
     row: 4,
   },
@@ -141,36 +175,42 @@ const keys: Key[] = [
   {
     icon: 'i-lucide-x',
     name: 'No',
+    key: 'no',
     col: 3,
     row: 4,
   },
   {
     icon: 'i-lucide-house',
     name: 'Area',
+    key: 'area',
     col: 5,
     row: 1,
   },
   {
     icon: 'i-lucide-music',
     name: 'Chime',
+    key: 'chime',
     col: 5,
     row: 2,
   },
   {
     icon: 'i-lucide-house-plus',
     name: 'Part arm',
+    key: 'part',
     col: 5,
     row: 3,
   },
   {
     icon: 'i-lucide-door-open',
     name: 'Omit',
+    key: 'omit',
     col: 5,
     row: 4,
   },
   {
     icon: 'i-lucide-rotate-ccw',
     name: 'Reset',
+    key: 'reset',
     col: 6,
     row: 1,
   },
@@ -183,6 +223,7 @@ const keys: Key[] = [
   {
     icon: 'i-lucide-menu',
     name: 'Menu',
+    key: 'menu',
     col: 6,
     row: 4,
   },
@@ -286,26 +327,45 @@ const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 
           rowGap: '2.6cqw',
         }"
       >
-        <button
-          v-for="k in keys"
-          :key="k.name"
-          type="button"
-          disabled
-          :aria-label="k.name"
-          :title="`${k.name} (pressing keys from here comes next)`"
-          class="flex cursor-not-allowed items-center justify-center rounded-md"
-          :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span ${k.rows ?? 1}`, gap: '0.8cqw' }"
-        >
-          <span v-if="k.rows === 2" class="flex h-full flex-col items-center justify-around" :style="{ padding: '1.5cqw 0' }">
-            <UIcon name="i-lucide-triangle" :style="{ width: '3cqw', height: '3cqw', fill: 'currentColor' }" />
-            <UIcon name="i-lucide-triangle" class="rotate-180" :style="{ width: '3cqw', height: '3cqw', fill: 'currentColor' }" />
-          </span>
-          <UIcon v-else-if="k.icon" :name="k.icon" :style="{ width: '3.6cqw', height: '3.6cqw' }" />
-          <template v-else>
-            <span class="font-semibold" :style="{ fontSize: '3.4cqw' }">{{ k.label }}</span>
-            <span class="leading-none opacity-70" :style="{ fontSize: 'max(2cqw, 8px)' }">{{ k.letters }}</span>
-          </template>
-        </button>
+        <template v-for="k in keys" :key="k.name">
+          <!-- The up/down rocker: one key, pressed at either end -->
+          <div
+            v-if="k.rows === 2"
+            class="flex flex-col overflow-hidden rounded-md"
+            :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 2` }"
+          >
+            <button
+              v-for="end in [{ key: 'up', name: 'Up', flip: false }, { key: 'down', name: 'Down', flip: true }]"
+              :key="end.key"
+              type="button"
+              :disabled="!live"
+              :aria-label="end.name"
+              :title="live ? end.name : `${end.name} (when the screen is live)`"
+              class="flex flex-1 items-center justify-center transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed"
+              :class="pressing === end.key ? 'brightness-85' : ''"
+              @click="press(end.key)"
+            >
+              <UIcon name="i-lucide-triangle" :class="end.flip ? 'rotate-180' : ''" :style="{ width: '3cqw', height: '3cqw', fill: 'currentColor' }" />
+            </button>
+          </div>
+          <button
+            v-else
+            type="button"
+            :disabled="!live"
+            :aria-label="k.name"
+            :title="live ? k.name : `${k.name} (when the screen is live)`"
+            class="flex items-center justify-center rounded-md transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed"
+            :class="pressing === (k.key ?? k.label) ? 'brightness-85' : ''"
+            :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 1`, gap: '0.8cqw' }"
+            @click="press(k.key ?? k.label!)"
+          >
+            <UIcon v-if="k.icon" :name="k.icon" :style="{ width: '3.6cqw', height: '3.6cqw' }" />
+            <template v-else>
+              <span class="font-semibold" :style="{ fontSize: '3.4cqw' }">{{ k.label }}</span>
+              <span class="leading-none opacity-70" :style="{ fontSize: 'max(2cqw, 8px)' }">{{ k.letters }}</span>
+            </template>
+          </button>
+        </template>
       </div>
 
       <!-- The fold-down flap along the bottom -->
