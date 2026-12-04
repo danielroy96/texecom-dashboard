@@ -130,6 +130,16 @@ export interface Screen {
   at: string
 }
 
+/** A keypad whose screen the app can show (GET /v1/display/screens). */
+export interface KeypadScreen {
+  id: string
+  label: string
+  /** Whether the app can press its keys: only the panel's virtual keypad. */
+  keys: boolean
+  /** Read over UDL, which the panel refuses while an area is set. */
+  needs_unset: boolean
+}
+
 export interface DisplayUpdate {
   screen?: Screen
   error?: string

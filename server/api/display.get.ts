@@ -1,14 +1,18 @@
 /**
- * What the keypad shows, as server-sent events, passed through from the gateway. The gateway
- * only reads the panel while at least one of these streams is open.
+ * What a keypad shows (?screen=, the app's own by default), as server-sent events, passed
+ * through from the gateway. The gateway only reads the panel while at least one of these
+ * streams is open.
  */
 export default defineEventHandler(async (event) => {
+  const screen = String(getQuery(event).screen ?? 'app')
+  if (!/^[a-z0-9]{1,16}$/.test(screen))
+    throw createError({ statusCode: 400, statusMessage: 'Which keypad?' })
   const { gatewayUrl, gatewayToken } = useRuntimeConfig()
   const upstream = new AbortController()
   event.node.req.on('close', () => upstream.abort())
   let res: Response
   try {
-    res = await fetch(`${gatewayUrl.replace(/\/$/, '')}/v1/display/stream`, {
+    res = await fetch(`${gatewayUrl.replace(/\/$/, '')}/v1/display/stream?screen=${screen}`, {
       headers: { Authorization: `Bearer ${gatewayToken}` },
       signal: upstream.signal,
     })

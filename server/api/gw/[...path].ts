@@ -4,7 +4,7 @@
  * disarmed, expected values); this keeps the browser to the parts of the API the app needs.
  */
 const ALLOWED: Array<[string, RegExp]> = [
-  ['GET', /^(panel|state|schema|log)$/],
+  ['GET', /^(panel|state|schema|log|display\/screens)$/],
   ['GET', /^config\/[a-z_]+(?:\/\d+)?$/],
   ['PATCH', /^config\/[a-z_]+\/\d+$/],
   ['POST', /^keypad$/],

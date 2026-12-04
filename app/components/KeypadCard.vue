@@ -1,14 +1,66 @@
 <script setup lang="ts">
+import type { KeypadScreen } from '~/utils/types'
+
 // The overview's keypad, drawn like the Premier Elite LCD keypad on the wall: what its screen
 // shows right now (read from the panel every second while this is on screen), its indicators
 // worked out from the panel's state, and its keys, which press the same keys on the panel's
 // virtual keypad. Keys only work while the screen is live, so you can see what they do.
 //
+// The picker in the header switches to a wired keypad's screen (the hall keypad): read-only,
+// and only while every area is unset, because the panel won't let us read it otherwise.
+//
 // Everything is placed in percentages of the case, measured from a photo of the real keypad,
 // and sized in container units, so it keeps the real proportions at any width.
 
-const { screen, error, connected, paused } = useDisplay()
 const { state } = usePanel()
+const { api } = useApi()
+
+const APP: KeypadScreen = {
+  id: 'app',
+  label: 'This app',
+  keys: true,
+  needs_unset: false,
+}
+const screens = ref<KeypadScreen[]>([APP])
+const STORE = 'texecom-keypad-screen'
+const selected = ref(storedScreen())
+function storedScreen() {
+  try {
+    return localStorage.getItem(STORE) ?? 'app'
+  }
+  catch {
+    return 'app'
+  }
+}
+watch(selected, (id) => {
+  try {
+    localStorage.setItem(STORE, id)
+  }
+  catch {}
+})
+const current = computed(() => screens.value.find(s => s.id === selected.value) ?? APP)
+const { screen, error, connected, paused } = useDisplay(computed(() => current.value.id))
+
+onMounted(async () => {
+  try {
+    const res = await api<{ screens: KeypadScreen[] }>('display/screens')
+    if (res.screens.length)
+      screens.value = res.screens
+  }
+  catch {} // just the app's own keypad, then
+})
+
+// Any area set (or setting, or in alarm): the wired keypads can't be read then.
+const areaSet = computed(() => Object.values(state.value?.areas ?? {}).some(a => a.state && a.state !== 'disarmed'))
+watch([areaSet, current], () => {
+  if (areaSet.value && current.value.needs_unset)
+    selected.value = 'app'
+}, { immediate: true })
+const pickerItems = computed(() => screens.value.map(s => ({
+  label: s.label,
+  value: s.id,
+  disabled: s.needs_unset && areaSet.value,
+})))
 
 // Only areas with zones: an empty area never reads ready, which would keep the light off.
 const areaStates = computed(() => {
@@ -52,14 +104,21 @@ const indicators = computed(() => {
 })
 
 const live = computed(() => !!screen.value && connected.value && !error.value && !paused.value)
+const canPress = computed(() => live.value && current.value.keys)
+function keyTitle(name: string) {
+  if (!current.value.keys)
+    return `${name} (only this app's own keypad can be pressed: ${current.value.label} is shown read-only)`
+  return live.value
+    ? name
+    : `${name} (when the screen is live)`
+}
 
 // Presses go one at a time, in order. Nothing here records which keys: digits are codes.
-const { api } = useApi()
 const toast = useToast()
 const pressing = ref<string | null>(null)
 let queue: Promise<void> = Promise.resolve()
 function press(key: string) {
-  if (!live.value)
+  if (!canPress.value)
     return
   queue = queue.then(async () => {
     pressing.value = key
@@ -88,8 +147,15 @@ const status = computed(() => {
     return { text: 'Paused', detail: 'Not reading the panel while this tab is in the background.', colour: 'neutral' as const }
   if (error.value)
     return { text: 'The keypad isn\'t answering', detail: error.value, colour: 'warning' as const }
-  if (screen.value && connected.value)
-    return { text: 'Live', detail: 'Read from the panel every second while this page is open.', colour: 'success' as const }
+  if (screen.value && connected.value) {
+    return {
+      text: 'Live',
+      detail: current.value.keys
+        ? 'Read from the panel every second while this page is open.'
+        : `${current.value.label}'s screen, read from the panel every second while this page is open. Its keys can only be pressed on the keypad itself.`,
+      colour: 'success' as const,
+    }
+  }
   return { text: 'Connecting', detail: 'Waiting for the panel…', colour: 'neutral' as const }
 })
 
@@ -259,9 +325,17 @@ const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 
         <h2 class="font-semibold text-highlighted">
           Keypad
         </h2>
-        <UTooltip :text="status.detail">
-          <UBadge :color="status.colour" variant="subtle" :label="status.text" />
-        </UTooltip>
+        <div class="flex items-center gap-2">
+          <UTooltip
+            v-if="screens.length > 1"
+            :text="areaSet ? 'Other keypads can only be shown while every area is unset: the panel won\'t let us read them otherwise.' : 'Which keypad\'s screen to show'"
+          >
+            <USelect v-model="selected" :items="pickerItems" size="xs" class="w-32" aria-label="Keypad" />
+          </UTooltip>
+          <UTooltip :text="status.detail">
+            <UBadge :color="status.colour" variant="subtle" :label="status.text" />
+          </UTooltip>
+        </div>
       </div>
     </template>
 
@@ -331,16 +405,17 @@ const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 
           <!-- The up/down rocker: one key, pressed at either end -->
           <div
             v-if="k.rows === 2"
-            class="flex flex-col overflow-hidden rounded-md"
+            class="flex flex-col overflow-hidden rounded-md transition-opacity"
+            :class="canPress ? '' : 'opacity-55'"
             :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 2` }"
           >
             <button
               v-for="end in [{ key: 'up', name: 'Up', flip: false }, { key: 'down', name: 'Down', flip: true }]"
               :key="end.key"
               type="button"
-              :disabled="!live"
+              :disabled="!canPress"
               :aria-label="end.name"
-              :title="live ? end.name : `${end.name} (when the screen is live)`"
+              :title="keyTitle(end.name)"
               class="flex flex-1 items-center justify-center transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed"
               :class="pressing === end.key ? 'brightness-85' : ''"
               @click="press(end.key)"
@@ -351,10 +426,10 @@ const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 
           <button
             v-else
             type="button"
-            :disabled="!live"
+            :disabled="!canPress"
             :aria-label="k.name"
-            :title="live ? k.name : `${k.name} (when the screen is live)`"
-            class="flex items-center justify-center rounded-md transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed"
+            :title="keyTitle(k.name)"
+            class="flex items-center justify-center rounded-md transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed disabled:opacity-55"
             :class="pressing === (k.key ?? k.label) ? 'brightness-85' : ''"
             :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 1`, gap: '0.8cqw' }"
             @click="press(k.key ?? k.label!)"

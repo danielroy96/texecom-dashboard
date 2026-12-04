@@ -1,9 +1,11 @@
+import type { Ref } from 'vue'
 import type { DisplayUpdate, Screen } from '~/utils/types'
 
-// The keypad screen, live, for as long as the calling component is mounted and the tab is
+// A keypad's screen, live, for as long as the calling component is mounted and the tab is
 // visible. The panel is only read while someone is watching, so hidden tabs let go of it.
+// `which` picks the keypad (GET /v1/display/screens); changing it switches straight over.
 
-export function useDisplay() {
+export function useDisplay(which: Ref<string> = ref('app')) {
   const { token } = useAuth()
   const screen = ref<Screen | null>(null)
   const error = ref<string | null>(null)
@@ -12,6 +14,7 @@ export function useDisplay() {
   let abort: AbortController | null = null
   let stopped = false
   let running = false
+  let switching = false
   const wanted = () => !stopped && !document.hidden
 
   async function run() {
@@ -21,7 +24,7 @@ export function useDisplay() {
     while (wanted()) {
       abort = new AbortController()
       try {
-        const res = await fetch('/api/display', {
+        const res = await fetch(`/api/display?screen=${encodeURIComponent(which.value)}`, {
           headers: { Authorization: `Bearer ${await token()}` },
           signal: abort.signal,
         })
@@ -57,7 +60,9 @@ export function useDisplay() {
         // closed, dropped or refused: wait, then try again (unless we were stopped)
       }
       connected.value = false
-      if (wanted())
+      if (switching)
+        switching = false // straight on to the other keypad
+      else if (wanted())
         await new Promise(r => setTimeout(r, 3000))
     }
     running = false
@@ -70,6 +75,15 @@ export function useDisplay() {
     else if (!stopped)
       void run()
   }
+
+  watch(which, () => {
+    screen.value = null
+    error.value = null
+    if (running) {
+      switching = true
+      abort?.abort()
+    }
+  })
 
   onMounted(() => {
     paused.value = document.hidden
