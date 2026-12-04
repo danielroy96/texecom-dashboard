@@ -7,7 +7,8 @@ import type { KeypadScreen } from '~/utils/types'
 // virtual keypad. Keys only work while the screen is live, so you can see what they do.
 //
 // The picker in the header switches to a wired keypad's screen (the hall keypad): read-only,
-// and only while every area is unset, because the panel won't let us read it otherwise.
+// read from the panel's memory, so it pauses while the panel isn't taking UDL (for about a
+// minute after someone types at a keypad).
 //
 // Everything is placed in percentages of the case, measured from a photo of the real keypad,
 // and sized in container units, so it keeps the real proportions at any width.
@@ -19,7 +20,6 @@ const APP: KeypadScreen = {
   id: 'app',
   label: 'This app',
   keys: true,
-  needs_unset: false,
 }
 const screens = ref<KeypadScreen[]>([APP])
 const STORE = 'texecom-keypad-screen'
@@ -50,16 +50,9 @@ onMounted(async () => {
   catch {} // just the app's own keypad, then
 })
 
-// Any area set (or setting, or in alarm): the wired keypads can't be read then.
-const areaSet = computed(() => Object.values(state.value?.areas ?? {}).some(a => a.state && a.state !== 'disarmed'))
-watch([areaSet, current], () => {
-  if (areaSet.value && current.value.needs_unset)
-    selected.value = 'app'
-}, { immediate: true })
 const pickerItems = computed(() => screens.value.map(s => ({
   label: s.label,
   value: s.id,
-  disabled: s.needs_unset && areaSet.value,
 })))
 
 // Only areas with zones: an empty area never reads ready, which would keep the light off.
@@ -103,6 +96,7 @@ const indicators = computed(() => {
   ]
 })
 
+const busyError = computed(() => !!error.value?.includes('UDL logins just now'))
 const live = computed(() => !!screen.value && connected.value && !error.value && !paused.value)
 const canPress = computed(() => live.value && current.value.keys)
 function keyTitle(name: string) {
@@ -145,6 +139,8 @@ function press(key: string) {
 const status = computed(() => {
   if (paused.value)
     return { text: 'Paused', detail: 'Not reading the panel while this tab is in the background.', colour: 'neutral' as const }
+  if (busyError.value)
+    return { text: 'Waiting for the panel', detail: 'The panel isn\'t letting us read this keypad just now: it ignores reads for about a minute after someone types at a keypad (this app\'s too), and while an engineer is in the menu. It carries on by itself.', colour: 'warning' as const }
   if (error.value)
     return { text: 'The keypad isn\'t answering', detail: error.value, colour: 'warning' as const }
   if (screen.value && connected.value) {
@@ -326,10 +322,7 @@ const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 
           Keypad
         </h2>
         <div class="flex items-center gap-2">
-          <UTooltip
-            v-if="screens.length > 1"
-            :text="areaSet ? 'Other keypads can only be shown while every area is unset: the panel won\'t let us read them otherwise.' : 'Which keypad\'s screen to show'"
-          >
+          <UTooltip v-if="screens.length > 1" text="Which keypad's screen to show">
             <USelect v-model="selected" :items="pickerItems" size="xs" class="w-32" aria-label="Keypad" />
           </UTooltip>
           <UTooltip :text="status.detail">

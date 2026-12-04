@@ -30,6 +30,8 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const search = ref('')
 
+const panelBusy = usePanelBusy(() => load())
+
 async function load(fresh = false) {
   loading.value = true
   try {
@@ -46,9 +48,13 @@ async function load(fresh = false) {
       String(u.values.name),
     ]))
     error.value = null
+    panelBusy.clear()
   }
   catch (err) {
-    error.value = (err as Error).message
+    if (panelBusy.handle(err))
+      error.value = null
+    else
+      error.value = (err as Error).message
   }
   finally {
     loading.value = false
@@ -172,9 +178,15 @@ function exportCsv() {
       {{ ABOUT[current] ?? '' }}
       <span v-if="currentLog">It holds the last {{ currentLog.capacity }}.</span>
     </p>
+    <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the log" :description="error" />
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
-      <UTable :data="filtered" :columns="columns" :loading="loading && !entries.length" :empty="loading ? 'Reading the panel…' : 'No events.'" />
+      <UTable
+        :data="filtered"
+        :columns="columns"
+        :loading="loading && !entries.length"
+        :empty="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read.' : 'No events.'"
+      />
     </UCard>
   </div>
 </template>

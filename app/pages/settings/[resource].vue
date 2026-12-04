@@ -21,6 +21,8 @@ const filter = ref('')
 // When nothing on the page has been checked against the panel, say so once (it's read-only).
 const unconfirmed = computed(() => !!resource.value && resource.value.fields.every(f => f.status === 'inferred'))
 
+const panelBusy = usePanelBusy(() => load())
+
 async function load(fresh = false) {
   if (!resource.value)
     return
@@ -31,9 +33,13 @@ async function load(fresh = false) {
     if (selected.value)
       selected.value = res.items.find(i => i.number === selected.value!.number) ?? null
     error.value = null
+    panelBusy.clear()
   }
   catch (err) {
-    error.value = (err as Error).message
+    if (panelBusy.handle(err))
+      error.value = null
+    else
+      error.value = (err as Error).message
   }
   finally {
     loading.value = false
@@ -136,11 +142,14 @@ const editorOpen = computed({
       description="These settings were decoded from the panel's memory against the installation manual, but haven't been checked by changing them at the keypad, so they can't be changed here yet."
     />
 
+    <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
 
     <UCard v-if="single">
-      <div v-if="!items[0]" class="flex justify-center py-12">
-        <UIcon name="i-lucide-loader" class="size-6 animate-spin text-dimmed" />
+      <div v-if="!items[0]" class="flex justify-center py-12 text-sm text-muted">
+        <UIcon v-if="loading" name="i-lucide-loader" class="size-6 animate-spin text-dimmed" />
+        <span v-else-if="panelBusy.busy.value">Waiting for the panel…</span>
+        <span v-else-if="error">Nothing to show until the panel can be read.</span>
       </div>
       <ItemEditor v-else :resource="resource" :item="items[0]" :filter="filter" />
     </UCard>
@@ -151,7 +160,7 @@ const editorOpen = computed({
         :columns="columns"
         :loading="loading && !items.length"
         class="cursor-pointer"
-        :empty="loading ? 'Reading the panel…' : 'Nothing here.'"
+        :empty="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read.' : 'Nothing here.'"
         @select="(_e: Event, row: { original: Item }) => (selected = row.original)"
       />
     </UCard>
