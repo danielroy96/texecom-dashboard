@@ -65,6 +65,10 @@ export interface PanelInfo {
   memory_map: { panel: string, firmware: string } | null
   udl: { logged_in: boolean, banner: string }
   writes: boolean
+  /** What the service lets the app do besides settings (gateway.keypad, .reset, .clock). */
+  controls?: { keypad: boolean, reset: boolean, clock: boolean }
+  /** Whether the service keeps the log archive and config snapshots (data_dir). */
+  history?: boolean
 }
 
 export interface AreaState {
@@ -106,12 +110,84 @@ export interface StateSnapshot {
 
 export interface LogEntry {
   slot?: number
+  /** Archived entries: the archive's own ID. */
+  id?: number
   code: number
   name: string
   group: number
   parameter: number
   areas: number
   panel_time: string
+  /** Archived entries: whether the panel still holds it (null until the service has read it). */
+  on_panel?: boolean | null
+}
+
+/** GET /v1/log: one page, newest first. */
+export interface LogPage {
+  log: string
+  label: string
+  ordered: boolean
+  capacity: number
+  /** True when served from the service's archive, which keeps what the panel overwrites. */
+  archive: boolean
+  /** When the service last read this log from the panel. */
+  read_at?: string | null
+  entries: LogEntry[]
+  /** Cursor for older entries ("" or absent when there are none). */
+  next?: string
+  total?: number
+}
+
+export interface Snapshot {
+  id: number
+  taken: string
+  reason: string
+  panel: string
+  firmware: string
+}
+
+export interface SnapshotDiff {
+  from: Snapshot
+  to: Snapshot
+  changes: Array<{
+    resource: string
+    number: number
+    item: string
+    field: string
+    old: FieldValue
+    new: FieldValue
+  }>
+  /** Changed bytes no field covers yet, as hex. */
+  unmapped: Array<{ address: number, old: string, new: string }>
+}
+
+/** GET /v1/alerts: what the keypad's SYSTEM ALERTS would show. */
+export interface Alerts {
+  areas: Array<{ area: number, state: string, alarm: boolean, reset_required: boolean, resettable: boolean }>
+  /** Alarms since the last reset, newest first (from the panel's alarm log). */
+  alarms: LogEntry[]
+  alarms_error: string | null
+  alarms_error_code?: string
+  last_reset: string | null
+  /** The last arming attempt, when it failed. */
+  arm_failed: LogEntry | null
+  conditions: StateSnapshot['conditions']
+  /** Connect's system flags, raw: not decoded yet. */
+  system_flags: string | null
+  /** Whether the service lets the app reset (gateway.reset). */
+  reset: boolean
+}
+
+/** GET /v1/clock. */
+export interface Clock {
+  panel_time: string
+  server_time: string
+  /** Positive: the panel is ahead. */
+  drift_seconds: number
+  drift_before_seconds?: number
+  time_zone: string
+  /** Whether the service lets the app set it (gateway.clock). */
+  settable: boolean
 }
 
 export type PanelEvent

@@ -4,10 +4,12 @@
  * disarmed, expected values); this keeps the browser to the parts of the API the app needs.
  */
 const ALLOWED: Array<[string, RegExp]> = [
-  ['GET', /^(panel|state|schema|log|display\/screens)$/],
+  ['GET', /^(panel|state|schema|log|display\/screens|alerts|clock|snapshots)$/],
   ['GET', /^config\/[a-z_]+(?:\/\d+)?$/],
+  ['GET', /^snapshots\/\d+\/diff\/\d+$/],
   ['PATCH', /^config\/[a-z_]+\/\d+$/],
-  ['POST', /^keypad$/],
+  ['POST', /^(keypad|snapshots|clock)$/],
+  ['POST', /^areas\/\d+\/reset$/],
 ]
 
 export default defineEventHandler(async (event) => {
@@ -32,6 +34,13 @@ export default defineEventHandler(async (event) => {
   else if (method === 'PATCH') { // an audit trail of who changed what, in the container log
     // eslint-disable-next-line no-console
     console.info(`[gateway] ${event.context.user?.name} changes ${path}: ${body}`)
+  }
+  else if (method === 'POST' && (path === 'clock' || path.endsWith('/reset'))) {
+    body = '{}' // the service decides the time (its own clock) and what a reset does
+    // eslint-disable-next-line no-console
+    console.info(`[gateway] ${event.context.user?.name} ${path === 'clock'
+      ? 'sets the panel clock'
+      : `resets ${path.split('/').slice(0, 2).join(' ')}`}`)
   }
 
   let res: Response

@@ -263,3 +263,81 @@ export function matches(field: Field, query: string) {
   ]
     .some(t => t?.toLowerCase().includes(q))
 }
+
+/** Log event codes whose parameter is a zone, and those whose parameter is a user. */
+export const ZONE_EVENTS = new Set([
+  ...Array.from({ length: 21 }, (_, i) => i + 1),
+  67,
+  68,
+  97,
+  99,
+  104,
+  105,
+])
+export const USER_EVENTS = new Set([
+  31,
+  37,
+  38,
+  41,
+  42,
+  77,
+  78,
+  79,
+  80,
+  83,
+  84,
+])
+
+/** How far the panel's clock is out, in words ("3 min 10 s fast"). */
+export function formatDrift(seconds: number): string {
+  const s = Math.abs(seconds)
+  if (s < 2)
+    return 'on time'
+  const way = seconds > 0
+    ? 'fast'
+    : 'slow'
+  if (s < 60)
+    return `${s} s ${way}`
+  if (s < 3600) {
+    return `${Math.floor(s / 60)} min${s % 60
+      ? ` ${s % 60} s`
+      : ''} ${way}`
+  }
+  const h = Math.floor(s / 3600)
+  const m = Math.round((s % 3600) / 60)
+  return `${h} h${m
+    ? ` ${m} min`
+    : ''} ${way}`
+}
+
+/** What a fault or tamper the panel reports means, and what to do about it. */
+export const CONDITION_HELP: Record<string, string> = {
+  'AC Fail': 'The panel has lost its mains supply and is running on its battery. Check the fused spur and the panel\'s mains fuse.',
+  'Low Battery': 'The panel\'s standby battery is low. With mains on it should recharge within a day; if this doesn\'t clear, the battery needs replacing.',
+  'Mains Over Voltage': 'The panel saw its supply voltage too high. If it keeps happening, have the supply checked.',
+  'Telephone Line Fault': 'The panel can\'t see a phone line on its communicator. Expected if nothing is connected there.',
+  'Fail to Communicate': 'The panel couldn\'t get a report through to where it sends alarms.',
+  'Expander Trouble': 'The panel has lost touch with a zone expander on its network (the wireless receiver is one). Check its wiring.',
+  'Remote Keypad Trouble': 'The panel has lost touch with a keypad on its network. Check its wiring.',
+  'Expander Low Voltage': 'A zone expander is getting too little power.',
+  'Supervision Fault': 'A wireless device hasn\'t checked in with the panel for too long. Check its battery and that it\'s in range.',
+  'RF Device Low Battery': 'A wireless device\'s battery is low: replace it soon.',
+  'Radio Jamming': 'The wireless receiver detected interference that could block its devices.',
+  'Zone Fault': 'A zone reports a fault (a wiring problem, or a detector reporting one).',
+  'Zone Masked': 'A detector reports that it\'s been covered or blocked.',
+  'PSU AC Fail': 'A power supply module has lost mains.',
+  'PSU Low Output Fail': 'A power supply module\'s output is too low.',
+  'Panel Box Tamper': 'The panel\'s lid is open or its tamper switch is open.',
+  'Bell Tamper': 'The external bell box\'s tamper is open: its cover is off, or its wiring is cut.',
+  'Auxiliary Tamper': 'The panel\'s auxiliary tamper input is open.',
+  'Expander Tamper': 'A zone expander\'s tamper is open.',
+  'Keypad Tamper': 'A keypad has been taken off the wall or opened.',
+  'PSU Tamper': 'A power supply module\'s tamper is open.',
+  'GSM Tamper': 'The GSM communicator\'s tamper is open.',
+}
+
+/** The help for a condition, which may carry a zone ("Zone Fault: Front Door"). */
+export function conditionHelp(name: string): string {
+  return CONDITION_HELP[name.split(':')[0]!.trim()]
+    ?? 'The panel reports this. The keypad\'s View Act. Faults menu (under SYSTEM ALERTS) shows the same.'
+}

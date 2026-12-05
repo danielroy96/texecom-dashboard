@@ -4,7 +4,10 @@ Read and change the Texecom alarm panel's settings in a browser, instead of on i
 
 - **Overview:** each area's state and whether it's ready to set; the zones in use and what they see right now; mains and battery; and live events as they happen.
 - **Settings,** grouped as the installation manual groups them: zones, areas, area options and arm suites; users; keypads, expanders, wireless devices and outputs; system timers, config, options, text and communications. Each page is built from the service's memory map (`/v1/schema`), so a field added there appears here with no change to the app. Fields come in the manual's sections, with the manual's name and number for each ("System config 37") so it can be found on the keypad too. Settings not yet checked against the panel are read-only and marked.
-- **Event logs:** the panel's system, mandatory and alarm logs, searchable, with CSV export.
+- **System alerts** on the overview, only when there's something: alarms since the last reset (by zone), faults and tampers in plain words, areas waiting for a reset, and a failed arm. **Reset** is offered when the service allows it (`gateway.reset`) and the area is unset.
+- **The panel's clock** on the overview, with how far it's drifted, and **Set to now** when it's over a minute out (`gateway.clock`). The service sets it to its own time, never the browser's.
+- **Event logs:** the panel's system, mandatory and alarm logs, searchable, with CSV export. With the service's archive (`data_dir`), the whole history, not just what the panel still holds: "Load older", a date range, and entries the panel has overwritten marked "Archived". Export takes the whole filtered range.
+- **Settings history:** snapshots of the panel's settings (taken by the service on start, daily and after changes at the keypad), and what changed between each, in the settings pages' words.
 
 ## How changes work
 

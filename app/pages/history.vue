@@ -1,0 +1,255 @@
+<script setup lang="ts">
+import type { Field, Snapshot, SnapshotDiff } from '~/utils/types'
+
+// Snapshots of the panel's settings, taken by the alarm service on start, daily and after any
+// change at the keypad, with what changed in each, in the settings pages' words.
+
+const { api } = useApi()
+const { info, schema } = usePanel()
+const toast = useToast()
+const snapshots = ref<Snapshot[]>([])
+const selected = ref<number | null>(null)
+const diff = ref<SnapshotDiff | null>(null)
+const loading = ref(false)
+const diffing = ref(false)
+const taking = ref(false)
+const error = ref<string | null>(null)
+
+const panelBusy = usePanelBusy(() => takeNow())
+
+async function load() {
+  loading.value = true
+  try {
+    snapshots.value = (await api<{ snapshots: Snapshot[] }>('snapshots')).snapshots
+    error.value = null
+    if (selected.value === null || !snapshots.value.some(s => s.id === selected.value))
+      selected.value = snapshots.value[0]?.id ?? null
+  }
+  catch (err) {
+    error.value = (err as Error).message
+  }
+  finally {
+    loading.value = false
+  }
+}
+onMounted(load)
+
+/** The snapshot before the selected one: what it's compared with. */
+const previous = computed(() => {
+  const i = snapshots.value.findIndex(s => s.id === selected.value)
+  return i >= 0
+    ? snapshots.value[i + 1] ?? null
+    : null
+})
+
+watch([selected, previous], async () => {
+  diff.value = null
+  if (selected.value === null || !previous.value)
+    return
+  diffing.value = true
+  try {
+    diff.value = await api<SnapshotDiff>(`snapshots/${previous.value.id}/diff/${selected.value}`)
+  }
+  catch (err) {
+    error.value = (err as Error).message
+  }
+  finally {
+    diffing.value = false
+  }
+})
+
+async function takeNow() {
+  taking.value = true
+  try {
+    const res = await api<{ snapshot: Snapshot, new: boolean }>('snapshots', { method: 'POST', body: {} })
+    panelBusy.clear()
+    toast.add(res.new
+      ? { title: 'Snapshot taken: the settings have changed', color: 'success', icon: 'i-lucide-camera' }
+      : { title: 'Nothing has changed since the last snapshot', color: 'neutral', icon: 'i-lucide-check' })
+    await load()
+    selected.value = res.snapshot.id
+  }
+  catch (err) {
+    if (!panelBusy.handle(err))
+      error.value = (err as Error).message
+  }
+  finally {
+    taking.value = false
+  }
+}
+
+const REASONS: Record<string, string> = {
+  'service started': 'When the alarm service started',
+  'daily': 'Daily check',
+  'site data changed': 'After the panel logged a settings change',
+  'engineer left programming': 'After the engineer menu',
+  'taken by hand': 'Taken from this page',
+}
+
+function when(t: string) {
+  return new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function field(resource: string, key: string): Field | undefined {
+  return schema.value?.resources.find(r => r.key === resource)?.fields.find(f => f.key === key)
+}
+
+/** The changes, one group per item: "Zone 9 · Front Door". */
+const groups = computed(() => {
+  const out: Array<{ key: string, title: string, to: string, changes: Array<{ label: string, old: string, new: string }> }> = []
+  for (const c of diff.value?.changes ?? []) {
+    const key = `${c.resource}/${c.number}`
+    let g = out.find(x => x.key === key)
+    if (!g) {
+      const res = schema.value?.resources.find(r => r.key === c.resource)
+      const name = res?.names?.[c.number - res.first]
+      g = {
+        key,
+        title: name ?? viewFor(c.resource).title(c.number, c.item
+          ? { name: c.item }
+          : {}),
+        to: `/settings/${c.resource}`,
+        changes: [],
+      }
+      out.push(g)
+    }
+    const f = field(c.resource, c.field)
+    g.changes.push({
+      label: f?.label ?? c.field,
+      old: f
+        ? formatValue(f, c.old)
+        : String(c.old),
+      new: f
+        ? formatValue(f, c.new)
+        : String(c.new),
+    })
+  }
+  return out
+})
+
+const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
+</script>
+
+<template>
+  <div class="space-y-4">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 class="flex items-center gap-2 text-xl font-semibold text-highlighted">
+          <UIcon name="i-lucide-history" class="size-5" />
+          Settings history
+        </h1>
+        <p class="mt-1 text-sm text-muted">
+          The alarm service copies the panel's settings when it starts, every day, and after a change at the keypad, and keeps a copy whenever something differs. Codes are never kept.
+        </p>
+      </div>
+      <UButton
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-camera"
+        label="Check now"
+        :loading="taking"
+        :disabled="info?.history === false"
+        title="Read every setting from the panel (about a minute) and keep a copy if anything changed"
+        @click="takeNow"
+      />
+    </div>
+
+    <UAlert
+      v-if="info?.history === false"
+      color="neutral"
+      variant="subtle"
+      icon="i-lucide-archive-x"
+      title="The alarm service keeps no history"
+      description="Set data_dir in texecom-service's config (the lab repo's stacks/texecom/config.yml) to keep the event log archive and settings snapshots."
+    />
+    <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
+    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the history" :description="error" />
+
+    <div v-if="info?.history !== false" class="grid gap-4 lg:grid-cols-3">
+      <UCard :ui="{ body: 'p-0 sm:p-0' }">
+        <template #header>
+          <h2 class="font-semibold text-highlighted">
+            Snapshots
+          </h2>
+        </template>
+        <p v-if="loading && !snapshots.length" class="p-4 text-sm text-muted">
+          Loading…
+        </p>
+        <p v-else-if="!snapshots.length" class="p-4 text-sm text-muted">
+          None yet. The first is taken once the service can read the panel.
+        </p>
+        <ul v-else class="divide-y divide-default">
+          <li v-for="s in snapshots" :key="s.id">
+            <button
+              type="button"
+              class="w-full px-4 py-2 text-left hover:bg-elevated/50"
+              :class="s.id === selected ? 'bg-elevated' : ''"
+              @click="selected = s.id"
+            >
+              <span class="block text-sm font-medium text-highlighted">{{ when(s.taken) }}</span>
+              <span class="block text-xs text-muted">{{ REASONS[s.reason] ?? s.reason }}</span>
+            </button>
+          </li>
+        </ul>
+      </UCard>
+
+      <div class="space-y-4 lg:col-span-2">
+        <UCard v-if="selected !== null">
+          <template #header>
+            <h2 class="font-semibold text-highlighted">
+              <template v-if="previous">
+                What changed since {{ when(previous.taken) }}
+              </template>
+              <template v-else>
+                The first snapshot
+              </template>
+            </h2>
+          </template>
+          <p v-if="!previous" class="text-sm text-muted">
+            Nothing to compare it with yet. Later snapshots show what changed from the one before.
+          </p>
+          <div v-else-if="diffing" class="flex justify-center py-8">
+            <UIcon name="i-lucide-loader" class="size-6 animate-spin text-dimmed" />
+          </div>
+          <div v-else-if="diff" class="space-y-4">
+            <p v-if="!groups.length" class="text-sm text-muted">
+              No setting the app knows about changed<span v-if="diff.unmapped.length">, only memory it can't name yet (below)</span>.
+            </p>
+            <div v-for="g in groups" :key="g.key" class="rounded-lg border border-default">
+              <div class="flex items-center justify-between gap-2 border-b border-default px-4 py-2">
+                <span class="font-medium text-highlighted">{{ g.title }}</span>
+                <UButton :to="g.to" size="xs" color="neutral" variant="ghost" trailing-icon="i-lucide-arrow-right" label="Settings" />
+              </div>
+              <dl class="divide-y divide-default">
+                <div v-for="c in g.changes" :key="c.label" class="grid grid-cols-3 gap-2 px-4 py-2 text-sm">
+                  <dt class="text-muted">
+                    {{ c.label }}
+                  </dt>
+                  <dd class="text-muted line-through">
+                    {{ c.old }}
+                  </dd>
+                  <dd class="font-medium text-highlighted">
+                    {{ c.new }}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+            <UCollapsible v-if="diff.unmapped.length">
+              <UButton color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-chevron-down" :label="`${diff.unmapped.length} changed memory ${diff.unmapped.length === 1 ? 'range' : 'ranges'} no setting covers yet`" />
+              <template #content>
+                <p class="mt-2 text-xs text-muted">
+                  Leads for mapping more settings (roadmap task 17). Addresses are in config memory.
+                </p>
+                <ul class="mt-2 space-y-1 font-mono text-xs">
+                  <li v-for="u in diff.unmapped" :key="u.address" class="break-all">
+                    {{ hex(u.address) }}: <span class="text-muted line-through">{{ u.old }}</span> → {{ u.new }}
+                  </li>
+                </ul>
+              </template>
+            </UCollapsible>
+          </div>
+        </UCard>
+      </div>
+    </div>
+  </div>
+</template>

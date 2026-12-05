@@ -1,0 +1,95 @@
+<script setup lang="ts">
+import type { Clock } from '~/utils/types'
+
+// The panel's clock and how far it's drifted from the alarm service's. Over a minute out, it
+// offers "Set to now": the service sets it to its own time (never the browser's), and only
+// while every area is unset.
+
+const { api } = useApi()
+const toast = useToast()
+const clock = ref<Clock | null>(null)
+const error = ref<string | null>(null)
+const confirming = ref(false)
+const setting = ref(false)
+const setError = ref<string | null>(null)
+
+async function load() {
+  try {
+    clock.value = await api<Clock>('clock')
+    error.value = null
+  }
+  catch (err) {
+    error.value = (err as Error).message
+  }
+}
+
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  void load()
+  timer = setInterval(load, 5 * 60_000)
+})
+onBeforeUnmount(() => clearInterval(timer))
+
+const off = computed(() => !!clock.value && Math.abs(clock.value.drift_seconds) > 60)
+
+async function setNow() {
+  setting.value = true
+  setError.value = null
+  try {
+    const c = await api<Clock>('clock', { method: 'POST', body: {} })
+    clock.value = c
+    confirming.value = false
+    toast.add({
+      title: 'Panel clock set',
+      description: `It was ${formatDrift(c.drift_before_seconds ?? 0)}; now ${formatDrift(c.drift_seconds)}.`,
+      color: 'success',
+      icon: 'i-lucide-check',
+    })
+  }
+  catch (err) {
+    setError.value = (err as Error).message
+  }
+  finally {
+    setting.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="space-y-2">
+    <div class="flex justify-between gap-2 text-sm">
+      <span class="text-muted">Clock</span>
+      <span v-if="clock" class="whitespace-nowrap tabular-nums" :title="`Panel ${clock.panel_time}, server ${clock.server_time} (${clock.time_zone})`">
+        {{ clock.panel_time.slice(11, 16) }} · <span :class="off ? 'text-warning' : 'text-muted'">{{ formatDrift(clock.drift_seconds) }}</span>
+      </span>
+      <span v-else-if="error" class="text-muted" :title="error">Couldn't read</span>
+      <span v-else class="text-muted">…</span>
+    </div>
+    <UAlert
+      v-if="off"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-clock-alert"
+      :title="`The panel's clock is ${formatDrift(clock!.drift_seconds)}`"
+      :description="clock!.settable
+        ? 'Event times in the logs are only as good as this clock.'
+        : 'Setting it from this app is off (gateway.clock in the lab repo\'s stacks/texecom/config.yml). At a keypad: code, Menu, then the date and time menu.'"
+      :actions="clock!.settable ? [{ label: 'Set to now', color: 'warning', variant: 'outline', icon: 'i-lucide-clock', onClick: () => { confirming = true; setError = null } }] : []"
+    />
+
+    <UModal v-model:open="confirming" title="Set the panel's clock?" :description="`To the alarm service's time (${clock?.time_zone ?? ''}), to the second.`">
+      <template #body>
+        <div class="space-y-3 text-sm">
+          <p>It can only be set while every area is unset. The panel notes the change in its event log.</p>
+          <UAlert v-if="setError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="setError" />
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = false" />
+          <UButton color="warning" icon="i-lucide-clock" label="Set to now" :loading="setting" @click="setNow" />
+        </div>
+      </template>
+    </UModal>
+  </div>
+</template>

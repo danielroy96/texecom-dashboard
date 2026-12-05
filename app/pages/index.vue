@@ -62,6 +62,8 @@ function describe(ev: PanelEvent) {
   </div>
   <div v-else class="grid gap-4 lg:grid-cols-3">
     <div class="space-y-4 lg:col-span-2">
+      <SystemAlerts />
+
       <KeypadCard />
 
       <UCard>
@@ -148,10 +150,10 @@ function describe(ev: PanelEvent) {
             </dd>
           </div>
         </dl>
-        <div v-if="conditions && (conditions.tampers.length || conditions.faults.length)" class="mt-4 space-y-2">
-          <UAlert v-for="t in conditions.tampers" :key="t" color="error" variant="subtle" icon="i-lucide-shield-alert" :title="t" />
-          <UAlert v-for="f in conditions.faults" :key="f" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :title="f" />
-        </div>
+        <PanelClock class="mt-2" />
+        <p v-if="conditions && (conditions.tampers.length || conditions.faults.length)" class="mt-3 text-sm text-warning">
+          {{ conditions.tampers.length + conditions.faults.length === 1 ? 'One fault or tamper' : `${conditions.tampers.length + conditions.faults.length} faults or tampers` }}: see System alerts.
+        </p>
       </UCard>
 
       <UCard>

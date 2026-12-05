@@ -1,4 +1,4 @@
-import type { LogEntry, PanelEvent, PanelInfo, Schema, StateSnapshot } from '~/utils/types'
+import type { LogPage, PanelEvent, PanelInfo, Schema, StateSnapshot } from '~/utils/types'
 
 // One live view of the panel for the whole app: identity, Connect state, the memory map's
 // schema, and the gateway's event stream (kept running, reconnecting on its own).
@@ -103,9 +103,21 @@ export function usePanel() {
     setInterval(refresh, 60_000) // power and anything the stream can't carry
   }
 
-  /** One of the panel's logs (schema.logs), newest first when the panel keeps their order. */
-  async function log(key: string, fresh = false): Promise<{ entries: LogEntry[], ordered: boolean }> {
-    return api(`log?log=${encodeURIComponent(key)}${fresh ? '&fresh=1' : ''}`)
+  /**
+   * One of the panel's logs (schema.logs), newest first. With the service's archive, a page at a
+   * time: `from`/`to` are panel dates (YYYY-MM-DD), `cursor` the previous page's `next`.
+   */
+  async function log(key: string, opts: { fresh?: boolean, from?: string, to?: string, cursor?: string, limit?: number } = {}): Promise<LogPage> {
+    const q = new URLSearchParams({ log: key })
+    if (opts.fresh)
+      q.set('fresh', '1')
+    for (const k of ['from', 'to', 'cursor'] as const) {
+      if (opts[k])
+        q.set(k, opts[k]!)
+    }
+    if (opts.limit)
+      q.set('limit', String(opts.limit))
+    return api(`log?${q}`)
   }
 
   return {
