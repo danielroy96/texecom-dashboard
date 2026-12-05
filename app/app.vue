@@ -18,6 +18,8 @@ const nav = computed(() => {
   return [
     [
       { label: 'Overview', icon: 'i-lucide-gauge', to: '/' },
+      { label: 'Diagnostics', icon: 'i-lucide-activity', to: '/diagnostics' },
+      { label: 'Walk test', icon: 'i-lucide-footprints', to: '/walk-test' },
     ],
     ...NAV_GROUPS.map(group => [
       { label: group, type: 'label' as const },

@@ -6,3 +6,23 @@ html {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* Printing a page with a .print-area (the walk test's result) prints just that. */
+@media print {
+  body:has(.print-area) * {
+    visibility: hidden;
+  }
+
+  body:has(.print-area) .print-area,
+  body:has(.print-area) .print-area * {
+    visibility: visible;
+  }
+
+}
+
+@utility print-area {
+  @media print {
+    position: absolute;
+    inset: 0 0 auto;
+  }
+}

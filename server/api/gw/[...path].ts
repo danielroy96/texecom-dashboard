@@ -7,9 +7,10 @@ const ALLOWED: Array<[string, RegExp]> = [
   ['GET', /^(panel|state|schema|log|display\/screens|alerts|clock|snapshots)$/],
   ['GET', /^config\/[a-z_]+(?:\/\d+)?$/],
   ['GET', /^snapshots\/\d+\/diff\/\d+$/],
+  ['GET', /^diagnostics\/(?:devices|zones|wireless)$/],
   ['PATCH', /^config\/[a-z_]+\/\d+$/],
   ['POST', /^(keypad|snapshots|clock)$/],
-  ['POST', /^areas\/\d+\/reset$/],
+  ['POST', /^areas\/\d+\/(?:reset|arm|disarm)$/],
 ]
 
 export default defineEventHandler(async (event) => {
@@ -34,6 +35,27 @@ export default defineEventHandler(async (event) => {
   else if (method === 'PATCH') { // an audit trail of who changed what, in the container log
     // eslint-disable-next-line no-console
     console.info(`[gateway] ${event.context.user?.name} changes ${path}: ${body}`)
+  }
+  else if (method === 'POST' && /^areas\/\d+\/(?:arm|disarm)$/.test(path)) {
+    // Only what the service needs, and who's asking from this app's sign-in (never the
+    // browser's say). The code is checked by the service and never logged here.
+    const sent = JSON.parse(body || '{}') as { mode?: unknown, code?: unknown }
+    const by = event.context.user?.name ?? 'the app'
+    const area = path.split('/')[1]
+    if (path.endsWith('/arm')) {
+      if (typeof sent.mode !== 'string')
+        throw createError({ statusCode: 400, statusMessage: 'Which arm?' })
+      body = JSON.stringify({ mode: sent.mode, by })
+      // eslint-disable-next-line no-console
+      console.info(`[gateway] ${by} sets area ${area} (${sent.mode})`)
+    }
+    else {
+      if (typeof sent.code !== 'string')
+        throw createError({ statusCode: 400, statusMessage: 'Enter a code' })
+      body = JSON.stringify({ code: sent.code, by })
+      // eslint-disable-next-line no-console
+      console.info(`[gateway] ${by} unsets area ${area}`)
+    }
   }
   else if (method === 'POST' && (path === 'clock' || path.endsWith('/reset'))) {
     body = '{}' // the service decides the time (its own clock) and what a reset does

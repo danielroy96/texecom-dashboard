@@ -65,8 +65,8 @@ export interface PanelInfo {
   memory_map: { panel: string, firmware: string } | null
   udl: { logged_in: boolean, banner: string }
   writes: boolean
-  /** What the service lets the app do besides settings (gateway.keypad, .reset, .clock). */
-  controls?: { keypad: boolean, reset: boolean, clock: boolean }
+  /** What the service lets the app do besides settings (gateway.keypad, .reset, .clock, .control). */
+  controls?: { keypad: boolean, reset: boolean, clock: boolean, control?: boolean }
   /** Whether the service keeps the log archive and config snapshots (data_dir). */
   history?: boolean
 }
@@ -217,4 +217,109 @@ export interface KeypadScreen {
 export interface DisplayUpdate {
   screen?: Screen
   error?: string
+}
+
+/** How an area is set: full, or one of the three part arms. */
+export type ArmMode = 'full' | 'part1' | 'part2' | 'part3'
+
+/** A zone that's open (or in tamper) when an area is about to be set. */
+export interface OpenZone {
+  zone: number
+  name: string
+  condition: string
+}
+
+/** POST /v1/areas/{n}/arm. */
+export interface ArmResult {
+  ok: boolean
+  area: number
+  mode: ArmMode
+  /** The area's exit delay, when it could be read. */
+  exit_seconds: number | null
+  /** Entry/exit and access zones open as it started: fine if that's the way out. */
+  open_exit_route: OpenZone[] | null
+}
+
+/** An entry from the service's log archive, as the diagnostics give them. */
+export type ArchivedEntry = LogEntry & { id: number, source: string }
+
+/** An error the diagnostics carry when the panel's settings couldn't be read. */
+export interface DiagError {
+  error: string
+  code?: string
+}
+
+/** GET /v1/diagnostics/devices. */
+export interface DeviceDiagnostics {
+  power: (Power & { mains: boolean | null, read_at: string, raw: string }) | null
+  keypads: Array<{
+    number: number
+    name: string
+    areas: number[]
+    volume: number
+    options: number[]
+    /** Whether the app can show this keypad's screen. */
+    screen: boolean
+    /** Named in the service's config, or its screen is known: it's fitted. */
+    known: boolean
+    status: null
+  }>
+  expanders: Array<{ number: number, name: string, areas: number[], aux_input: number, volume: number, status: null }>
+  /** Whether live per-device status (online, tamper, supply) has been mapped yet. */
+  status_mapped: boolean
+  config_error: DiagError | null
+  /** Recent device tampers and trouble from the archive. */
+  events: ArchivedEntry[] | null
+  archive: boolean
+  conditions: StateSnapshot['conditions']
+}
+
+/** One zone in GET /v1/diagnostics/zones. */
+export interface ZoneDiagnostics extends Partial<ZoneState> {
+  zone: number
+  name: string
+  type: number
+  type_name: string
+  areas: number
+  wireless: boolean | null
+  activations: number | null
+  last_active: string | null
+  last_tamper: string | null
+  last_alarm: ArchivedEntry | null
+}
+
+export interface ZonesDiagnostics {
+  /** When the service started counting activations. */
+  since: string | null
+  /** Whether the counts survive a restart (data_dir). */
+  persisted: boolean
+  counting: boolean
+  archive: boolean
+  zones: ZoneDiagnostics[]
+  config_error: DiagError | null
+}
+
+/** GET /v1/diagnostics/wireless. */
+export interface WirelessDiagnostics {
+  devices: Array<{ number: number, device_id: string, raw: string | null, raw_address?: number, signal: null, battery: null }>
+  zones: Array<{
+    zone: number
+    name: string
+    device_mode: number | null
+    type_name: string
+    condition: string | null
+    last_active: string | null
+    activations: number | null
+    signal: null
+    supervision_fault: boolean
+    low_battery: boolean
+    last_supervision: ArchivedEntry | null
+    last_low_battery: ArchivedEntry | null
+  }>
+  /** Whether signal levels have been mapped yet. */
+  signal_mapped: boolean
+  archive: boolean
+  jamming: boolean | null
+  jamming_events: ArchivedEntry[] | null
+  config_error: DiagError | null
 }

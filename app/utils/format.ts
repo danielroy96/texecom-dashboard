@@ -341,3 +341,20 @@ export function conditionHelp(name: string): string {
   return CONDITION_HELP[name.split(':')[0]!.trim()]
     ?? 'The panel reports this. The keypad\'s View Act. Faults menu (under SYSTEM ALERTS) shows the same.'
 }
+
+/** How long ago a time was, in words ("3 min ago", "2 days ago"). */
+export function ago(iso: string, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))
+  if (s < 10)
+    return 'just now'
+  if (s < 60)
+    return `${s} s ago`
+  if (s < 3600)
+    return `${Math.floor(s / 60)} min ago`
+  if (s < 86_400)
+    return `${Math.floor(s / 3600)} h ago`
+  const d = Math.floor(s / 86_400)
+  return d === 1
+    ? '1 day ago'
+    : `${d} days ago`
+}

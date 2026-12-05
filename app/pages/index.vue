@@ -3,16 +3,6 @@ import type { PanelEvent } from '~/utils/types'
 
 const { info, state, recent, streaming } = usePanel()
 
-// Only areas with zones in them: an empty area never reads "ready", which says nothing useful.
-const areas = computed(() => {
-  const used = Object.values(state.value?.zones ?? {}).reduce((mask, z) => mask | z.areas, 0)
-  return Object.entries(state.value?.areas ?? {})
-    .map(([n, a]) => ({
-      n: Number(n),
-      ...a,
-    }))
-    .filter(a => used & (1 << (a.n - 1)))
-})
 const zones = computed(() => Object.entries(state.value?.zones ?? {}).map(([n, z]) => ({
   n: Number(n),
   ...z,
@@ -66,22 +56,7 @@ function describe(ev: PanelEvent) {
 
       <KeypadCard />
 
-      <UCard>
-        <template #header>
-          <h2 class="font-semibold text-highlighted">
-            Areas
-          </h2>
-        </template>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div v-for="a in areas" :key="a.n" class="flex items-center justify-between rounded-md bg-elevated/50 px-3 py-2">
-            <span class="text-sm font-medium whitespace-nowrap">Area {{ areaLetter(a.n) }}</span>
-            <span class="flex items-center gap-2">
-              <UBadge v-if="a.state && AREA_STATES[a.state]" :color="AREA_STATES[a.state]!.color" variant="subtle" :icon="AREA_STATES[a.state]!.icon" :label="AREA_STATES[a.state]!.label" />
-              <UBadge v-if="a.ready === false" color="neutral" variant="outline" label="Not ready" />
-            </span>
-          </div>
-        </div>
-      </UCard>
+      <AreaControls />
 
       <UCard>
         <template #header>
