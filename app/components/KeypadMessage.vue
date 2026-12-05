@@ -1,0 +1,104 @@
+<script setup lang="ts">
+import type { Screen } from '~/utils/types'
+import { ApiError } from '~/composables/useApi'
+
+// Show a message on the keypad, as Wintex's "send messages to the panel" does (gateway.keypad):
+// two lines of 16 characters, previewed on the same LCD as the keypad above. Only plain ASCII,
+// since that's all the keypad's font is known to have.
+
+const { api } = useApi()
+const toast = useToast()
+
+const open = ref(false)
+const line1 = ref('')
+const line2 = ref('')
+const busy = ref(false)
+const error = ref<string | null>(null)
+
+function clean(v: unknown) {
+  return String(v).replace(/[^\x20-\x7E]/g, '').slice(0, 16)
+}
+const empty = computed(() => !(line1.value + line2.value).trim())
+
+async function send() {
+  if (empty.value)
+    return
+  busy.value = true
+  error.value = null
+  try {
+    const res = await api<{ screen: Screen | null }>('keypad/message', {
+      method: 'POST',
+      body: { text: `${line1.value}\n${line2.value}` },
+    })
+    const shown = res.screen?.lines.map(l => l.trim()).filter(Boolean).join(' / ')
+    toast.add({
+      title: 'Message sent',
+      description: shown
+        ? `The app's keypad now shows: ${shown}`
+        : undefined,
+      color: 'success',
+      icon: 'i-lucide-message-square',
+    })
+    open.value = false
+  }
+  catch (err) {
+    const code = err instanceof ApiError
+      ? err.data.code
+      : undefined
+    error.value = code === 'refused'
+      ? 'The panel refused it. How it takes a message is still being worked out.'
+      : code === 'not_unset'
+        ? 'Messages only go to the keypad while the alarm is unset.'
+        : (err as Error).message
+  }
+  finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div>
+    <UButton
+      v-if="!open"
+      color="neutral"
+      variant="ghost"
+      size="sm"
+      icon="i-lucide-message-square"
+      label="Show a message"
+      @click="open = true"
+    />
+    <form v-else class="space-y-3" @submit.prevent="send">
+      <div class="mx-auto aspect-[4/1] w-full max-w-xs">
+        <KeypadLcd :lines="[line1, line2]" />
+      </div>
+      <div class="grid gap-2 sm:grid-cols-2">
+        <UInput
+          v-model="line1"
+          placeholder="Line 1"
+          maxlength="16"
+          autofocus
+          :ui="{ base: 'font-mono' }"
+          @update:model-value="v => (line1 = clean(v))"
+        />
+        <UInput
+          v-model="line2"
+          placeholder="Line 2"
+          maxlength="16"
+          :ui="{ base: 'font-mono' }"
+          @update:model-value="v => (line2 = clean(v))"
+        />
+      </div>
+      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="error" />
+      <div class="flex items-center justify-between gap-2">
+        <p class="text-xs text-muted">
+          16 characters a line, plain letters and punctuation. A keypress may clear it.
+        </p>
+        <div class="flex shrink-0 gap-2">
+          <UButton color="neutral" variant="ghost" size="sm" label="Cancel" @click="open = false" />
+          <UButton type="submit" color="primary" size="sm" icon="i-lucide-send" label="Show" :loading="busy" :disabled="empty" />
+        </div>
+      </div>
+    </form>
+  </div>
+</template>

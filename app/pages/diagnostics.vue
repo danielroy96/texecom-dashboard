@@ -2,9 +2,10 @@
 import type { DeviceDiagnostics, DiagError, WirelessDiagnostics, ZonesDiagnostics } from '~/utils/types'
 
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
-// service can read it: the panel's power, the devices on its network, the wireless devices, and
-// how often each zone has been active. Where the panel keeps live device status and wireless
-// signal isn't mapped yet; this says so rather than guessing, and shows what's known instead.
+// service can read it: the panel's power, the devices on its network, the wireless devices, how
+// often each zone has been active, and which outputs are on. Where the panel keeps live device
+// status and wireless signal isn't mapped yet; this says so rather than guessing, and shows what's
+// known instead.
 
 const { api } = useApi()
 const { state, schema, recent } = usePanel()
@@ -375,5 +376,7 @@ const countingFor = computed(() => zones.value?.since
         </p>
       </div>
     </UCard>
+
+    <OutputsCard />
   </div>
 </template>

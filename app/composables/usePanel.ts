@@ -36,6 +36,20 @@ function apply(ev: PanelEvent) {
   else if (ev.type === 'power') {
     s.power = ev
   }
+  else if (ev.type === 'output') {
+    const outputs = s.outputs ?? (s.outputs = [])
+    const now = {
+      location: ev.location,
+      name: ev.name,
+      state: ev.state,
+      at: new Date().toISOString(),
+    }
+    const i = outputs.findIndex(o => o.location === ev.location)
+    if (i >= 0)
+      outputs[i] = now
+    else
+      outputs.push(now)
+  }
 }
 
 /** Reads server-sent events with fetch (EventSource can't send the sign-in header). */

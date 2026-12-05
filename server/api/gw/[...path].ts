@@ -4,13 +4,14 @@
  * disarmed, expected values); this keeps the browser to the parts of the API the app needs.
  */
 const ALLOWED: Array<[string, RegExp]> = [
-  ['GET', /^(panel|state|schema|log|display\/screens|alerts|clock|snapshots)$/],
+  ['GET', /^(panel|state|schema|log|display\/screens|alerts|clock|snapshots|chime|outputs)$/],
   ['GET', /^config\/[a-z_]+(?:\/\d+)?$/],
   ['GET', /^snapshots\/\d+\/diff\/\d+$/],
   ['GET', /^diagnostics\/(?:devices|zones|wireless)$/],
   ['PATCH', /^config\/[a-z_]+\/\d+$/],
-  ['POST', /^(keypad|snapshots|clock)$/],
-  ['POST', /^areas\/\d+\/(?:reset|arm|disarm)$/],
+  ['POST', /^(keypad|keypad\/message|snapshots|clock)$/],
+  ['POST', /^areas\/\d+\/(?:reset|arm|disarm|chime)$/],
+  ['POST', /^zones\/\d+\/(?:omit|reinstate)$/],
 ]
 
 export default defineEventHandler(async (event) => {
@@ -56,6 +57,37 @@ export default defineEventHandler(async (event) => {
       // eslint-disable-next-line no-console
       console.info(`[gateway] ${by} unsets area ${area}`)
     }
+  }
+  else if (method === 'POST' && /^zones\/\d+\/(?:omit|reinstate)$/.test(path)) {
+    // Like an unset: the user's code (checked by the service, never logged) and who's asking.
+    const sent = JSON.parse(body || '{}') as { code?: unknown }
+    if (typeof sent.code !== 'string')
+      throw createError({ statusCode: 400, statusMessage: 'Enter a code' })
+    const by = event.context.user?.name ?? 'the app'
+    body = JSON.stringify({ code: sent.code, by })
+    const [, zone, action] = path.split('/')
+    // eslint-disable-next-line no-console
+    console.info(`[gateway] ${by} ${action === 'omit'
+      ? 'omits'
+      : 'reinstates'} zone ${zone}`)
+  }
+  else if (method === 'POST' && /^areas\/\d+\/chime$/.test(path)) {
+    const sent = JSON.parse(body || '{}') as { on?: unknown }
+    if (typeof sent.on !== 'boolean')
+      throw createError({ statusCode: 400, statusMessage: 'On or off?' })
+    const by = event.context.user?.name ?? 'the app'
+    body = JSON.stringify({ on: sent.on, by })
+    // eslint-disable-next-line no-console
+    console.info(`[gateway] ${by} turns chime ${sent.on ? 'on' : 'off'} for area ${path.split('/')[1]}`)
+  }
+  else if (method === 'POST' && path === 'keypad/message') {
+    const sent = JSON.parse(body || '{}') as { text?: unknown }
+    if (typeof sent.text !== 'string')
+      throw createError({ statusCode: 400, statusMessage: 'What message?' })
+    const by = event.context.user?.name ?? 'the app'
+    body = JSON.stringify({ text: sent.text, by })
+    // eslint-disable-next-line no-console
+    console.info(`[gateway] ${by} shows a keypad message: ${JSON.stringify(sent.text)}`)
   }
   else if (method === 'POST' && (path === 'clock' || path.endsWith('/reset'))) {
     body = '{}' // the service decides the time (its own clock) and what a reset does

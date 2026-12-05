@@ -3,34 +3,7 @@ import type { PanelEvent } from '~/utils/types'
 
 const { info, state, recent, streaming } = usePanel()
 
-const zones = computed(() => Object.entries(state.value?.zones ?? {}).map(([n, z]) => ({
-  n: Number(n),
-  ...z,
-})))
 const conditions = computed(() => state.value?.conditions)
-
-function zoneBadge(z: (typeof zones.value)[number]) {
-  if (z.condition === 'tamper' || z.condition === 'short')
-    return { label: 'Tamper', color: 'error' as const }
-  if (z.fault || z.masked || z.failed_test)
-    return { label: 'Fault', color: 'warning' as const }
-  if (z.bypassed)
-    return { label: 'Omitted', color: 'neutral' as const }
-  if (z.active) {
-    return {
-      label: z.type_name?.startsWith('Entry')
-        ? 'Open'
-        : 'Movement',
-      color: 'warning' as const,
-    }
-  }
-  return {
-    label: z.type_name?.startsWith('Entry')
-      ? 'Closed'
-      : 'Clear',
-    color: 'success' as const,
-  }
-}
 
 function describe(ev: PanelEvent) {
   const zoneName = (n: number) => state.value?.zones[n]?.name ?? `Zone ${n}`
@@ -42,6 +15,12 @@ function describe(ev: PanelEvent) {
     case 'user': return `${ev.name ?? `User ${ev.user}`} by ${ev.method}`
     case 'log': return ev.name
     case 'power': return `Power ${ev.panel_voltage} V`
+    case 'output': {
+      const on = [0, 1, 2, 3, 4, 5, 6, 7].filter(b => ev.state & (1 << b)).map(b => b + 1)
+      return `${ev.name}: ${on.length
+        ? `${on.join(', ')} on`
+        : 'all off'}`
+    }
   }
 }
 </script>
@@ -58,29 +37,7 @@ function describe(ev: PanelEvent) {
 
       <AreaControls />
 
-      <UCard>
-        <template #header>
-          <div class="flex items-center justify-between">
-            <h2 class="font-semibold text-highlighted">
-              Zones in use
-            </h2>
-            <UButton to="/settings/zones" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Settings" />
-          </div>
-        </template>
-        <div class="grid gap-2 sm:grid-cols-2">
-          <div v-for="z in zones" :key="z.n" class="flex items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
-            <div class="min-w-0">
-              <p class="truncate text-sm font-medium">
-                {{ z.name || `Zone ${z.n}` }}
-              </p>
-              <p class="text-xs text-muted">
-                Zone {{ z.n }} · {{ z.type_name }}
-              </p>
-            </div>
-            <UBadge :color="zoneBadge(z).color" variant="subtle" :label="zoneBadge(z).label" />
-          </div>
-        </div>
-      </UCard>
+      <ZonesCard />
     </div>
 
     <div class="space-y-4">

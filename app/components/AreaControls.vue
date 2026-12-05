@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import type { ArmMode, ArmResult, Item, OpenZone } from '~/utils/types'
+import type { ArmMode, ArmResult, Chime, Item, OpenZone } from '~/utils/types'
 import { ApiError } from '~/composables/useApi'
 
 // Each area's state, and (when the service allows it, gateway.control) buttons to set, part set
-// and unset it, as at a keypad. Setting asks for a confirmation that names any open zones;
-// unsetting needs a panel user's code, which the service checks. While an area is in its exit
-// delay, the time left counts down.
+// and unset it, as at a keypad. Setting asks for a confirmation that names any open zones; when
+// open zones stop it and they can all be omitted, a user's code omits them and sets. Unsetting
+// needs a panel user's code, which the service checks. While an area is in its exit delay, the
+// time left counts down. Chime shows per area once the service knows where the panel keeps it,
+// with a switch when gateway.chime allows.
 
 const { api } = useApi()
 const { info, state } = usePanel()
 const toast = useToast()
 
 const control = computed(() => !!info.value?.controls?.control)
+const { omittable, load: loadOmittable, setOmitted, explain: explainOmit } = useOmit()
 
 // Only areas with zones in them: an empty area never reads "ready", which says nothing useful.
 const areas = computed(() => {
@@ -80,13 +83,18 @@ watch(() => areas.value.map(a => [a.n, a.state] as const), async (now_, before) 
 }, { immediate: true })
 
 onMounted(() => {
-  if (control.value)
+  if (control.value) {
     void loadPartNames()
+    void loadOmittable()
+  }
+  void loadChime()
   tick = setInterval(() => (now.value = Date.now()), 500)
 })
 watch(control, (on) => {
-  if (on)
+  if (on) {
     void loadPartNames()
+    void loadOmittable()
+  }
 })
 onBeforeUnmount(() => clearInterval(tick))
 
@@ -103,6 +111,9 @@ const arming = ref<{ area: number, mode: ArmMode } | null>(null)
 const armBusy = ref(false)
 const armError = ref<string | null>(null)
 const refusedZones = ref<OpenZone[]>([])
+// Whether every zone that stopped the set can be omitted (then a code omits them and sets).
+const canOmitRefused = computed(() => refusedZones.value.length > 0 && !!omittable.value
+  && refusedZones.value.every(z => omittable.value!.has(z.zone)))
 
 /** Zones in the area that aren't secure right now, from the live state. */
 function openIn(area: number) {
@@ -159,7 +170,9 @@ async function arm() {
     switch (e?.data.code) {
       case 'zones_open':
         refusedZones.value = (e.data.zones as OpenZone[]) ?? []
-        armError.value = 'These zones are open and would be included. Close them (or omit them at a keypad), then try again.'
+        armError.value = canOmitRefused.value
+          ? 'These zones are open and would be included. Close them, or omit them with a user\'s code and set.'
+          : 'These zones are open and would be included. Close them (or omit them at a keypad), then try again.'
         break
       case 'reset_required':
         armError.value = 'The area needs a reset after an alarm first: see System alerts.'
@@ -176,6 +189,67 @@ async function arm() {
   }
   finally {
     armBusy.value = false
+  }
+}
+
+// Open zones that stopped the set, omitted with a code, then the set again.
+const omitCode = ref('')
+
+async function omitAndArm() {
+  if (!/^\d{4,6}$/.test(omitCode.value))
+    return
+  armBusy.value = true
+  try {
+    for (const z of refusedZones.value)
+      await setOmitted(z.zone, true, omitCode.value)
+  }
+  catch (err) {
+    armError.value = `Omitting stopped: ${explainOmit(err).message}`
+    armBusy.value = false
+    return
+  }
+  finally {
+    omitCode.value = ''
+  }
+  await arm()
+}
+
+// ------------------------------------------------------------------ chime
+
+const chime = ref<Chime | null>(null)
+const chimeBusy = ref<number | null>(null)
+async function loadChime() {
+  try {
+    chime.value = await api<Chime>('chime')
+  }
+  catch {
+    // the panel may be busy: shown as unknown
+  }
+}
+async function setChime(area: number, on: boolean) {
+  chimeBusy.value = area
+  try {
+    await api(`areas/${area}/chime`, {
+      method: 'POST',
+      body: { on },
+    })
+  }
+  catch (err) {
+    const e = err instanceof ApiError
+      ? err
+      : null
+    toast.add({
+      title: `Chime didn't change`,
+      description: e?.data.code === 'not_unset'
+        ? 'Chime is only changed from here while the alarm is unset.'
+        : (err as Error).message,
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+    })
+  }
+  finally {
+    chimeBusy.value = null
+    await loadChime()
   }
 }
 
@@ -266,27 +340,41 @@ const setStates = new Set([
             {{ exitLeft(a.n) }} s to leave
           </span>
         </div>
-        <div v-if="control" class="flex gap-1">
-          <template v-if="a.state === 'disarmed'">
-            <UButton size="sm" color="primary" variant="subtle" icon="i-lucide-shield-check" label="Set" @click="startArm(a.n, 'full')" />
-            <UDropdownMenu :items="armItems(a.n)">
-              <UButton size="sm" color="neutral" variant="subtle" icon="i-lucide-shield-half" trailing-icon="i-lucide-chevron-down" label="Part set" />
-            </UDropdownMenu>
-          </template>
-          <UButton
-            v-else-if="a.state && setStates.has(a.state)"
+        <div class="flex items-center gap-3">
+          <USwitch
+            v-if="chime?.mapped && chime.areas && chime.areas[a.n] !== undefined"
+            :model-value="chime.areas[a.n]"
+            label="Chime"
             size="sm"
-            color="warning"
-            variant="subtle"
-            icon="i-lucide-shield-off"
-            :label="a.state === 'arming' ? 'Cancel' : 'Unset'"
-            @click="startDisarm(a.n)"
+            :disabled="!chime.chime || a.state !== 'disarmed' || chimeBusy !== null"
+            :loading="chimeBusy === a.n"
+            @update:model-value="v => setChime(a.n, !!v)"
           />
+          <div v-if="control" class="flex gap-1">
+            <template v-if="a.state === 'disarmed'">
+              <UButton size="sm" color="primary" variant="subtle" icon="i-lucide-shield-check" label="Set" @click="startArm(a.n, 'full')" />
+              <UDropdownMenu :items="armItems(a.n)">
+                <UButton size="sm" color="neutral" variant="subtle" icon="i-lucide-shield-half" trailing-icon="i-lucide-chevron-down" label="Part set" />
+              </UDropdownMenu>
+            </template>
+            <UButton
+              v-else-if="a.state && setStates.has(a.state)"
+              size="sm"
+              color="warning"
+              variant="subtle"
+              icon="i-lucide-shield-off"
+              :label="a.state === 'arming' ? 'Cancel' : 'Unset'"
+              @click="startDisarm(a.n)"
+            />
+          </div>
         </div>
       </div>
     </div>
     <p v-if="info && !control" class="mt-3 text-xs text-muted">
       Setting and unsetting from this app is off (gateway.control in the lab repo's stacks/texecom/config.yml). Home Assistant or a keypad can.
+    </p>
+    <p v-if="info?.controls?.chime && chime && !chime.mapped" class="mt-3 text-xs text-muted">
+      Chime can't be shown or switched here yet: where the panel keeps it isn't mapped. The keypad's Chime key turns it on and off.
     </p>
 
     <UModal
@@ -314,6 +402,27 @@ const setStates = new Set([
               {{ refusedZones.map(z => z.name || `Zone ${z.zone}`).join(', ') }}
             </template>
           </UAlert>
+          <form v-if="canOmitRefused" class="flex gap-2" @submit.prevent="omitAndArm">
+            <UInput
+              v-model="omitCode"
+              type="password"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="6"
+              placeholder="Code to omit them"
+              class="flex-1"
+              :ui="{ base: 'tracking-[0.3em] tabular-nums' }"
+              @update:model-value="v => (omitCode = String(v).replace(/\D/g, '').slice(0, 6))"
+            />
+            <UButton
+              type="submit"
+              color="primary"
+              icon="i-lucide-eye-off"
+              :label="arming.mode === 'full' ? 'Omit and set' : 'Omit and part set'"
+              :loading="armBusy"
+              :disabled="omitCode.length < 4"
+            />
+          </form>
         </div>
       </template>
       <template #footer>

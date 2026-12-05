@@ -65,8 +65,8 @@ export interface PanelInfo {
   memory_map: { panel: string, firmware: string } | null
   udl: { logged_in: boolean, banner: string }
   writes: boolean
-  /** What the service lets the app do besides settings (gateway.keypad, .reset, .clock, .control). */
-  controls?: { keypad: boolean, reset: boolean, clock: boolean, control?: boolean }
+  /** What the service lets the app do besides settings (gateway.keypad, .reset, .clock, .control, .chime). */
+  controls?: { keypad: boolean, reset: boolean, clock: boolean, control?: boolean, chime?: boolean }
   /** Whether the service keeps the log archive and config snapshots (data_dir). */
   history?: boolean
 }
@@ -106,6 +106,47 @@ export interface StateSnapshot {
   users: Record<string, string>
   power: Power | null
   conditions: { mains: boolean | null, tampers: string[], faults: string[] }
+  /** Output locations the panel has reported since the service started (older services: absent). */
+  outputs?: OutputLocation[]
+}
+
+/** One output location's last OUTPUT message: a bit per output. */
+export interface OutputLocation {
+  location: number
+  name: string
+  state: number
+  at: string
+}
+
+/** GET /v1/outputs. */
+export interface Outputs {
+  locations: Array<OutputLocation & { bits: number[] | null }>
+  outputs: Array<{
+    number: number
+    name: string
+    /** Its output type, from the settings ("System: Bell"), when they could be read. */
+    function: string | null
+    group: number | null
+    /** Where its state arrives; null when that isn't known (keypad outputs). */
+    location: number | null
+    bit: number | null
+    /** null until the panel has reported its location. */
+    on: boolean | null
+    at: string | null
+  }>
+  config_error: DiagError | null
+  /** Whether which bit is which output has been checked on the panel. */
+  bits_mapped: boolean
+  pc_control: boolean
+}
+
+/** GET /v1/chime. */
+export interface Chime {
+  /** Whether the service knows where the panel keeps chime on or off. */
+  mapped: boolean
+  areas: Record<string, boolean> | null
+  /** Whether the app may turn it on and off (gateway.chime). */
+  chime: boolean
 }
 
 export interface LogEntry {
@@ -196,6 +237,7 @@ export type PanelEvent
     | { type: 'user', user: number, name: string | null, method: string }
     | ({ type: 'log' } & LogEntry)
     | ({ type: 'power', mains: boolean | null } & Power)
+    | { type: 'output', location: number, name: string, state: number }
 
 /** What the keypad shows: two lines of 16 characters. */
 export interface Screen {

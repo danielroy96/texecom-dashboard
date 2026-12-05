@@ -13,7 +13,7 @@ import type { KeypadScreen } from '~/utils/types'
 // Everything is placed in percentages of the case, measured from a photo of the real keypad,
 // and sized in container units, so it keeps the real proportions at any width.
 
-const { state } = usePanel()
+const { info, state } = usePanel()
 const { api } = useApi()
 
 const APP: KeypadScreen = {
@@ -439,5 +439,8 @@ const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 
       <!-- The fold-down flap along the bottom -->
       <div class="absolute" :style="{ left: '4%', right: '4%', top: '93.5%', height: '0.3cqw', background: 'rgb(0 0 0 / 0.08)' }" />
     </div>
+    <template v-if="info?.controls?.keypad" #footer>
+      <KeypadMessage />
+    </template>
   </UCard>
 </template>
