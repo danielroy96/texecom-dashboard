@@ -65,8 +65,8 @@ export interface PanelInfo {
   memory_map: { panel: string, firmware: string } | null
   udl: { logged_in: boolean, banner: string }
   writes: boolean
-  /** What the service lets the app do besides settings (gateway.keypad, .reset, .clock, .control, .chime). */
-  controls?: { keypad: boolean, reset: boolean, clock: boolean, control?: boolean, chime?: boolean }
+  /** What the service lets the app do besides settings (gateway.keypad, .reset, .clock, .control, .chime, .tests). */
+  controls?: { keypad: boolean, reset: boolean, clock: boolean, control?: boolean, chime?: boolean, tests?: boolean }
   /** Whether the service keeps the log archive and config snapshots (data_dir). */
   history?: boolean
 }
@@ -138,6 +138,57 @@ export interface Outputs {
   /** Whether which bit is which output has been checked on the panel. */
   bits_mapped: boolean
   pc_control: boolean
+}
+
+/** One of the panel's own tests (GET /v1/tests). */
+export interface SystemTest {
+  key: 'bell' | 'strobe' | 'speaker' | 'walk'
+  label: string
+  help: string
+  /** Heard or seen from outside (bell, strobe). */
+  outside: boolean
+  /** Loud: refused in the quiet hours. */
+  loud: boolean
+  default_seconds: number
+  max_seconds: number
+}
+
+/** A run of a test from the app: what each keypad screen showed, never the keys. */
+export interface TestRun {
+  test: string
+  label: string
+  by?: string
+  user?: string
+  started: string
+  ends?: string
+  ended?: string
+  running: boolean
+  /** stopped, timed_out, area_set, not_started, stop_failed */
+  result?: string
+  message?: string
+  stopped_by?: string
+  screens: Array<{ step: string, lines: [string, string], at: string }>
+}
+
+/** GET /v1/tests. */
+export interface Tests {
+  /** Whether the app may run tests (gateway.tests). */
+  enabled: boolean
+  tests: SystemTest[]
+  running: TestRun | null
+  runs: TestRun[]
+  quiet_hours: { from: number, to: number }
+  quiet_now: boolean
+  soak: {
+    error?: { error: string }
+    /** Zones with the On test attribute. */
+    zones?: Array<{ number: number, name: string, failed?: boolean }>
+    /** The soak test time (system timer 18), in days. */
+    days?: number
+    areas?: Record<string, { on_test: boolean, test_fail: boolean, walk_test: boolean }>
+    /** Recent soak test alarms and walk test starts and ends, from the archive. */
+    events?: LogEntry[]
+  }
 }
 
 /** GET /v1/chime. */

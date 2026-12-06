@@ -111,13 +111,13 @@ export const VIEWS: Record<string, ResourceView> = {
   suites: {
     group: 'Detection',
     icon: 'i-lucide-layers',
-    description: 'Groups of areas that arm together with one choice, such as everything but the bedrooms at night.',
+    description: 'Groups of areas that arm together with one choice, such as everything but the bedrooms at night. Which areas each suite arms isn\'t mapped yet.',
     columns: [
       ['name', 'Name'],
-      ['areas', 'Areas'],
+      ['arming_mode', 'Arms by'],
     ],
-    inUse: v => !!v.name || (v.areas as number[]).length > 0,
-    inUseLabel: 'Set up',
+    inUse: v => !!v.name,
+    inUseLabel: 'Named',
     title: named('Arm suite'),
   },
   users: {
@@ -202,6 +202,35 @@ export const VIEWS: Record<string, ResourceView> = {
     description: 'Volumes, alarm limits, the clock and the panel\'s speaker.',
     columns: [],
     title: () => 'System options',
+  },
+  control_timers: {
+    group: 'System',
+    icon: 'i-lucide-alarm-clock',
+    description: 'Two on and off times a day for each timer, which can arm and disarm areas, lock users out and switch outputs.',
+    columns: [
+      ['a_on', 'On (a)'],
+      ['a_off', 'Off (a)'],
+      ['a_on_days', 'Days (a)'],
+    ],
+    inUse: v => (v.a_on_days as number[]).length > 0 || (v.a_off_days as number[]).length > 0
+      || (v.b_on_days as number[]).length > 0 || (v.b_off_days as number[]).length > 0,
+    inUseLabel: 'Has days',
+    title: n => `Control timer ${n}`,
+  },
+  holidays: {
+    group: 'System',
+    icon: 'i-lucide-calendar-off',
+    description: 'Days the control timers don\'t run, such as bank holidays.',
+    columns: [
+      ['day', 'Day'],
+      ['month', 'Month'],
+      ['year', 'Year'],
+    ],
+    inUse: v => v.day !== 0,
+    inUseLabel: 'Set',
+    title: (n, v) => v.day
+      ? `Holiday ${n} · ${String(v.day).padStart(2, '0')}/${String(v.month).padStart(2, '0')}/${String(v.year).padStart(2, '0')}`
+      : `Holiday ${n}`,
   },
   messages: {
     group: 'System',

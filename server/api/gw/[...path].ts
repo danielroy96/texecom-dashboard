@@ -4,7 +4,7 @@
  * disarmed, expected values); this keeps the browser to the parts of the API the app needs.
  */
 const ALLOWED: Array<[string, RegExp]> = [
-  ['GET', /^(panel|state|schema|log|display\/screens|alerts|clock|snapshots|chime|outputs)$/],
+  ['GET', /^(panel|state|schema|log|display\/screens|alerts|clock|snapshots|chime|outputs|tests)$/],
   ['GET', /^config\/[a-z_]+(?:\/\d+)?$/],
   ['GET', /^snapshots\/\d+\/diff\/\d+$/],
   ['GET', /^diagnostics\/(?:devices|zones|wireless)$/],
@@ -14,6 +14,7 @@ const ALLOWED: Array<[string, RegExp]> = [
   ['POST', /^(keypad|keypad\/message|snapshots|clock)$/],
   ['POST', /^areas\/\d+\/(?:reset|arm|disarm|chime)$/],
   ['POST', /^zones\/\d+\/(?:omit|reinstate)$/],
+  ['POST', /^tests\/(?:[a-z]+\/start|stop)$/],
 ]
 
 export default defineEventHandler(async (event) => {
@@ -82,6 +83,27 @@ export default defineEventHandler(async (event) => {
     console.info(`[gateway] ${by} ${action === 'omit'
       ? 'omits'
       : 'reinstates'} zone ${zone}`)
+  }
+  else if (method === 'POST' && path.startsWith('tests/')) {
+    // A panel test: the user's code (checked by the service, never logged), how long, and who's
+    // asking. Stop takes only who.
+    const sent = JSON.parse(body || '{}') as { code?: unknown, seconds?: unknown }
+    const by = event.context.user?.name ?? 'the app'
+    if (path === 'tests/stop') {
+      body = JSON.stringify({ by })
+      // eslint-disable-next-line no-console
+      console.info(`[gateway] ${by} stops the running test`)
+    }
+    else {
+      if (typeof sent.code !== 'string')
+        throw createError({ statusCode: 400, statusMessage: 'Enter a code' })
+      const seconds = typeof sent.seconds === 'number'
+        ? sent.seconds
+        : undefined
+      body = JSON.stringify({ code: sent.code, seconds, by })
+      // eslint-disable-next-line no-console
+      console.info(`[gateway] ${by} starts the ${path.split('/')[1]} test`)
+    }
   }
   else if (method === 'POST' && /^areas\/\d+\/chime$/.test(path)) {
     const sent = JSON.parse(body || '{}') as { on?: unknown }
