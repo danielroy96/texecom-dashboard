@@ -70,7 +70,7 @@ async function send() {
   busy.value = true
   error.value = null
   try {
-    const res = await api<{ changed: boolean, set: boolean }>(`users/${props.item.number}/code`, {
+    const res = await api<{ changed: boolean, set: boolean, same_layout?: boolean, stored_as?: string }>(`users/${props.item.number}/code`, {
       method: 'POST',
       body: {
         code: clearing.value
@@ -89,9 +89,11 @@ async function send() {
             ? 'Code set'
             : 'Code cleared')
         : 'Nothing to change: the panel already had that',
-      description: res.set
-        ? 'Try it at a keypad.'
-        : 'This user can no longer use a code.',
+      description: !res.changed && res.stored_as
+        ? `Stored as ${res.stored_as}${res.same_layout ? '' : ' (laid out differently from the app\'s own, left as it is)'}.`
+        : res.set
+          ? 'Try it at a keypad.'
+          : 'This user can no longer use a code.',
     })
   }
   catch (err) {
