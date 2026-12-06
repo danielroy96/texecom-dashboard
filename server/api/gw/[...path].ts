@@ -15,6 +15,7 @@ const ALLOWED: Array<[string, RegExp]> = [
   ['POST', /^areas\/\d+\/(?:reset|arm|disarm|chime)$/],
   ['POST', /^zones\/\d+\/(?:omit|reinstate)$/],
   ['POST', /^tests\/(?:[a-z]+\/start|stop)$/],
+  ['POST', /^users\/\d+\/code$/],
 ]
 
 export default defineEventHandler(async (event) => {
@@ -83,6 +84,17 @@ export default defineEventHandler(async (event) => {
     console.info(`[gateway] ${by} ${action === 'omit'
       ? 'omits'
       : 'reinstates'} zone ${zone}`)
+  }
+  else if (method === 'POST' && /^users\/\d+\/code$/.test(path)) {
+    // A user's new code (or "" to clear it) and the code of whoever's allowed to set it: both go
+    // straight to the service, which checks them. Neither is ever logged here.
+    const sent = JSON.parse(body || '{}') as { code?: unknown, authority?: unknown }
+    if (typeof sent.code !== 'string' || typeof sent.authority !== 'string')
+      throw createError({ statusCode: 400, statusMessage: 'Enter the codes' })
+    const by = event.context.user?.name ?? 'the app'
+    body = JSON.stringify({ code: sent.code, authority: sent.authority, by })
+    // eslint-disable-next-line no-console
+    console.info(`[gateway] ${by} ${sent.code ? 'sets' : 'clears'} the code of user ${path.split('/')[1]}`)
   }
   else if (method === 'POST' && path.startsWith('tests/')) {
     // A panel test: the user's code (checked by the service, never logged), how long, and who's

@@ -33,7 +33,9 @@ function doPaste() {
 // confirmed, the page says so once.
 const mixed = computed(() => props.resource.fields.some(f => f.status === 'verified')
   && props.resource.fields.some(f => f.status === 'inferred'))
+// A user's code has its own section (UserCode), which stays current after a change.
 const groups = computed(() => sections(props.resource.fields
+  .filter(f => !(props.resource.key === 'users' && f.key === 'code'))
   .filter(f => applies(f, props.item.values) && matches(f, props.filter ?? ''))))
 </script>
 
@@ -60,6 +62,7 @@ const groups = computed(() => sections(props.resource.fields
         @click="doPaste"
       />
     </div>
+    <UserCode v-if="resource.key === 'users'" :item="item" />
     <section v-for="group in groups" :key="group.name" class="space-y-5">
       <h3 v-if="group.name && groups.length > 1" class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}

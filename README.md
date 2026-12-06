@@ -31,6 +31,8 @@ Nothing you edit goes to the panel straight away.
 
 **What's never shown:** user codes, only whether one is set. The service never sends them out.
 
+**Users and codes:** users' names, areas, options, config and time lock are edited like any setting. A user's code has its own **Set code** and **Clear code**, when the service allows it (`gateway.codes`): the new code typed twice and the code of a user with Setup Users who has the user's areas, as at the keypad. The code goes to the panel and nowhere else; the app never gets it back. The engineer's and master's codes are only changed at a keypad.
+
 ## Signing in
 
 **The browser** signs in to Home Assistant itself, as the dashboard does: HA's own OAuth flow, with this app's URL as the client ID, and the tokens kept in the browser's `localStorage`.

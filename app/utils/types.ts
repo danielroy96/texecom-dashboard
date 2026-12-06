@@ -65,8 +65,8 @@ export interface PanelInfo {
   memory_map: { panel: string, firmware: string } | null
   udl: { logged_in: boolean, banner: string }
   writes: boolean
-  /** What the service lets the app do besides settings (gateway.keypad, .reset, .clock, .control, .chime, .tests). */
-  controls?: { keypad: boolean, reset: boolean, clock: boolean, control?: boolean, chime?: boolean, tests?: boolean }
+  /** What the service lets the app do besides settings (gateway.keypad, .reset, .clock, .control, .chime, .tests, .codes). */
+  controls?: { keypad: boolean, reset: boolean, clock: boolean, control?: boolean, chime?: boolean, tests?: boolean, codes?: boolean }
   /** Whether the service keeps the log archive and config snapshots (data_dir). */
   history?: boolean
 }
