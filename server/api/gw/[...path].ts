@@ -8,6 +8,8 @@ const ALLOWED: Array<[string, RegExp]> = [
   ['GET', /^config\/[a-z_]+(?:\/\d+)?$/],
   ['GET', /^snapshots\/\d+\/diff\/\d+$/],
   ['GET', /^diagnostics\/(?:devices|zones|wireless)$/],
+  ['GET', /^writes$/],
+  ['POST', /^writes\/\d+\/undo$/],
   ['PATCH', /^config\/[a-z_]+\/\d+$/],
   ['POST', /^(keypad|keypad\/message|snapshots|clock)$/],
   ['POST', /^areas\/\d+\/(?:reset|arm|disarm|chime)$/],
@@ -34,8 +36,18 @@ export default defineEventHandler(async (event) => {
     body = JSON.stringify({ key })
   }
   else if (method === 'PATCH') { // an audit trail of who changed what, in the container log
+    // Who: from this app's sign-in (never the browser's say), for the service's write journal.
+    const sent = JSON.parse(body || '{}') as { values?: unknown, expect?: unknown }
+    const by = event.context.user?.name ?? 'the app'
+    body = JSON.stringify({ values: sent.values, expect: sent.expect, by })
     // eslint-disable-next-line no-console
-    console.info(`[gateway] ${event.context.user?.name} changes ${path}: ${body}`)
+    console.info(`[gateway] ${by} changes ${path}: ${JSON.stringify(sent.values)}`)
+  }
+  else if (method === 'POST' && /^writes\/\d+\/undo$/.test(path)) {
+    const by = event.context.user?.name ?? 'the app'
+    body = JSON.stringify({ by })
+    // eslint-disable-next-line no-console
+    console.info(`[gateway] ${by} undoes write ${path.split('/')[1]}`)
   }
   else if (method === 'POST' && /^areas\/\d+\/(?:arm|disarm)$/.test(path)) {
     // Only what the service needs, and who's asking from this app's sign-in (never the

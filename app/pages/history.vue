@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Field, Snapshot, SnapshotDiff } from '~/utils/types'
+import type { Field, Snapshot, SnapshotDiff, WriteEntry } from '~/utils/types'
 
 // Snapshots of the panel's settings, taken by the alarm service on start, daily and after any
 // change at the keypad, with what changed in each, in the settings pages' words.
@@ -16,6 +16,83 @@ const taking = ref(false)
 const error = ref<string | null>(null)
 
 const panelBusy = usePanelBusy(() => takeNow())
+
+// The write journal: every change sent from the app, with the bytes it replaced, so it can be
+// put back. The service only undoes a write while the panel still holds what it sent.
+const writes = ref<WriteEntry[]>([])
+const confirming = ref<number | null>(null)
+const undoing = ref<number | null>(null)
+const { savedAt } = useChanges()
+
+async function loadWrites() {
+  try {
+    writes.value = (await api<{ writes: WriteEntry[] }>('writes')).writes
+  }
+  catch {
+    writes.value = [] // no data_dir, or an older service
+  }
+}
+onMounted(loadWrites)
+
+const undone = computed(() => new Set(writes.value.map(w => w.undo_of).filter(Boolean)))
+
+function writeTitle(w: WriteEntry) {
+  const res = schema.value?.resources.find(r => r.key === w.resource)
+  const name = res?.names?.[w.number - res.first]
+  return name ?? viewFor(w.resource).title(w.number, {})
+}
+
+function writeFields(w: WriteEntry) {
+  return w.fields.map(k => field(w.resource, k)?.label ?? k).join(', ')
+}
+
+/** The bytes as text when they're printable (names, messages), otherwise hex. */
+function bytes(h: string) {
+  const b = h.match(/../g)?.map(x => Number.parseInt(x, 16)) ?? []
+  return b.length && b.every(c => c >= 0x20 && c < 0x7F)
+    ? `“${String.fromCharCode(...b).trimEnd()}”`
+    : h
+}
+
+async function undo(w: WriteEntry) {
+  if (confirming.value !== w.id) {
+    confirming.value = w.id
+    setTimeout(() => {
+      if (confirming.value === w.id)
+        confirming.value = null
+    }, 5000)
+    return
+  }
+  confirming.value = null
+  undoing.value = w.id
+  try {
+    await api(`writes/${w.id}/undo`, { method: 'POST', body: {} })
+    toast.add({
+      title: `Put back: ${writeTitle(w)}`,
+      description: writeFields(w),
+      color: 'success',
+      icon: 'i-lucide-undo-2',
+    })
+    savedAt.value = Date.now()
+    await loadWrites()
+  }
+  catch (err) {
+    const e = err as ApiError
+    toast.add({
+      title: 'Not undone',
+      description: e.status === 409
+        ? 'The panel has changed since that write, so putting it back would overwrite something newer.'
+        : e.status === 423
+          ? 'The alarm is set. Unset it, then try again.'
+          : e.message,
+      color: 'error',
+      icon: 'i-lucide-triangle-alert',
+    })
+  }
+  finally {
+    undoing.value = null
+  }
+}
 
 async function load() {
   loading.value = true
@@ -251,5 +328,42 @@ const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
         </UCard>
       </div>
     </div>
+
+    <UCard v-if="info?.history !== false && writes.length" :ui="{ body: 'p-0 sm:p-0' }">
+      <template #header>
+        <h2 class="font-semibold text-highlighted">
+          Changes sent from the app
+        </h2>
+        <p class="mt-1 text-sm text-muted">
+          Every write, newest first, with what it replaced. Undo puts the old value back, but only if nothing has changed it since.
+        </p>
+      </template>
+      <ul class="divide-y divide-default">
+        <li v-for="w in writes" :key="w.id" class="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+          <div class="min-w-0 text-sm">
+            <span class="font-medium text-highlighted">{{ writeTitle(w) }}</span>
+            <span class="text-muted"> · {{ writeFields(w) }}</span>
+            <span class="block text-xs text-muted">
+              {{ when(w.time) }} · {{ w.by ?? 'the app' }}
+              <template v-if="w.undo_of"> · undid change {{ w.undo_of }}</template>
+            </span>
+            <span class="block break-all font-mono text-xs">
+              <span class="text-muted line-through">{{ bytes(w.old) }}</span> → {{ bytes(w.new) }}
+            </span>
+          </div>
+          <UBadge v-if="undone.has(w.id)" color="neutral" variant="subtle" label="Undone" />
+          <UButton
+            v-else-if="!w.undo_of && info?.writes"
+            size="xs"
+            :color="confirming === w.id ? 'warning' : 'neutral'"
+            variant="outline"
+            icon="i-lucide-undo-2"
+            :label="confirming === w.id ? 'Confirm undo' : 'Undo'"
+            :loading="undoing === w.id"
+            @click="undo(w)"
+          />
+        </li>
+      </ul>
+    </UCard>
   </div>
 </template>

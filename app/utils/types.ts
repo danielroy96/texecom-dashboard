@@ -187,6 +187,21 @@ export interface Snapshot {
   firmware: string
 }
 
+/** One write to the panel, from the service's journal: the bytes before and after, as hex. */
+export interface WriteEntry {
+  id: number
+  time: string
+  resource: string
+  number: number
+  fields: string[]
+  address: number
+  old: string
+  new: string
+  by?: string
+  /** This write put another one back. */
+  undo_of?: number
+}
+
 export interface SnapshotDiff {
   from: Snapshot
   to: Snapshot
