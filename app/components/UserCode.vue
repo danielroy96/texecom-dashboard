@@ -55,6 +55,7 @@ function explain(err: unknown): string {
     case 'locked_out':
       lockedUntil.value = Date.now() + 1000 * Number(e.data.retry_after ?? 90)
       return 'Too many wrong codes. Wait, then try again, or use a keypad.'
+    case 'four_digits': return 'Use 4 digits here. 5- and 6-digit codes are set at a keypad for now.'
     case 'in_use': return 'That code can\'t be used: it\'s another user\'s, or one starts with the other. Pick another.'
     case 'protected_user': return 'The engineer and master codes are only changed at a keypad.'
     case 'udl_busy': return 'The panel isn\'t letting us in just now (someone used a keypad). Try again in a minute.'
@@ -137,7 +138,7 @@ async function send() {
       <template #body>
         <form class="space-y-3" autocomplete="off" @submit.prevent="send">
           <template v-if="!clearing">
-            <UFormField label="New code" help="4 to 6 digits">
+            <UFormField label="New code" help="4 digits (5 or 6 at a keypad for now)">
               <UInput
                 v-model="code"
                 type="password"
