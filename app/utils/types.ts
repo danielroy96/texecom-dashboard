@@ -106,16 +106,18 @@ export interface StateSnapshot {
   users: Record<string, string>
   power: Power | null
   conditions: { mains: boolean | null, tampers: string[], faults: string[] }
-  /** Output locations the panel has reported since the service started (older services: absent). */
+  /** Output locations read or reported since the service connected (older services: absent). */
   outputs?: OutputLocation[]
 }
 
-/** One output location's last OUTPUT message: a bit per output. */
+/** One output location's state: a bit per output. */
 export interface OutputLocation {
   location: number
   name: string
   state: number
   at: string
+  /** "read" (Get Outputs, when the service connects) or "message" (the panel reported a change). Older services: absent. */
+  source?: 'read' | 'message'
 }
 
 /** GET /v1/outputs. */
@@ -130,7 +132,7 @@ export interface Outputs {
     /** Where its state arrives; null when that isn't known (keypad outputs). */
     location: number | null
     bit: number | null
-    /** null until the panel has reported its location. */
+    /** null until its location has been read or reported. */
     on: boolean | null
     at: string | null
   }>

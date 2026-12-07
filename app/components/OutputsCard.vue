@@ -2,8 +2,9 @@
 import type { Outputs } from '~/utils/types'
 
 // The panel's outputs and which are on, as Wintex's "Zones & Outputs" status shows them. The
-// panel only says when an output location changes, so an output reads "Not reported" until its
-// location has changed since the alarm service started. Live from the event stream.
+// alarm service reads the panel's own output locations when it connects, then follows the
+// panel's output messages, live from the event stream. "Not reported" is a location it has
+// neither read nor heard about.
 
 const { api } = useApi()
 const { state } = usePanel()
@@ -144,7 +145,7 @@ function bitsOn(s: number) {
         </ul>
       </div>
       <p class="text-xs text-muted">
-        The panel reports an output when it changes, so one shows "Not reported" until it has changed since the alarm service started. Which reported bit is which output is inferred, not yet checked against the panel. Switching PC Control outputs from here isn't built yet.
+        The alarm service reads the outputs when it connects to the panel, and the panel reports each change. Which bit is which output is inferred, not yet checked against the panel. Switching PC Control outputs from here isn't built yet.
       </p>
     </div>
   </UCard>

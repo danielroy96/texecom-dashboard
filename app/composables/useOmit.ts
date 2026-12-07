@@ -3,7 +3,7 @@ import { ApiError } from '~/composables/useApi'
 
 // Omitting zones (gateway.control): which zones can be omitted (the Omittable zone attribute,
 // from the settings), and omitting or reinstating one with a panel user's code. The service
-// types the code on the panel's virtual keypad, after checking it, and only says yes once the
+// checks the code, sends Connect's Bypass Zone (or Unbypass Zone), and only says yes once the
 // panel reports the zone omitted.
 
 const omittable = shallowRef<Set<number> | null>(null)
@@ -47,7 +47,7 @@ export function useOmit() {
       case 'not_unset': return { message: 'Its area isn\'t unset.' }
       case 'already_omitted': return { message: 'It\'s already omitted.' }
       case 'not_omitted': return { message: 'It isn\'t omitted.' }
-      case 'not_confirmed': return { message: 'The keys went to the panel, but it didn\'t show the zone changed. Check the keypad.' }
+      case 'not_confirmed': return { message: 'The panel took the request, but didn\'t show the zone changed. Check the keypad.' }
       case 'udl_busy': return { message: 'The panel isn\'t letting us read its settings just now (someone used a keypad). Try again in a minute.' }
     }
     return { message: (err as Error).message }

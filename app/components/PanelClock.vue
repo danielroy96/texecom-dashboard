@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { Clock } from '~/utils/types'
 
-// The panel's clock and how far it's drifted from the alarm service's. Over a minute out, it
-// offers "Set to now": the service sets it to its own time (never the browser's), and only
-// while every area is unset.
+// The panel's clock and how far it's drifted from the alarm service's. "Set" is always there
+// when the service allows it (gateway.clock); over a minute out, a warning offers it too. The
+// service sets the clock to its own time (never the browser's), and only while every area is
+// unset.
 
 const { api } = useApi()
 const toast = useToast()
@@ -59,8 +60,18 @@ async function setNow() {
   <div class="space-y-2">
     <div class="flex justify-between gap-2 text-sm">
       <span class="text-muted">Clock</span>
-      <span v-if="clock" class="whitespace-nowrap tabular-nums" :title="`Panel ${clock.panel_time}, server ${clock.server_time} (${clock.time_zone})`">
-        {{ clock.panel_time.slice(11, 16) }} · <span :class="off ? 'text-warning' : 'text-muted'">{{ formatDrift(clock.drift_seconds) }}</span>
+      <span v-if="clock" class="flex items-center gap-2 whitespace-nowrap tabular-nums" :title="`Panel ${clock.panel_time}, server ${clock.server_time} (${clock.time_zone})`">
+        <span>{{ clock.panel_time.slice(11, 16) }} · <span :class="off ? 'text-warning' : 'text-muted'">{{ formatDrift(clock.drift_seconds) }}</span></span>
+        <UButton
+          v-if="clock.settable && !off"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-clock"
+          label="Set"
+          aria-label="Set the panel's clock to now"
+          @click="confirming = true; setError = null"
+        />
       </span>
       <span v-else-if="error" class="text-muted" :title="error">Couldn't read</span>
       <span v-else class="text-muted">…</span>
