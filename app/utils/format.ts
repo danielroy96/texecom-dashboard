@@ -123,12 +123,13 @@ export const VIEWS: Record<string, ResourceView> = {
   users: {
     group: 'People',
     icon: 'i-lucide-users',
-    description: 'Who can use the alarm, and what they can do. Codes and keyfob IDs are never shown, only whether one is set.',
+    description: 'Who can use the alarm, and what they can do. Codes, tags and keyfobs are never shown, only whether one is set.',
     columns: [
       ['name', 'Name'],
       ['type', 'Type'],
       ['areas', 'Areas'],
       ['code', 'Code'],
+      ['tag', 'Tag'],
       ['keyfob', 'Keyfob'],
     ],
     inUse: v => !!v.name,
