@@ -127,13 +127,21 @@ function detail(e: LogEntry) {
   return logParameter(e.code, e.parameter)
 }
 
+/** The event as the keypad words it: its name, then its group's word ("Remote Open/Close · Armed"). */
+function eventText(e: LogEntry) {
+  return e.group_word
+    ? `${e.name} · ${e.group_word}`
+    : e.name
+}
+
 const rows = computed(() => entries.value.map(e => ({
   ...e,
+  event: eventText(e),
   detail: detail(e),
 })))
-function matches(r: { name: string, detail: string, panel_time: string }) {
+function matches(r: { event: string, detail: string, panel_time: string }) {
   const q = search.value.trim().toLowerCase()
-  return !q || `${r.name} ${r.detail} ${r.panel_time}`.toLowerCase().includes(q)
+  return !q || `${r.event} ${r.detail} ${r.panel_time}`.toLowerCase().includes(q)
 }
 const filtered = computed(() => rows.value.filter(matches))
 
@@ -145,7 +153,7 @@ const columns: TableColumn<(typeof rows.value)[number]>[] = [
       class: { td: 'whitespace-nowrap tabular-nums text-muted' },
     },
   },
-  { accessorKey: 'name', header: 'Event' },
+  { accessorKey: 'event', header: 'Event' },
   { accessorKey: 'detail', header: 'Who or where' },
   {
     id: 'kept',
@@ -194,11 +202,12 @@ async function exportCsv() {
     ]
     for (const r of all.map(e => ({
       ...e,
+      event: eventText(e),
       detail: detail(e),
     })).filter(matches)) {
       lines.push([
         r.panel_time,
-        r.name,
+        r.event,
         r.detail,
         r.code,
         r.group,

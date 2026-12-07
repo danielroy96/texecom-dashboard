@@ -207,6 +207,8 @@ export interface LogEntry {
   code: number
   name: string
   group: number
+  /** What the keypad says after the event for its group ("Armed", "Alarm", "Restore"), or "". */
+  group_word?: string
   parameter: number
   areas: number
   panel_time: string
