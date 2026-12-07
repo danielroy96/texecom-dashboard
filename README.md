@@ -31,7 +31,7 @@ Nothing you edit goes to the panel straight away.
 
 **What's never shown:** user codes, only whether one is set. The service never sends them out.
 
-**Users and codes:** users' names, areas, options, config and time lock are edited like any setting. A user's code has its own **Set code** and **Clear code**, when the service allows it (`gateway.codes`). Clear code is all the keypad's Delete User does. New codes are 6 digits for now (4- and 5-digit codes at a keypad): the new code typed twice and the code of a user with Setup Users who has the user's areas, as at the keypad. The code goes to the panel and nowhere else; the app never gets it back. The engineer's and master's codes are only changed at a keypad.
+**Users and codes:** users' names, areas, options, config and time lock are edited like any setting. A user's code has its own **Set code** and **Clear code**, when the service allows it (`gateway.codes`). Clear code is all the keypad's Delete User does. New codes are 4 to 6 digits: the new code typed twice and the code of a user with Setup Users who has the user's areas, as at the keypad. The code goes to the panel and nowhere else; the app never gets it back. The engineer's and master's codes are only changed at a keypad.
 
 ## Signing in
 

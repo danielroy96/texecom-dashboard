@@ -55,7 +55,6 @@ function explain(err: unknown): string {
     case 'locked_out':
       lockedUntil.value = Date.now() + 1000 * Number(e.data.retry_after ?? 90)
       return 'Too many wrong codes. Wait, then try again, or use a keypad.'
-    case 'six_digits': return 'Use 6 digits here. 4- and 5-digit codes are set at a keypad for now.'
     case 'in_use': return 'That code can\'t be used: it\'s another user\'s, or one starts with the other. Pick another.'
     case 'protected_user': return 'The engineer and master codes are only changed at a keypad.'
     case 'udl_busy': return 'The panel isn\'t letting us in just now (someone used a keypad). Try again in a minute.'
@@ -71,7 +70,7 @@ async function send() {
   busy.value = true
   error.value = null
   try {
-    const res = await api<{ changed: boolean, set: boolean, same_layout?: boolean, stored_as?: string, layout?: string }>(`users/${props.item.number}/code`, {
+    const res = await api<{ changed: boolean, set: boolean }>(`users/${props.item.number}/code`, {
       method: 'POST',
       body: {
         code: clearing.value
@@ -90,13 +89,9 @@ async function send() {
             ? 'Code set'
             : 'Code cleared')
         : 'Nothing to change: the panel already had that',
-      description: !res.changed && res.stored_as
-        ? `Stored as ${res.stored_as}${res.layout
-          ? `: ${res.layout}`
-          : ''}${res.same_layout ? '' : ' (laid out differently from the app\'s own, left as it is)'}.`
-        : res.set
-          ? 'Try it at a keypad.'
-          : 'This user can no longer use a code.',
+      description: res.set
+        ? 'Try it at a keypad.'
+        : 'This user can no longer use a code.',
     })
   }
   catch (err) {
@@ -142,7 +137,7 @@ async function send() {
       <template #body>
         <form class="space-y-3" autocomplete="off" @submit.prevent="send">
           <template v-if="!clearing">
-            <UFormField label="New code" help="6 digits (4 or 5 at a keypad for now)">
+            <UFormField label="New code" help="4 to 6 digits">
               <UInput
                 v-model="code"
                 type="password"
