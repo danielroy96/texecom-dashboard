@@ -124,7 +124,7 @@ function detail(e: LogEntry) {
     return state.value?.zones[e.parameter]?.name ?? `Zone ${e.parameter}`
   if (USER_EVENTS.has(e.code) && e.parameter)
     return userNames.value[e.parameter] ?? state.value?.users[e.parameter] ?? `User ${e.parameter}`
-  return ''
+  return logParameter(e.code, e.parameter)
 }
 
 const rows = computed(() => entries.value.map(e => ({

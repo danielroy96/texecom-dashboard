@@ -315,7 +315,22 @@ export const USER_EVENTS = new Set([
   80,
   83,
   84,
+  114, // User Added (a code set on a user without one)
+  115, // User Deleted
 ])
+
+/** What a few other log events' parameter means, as the keypad's View Event Log shows it. */
+export function logParameter(code: number, parameter: number): string {
+  switch (code) {
+    case 113: // Remote Command: the COM port it came in on ("Com1 Rmt Command")
+      return `COM${parameter}`
+    case 137: // Remote Access Begin: who connected
+      return parameter === 100
+        ? 'Texecom Cloud Services'
+        : `App user ${parameter}`
+  }
+  return ''
+}
 
 /** How far the panel's clock is out, in words ("3 min 10 s fast"). */
 export function formatDrift(seconds: number): string {
