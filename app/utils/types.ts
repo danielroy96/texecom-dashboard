@@ -421,6 +421,24 @@ export interface ZonesDiagnostics {
 }
 
 /** GET /v1/diagnostics/wireless. */
+/** A Ricochet device's live state, from the records the keypad's Ricochet diagnostics read. */
+export interface RicochetStatus {
+  type: number
+  type_name: string
+  alarm: boolean
+  tamper: boolean
+  /** The status flag the keypad shows for a low battery (probably: decoded from the firmware). */
+  low_battery: boolean
+  flags: number
+  /** Seconds since the device last sent anything (to 15 s); null if not since the panel started. */
+  last_message_seconds: number | null
+  /** The panel stopped counting: over an hour since its last message. */
+  over_an_hour: boolean
+  /** Each hop's signal in percent, the last into the receiver. */
+  signal: number[] | null
+  repeaters: number | null
+}
+
 export interface WirelessDiagnostics {
   devices: Array<{ number: number, device_id: string, raw: string | null, raw_address?: number, signal: null, battery: null }>
   zones: Array<{
@@ -431,7 +449,10 @@ export interface WirelessDiagnostics {
     condition: string | null
     last_active: string | null
     activations: number | null
-    signal: null
+    /** The weakest hop's signal in percent, as the keypad's Ricochet diagnostics show it. */
+    signal: number | null
+    /** Live radio state from the panel's memory; null if it couldn't be read. */
+    radio: RicochetStatus | null
     supervision_fault: boolean
     low_battery: boolean
     last_supervision: ArchivedEntry | null
@@ -439,6 +460,8 @@ export interface WirelessDiagnostics {
   }>
   /** Whether signal levels have been mapped yet. */
   signal_mapped: boolean
+  /** Why the live radio state couldn't be read, if it couldn't. */
+  live_error: string | null
   archive: boolean
   jamming: boolean | null
   jamming_events: ArchivedEntry[] | null

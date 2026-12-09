@@ -3,9 +3,10 @@ import type { DeviceDiagnostics, DiagError, WirelessDiagnostics, ZonesDiagnostic
 
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
 // service can read it: the panel's power, the devices on its network, the wireless devices, how
-// often each zone has been active, and which outputs are on. Where the panel keeps live device
-// status and wireless signal isn't mapped yet; this says so rather than guessing, and shows what's
-// known instead.
+// often each zone has been active, and which outputs are on. Wireless signal, battery and check-ins
+// come from the records the keypad's Ricochet diagnostics read (decoded from the panel firmware).
+// Where the panel keeps network devices' live status isn't mapped yet; this says so rather than
+// guessing.
 
 const { api } = useApi()
 const { state, schema, recent } = usePanel()
@@ -74,6 +75,47 @@ function deviceMode(v: number | null) {
   return modeField.value?.options?.find(o => o.value === v)?.label ?? String(v)
 }
 
+type WirelessZone = WirelessDiagnostics['zones'][number]
+
+/** Below this, a wireless link is worth a look (the keypad's own scale, 0-100). */
+const WEAK_SIGNAL = 30
+
+function lastMessage(z: WirelessZone) {
+  const r = z.radio
+  if (!r)
+    return '—'
+  if (r.over_an_hour)
+    return 'Over an hour ago'
+  if (r.last_message_seconds === null)
+    return 'Not since the panel started'
+  const m = Math.round(r.last_message_seconds / 60)
+  return m < 1
+    ? 'Under a minute ago'
+    : `${m} min ago`
+}
+
+function lowBattery(z: WirelessZone) {
+  return z.low_battery || !!z.radio?.low_battery
+}
+
+function signalTitle(z: WirelessZone) {
+  const r = z.radio
+  if (!r?.signal?.length)
+    return 'No message on record since the panel started'
+  const hops = r.signal.map(s => `${s}%`).join(' → ')
+  if (!r.repeaters)
+    return `Straight to the receiver: ${hops}`
+  const plural = r.repeaters > 1
+    ? 's'
+    : ''
+  return `Through ${r.repeaters} repeater${plural}: ${hops}`
+}
+
+/** Signal bars out of 4, at the keypad scale's 0, 30, 50 and 75%. */
+function bars(pct: number) {
+  return [0, 30, 50, 75].filter(t => pct > t || (t > 0 && pct >= t)).length
+}
+
 const knownKeypads = computed(() => devices.value?.keypads.filter(k => k.known) ?? [])
 const otherKeypads = computed(() => devices.value?.keypads.filter(k => !k.known) ?? [])
 
@@ -97,7 +139,7 @@ const countingFor = computed(() => zones.value?.since
     <PageHeader
       title="Diagnostics"
       icon="i-lucide-activity"
-      description="The panel's power, the devices on its network, the wireless devices and how often each zone is active. Live status for each device and wireless signal levels aren't read yet: where the panel keeps them is still being mapped."
+      description="The panel's power, the devices on its network, the wireless devices and how often each zone is active. Live status for keypads and expanders isn't read yet: where the panel keeps it is still being mapped."
     >
       <template #actions>
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load" />
@@ -251,7 +293,10 @@ const countingFor = computed(() => zones.value?.since
                   Mode
                 </th>
                 <th class="py-1 pr-3 font-medium">
-                  Last heard
+                  Last detection
+                </th>
+                <th class="py-1 pr-3 font-medium">
+                  Last message
                 </th>
                 <th class="py-1 pr-3 font-medium">
                   Supervision
@@ -269,34 +314,55 @@ const countingFor = computed(() => zones.value?.since
                 <td class="py-1.5 pr-3">
                   <span class="font-medium">{{ z.name || `Zone ${z.zone}` }}</span>
                   <span class="text-muted"> · {{ z.zone }}</span>
+                  <UBadge v-if="z.radio?.tamper" class="ml-1" color="error" variant="subtle" size="sm" label="Tamper" />
                 </td>
-                <td class="py-1.5 pr-3 text-muted">
-                  {{ deviceMode(z.device_mode) }}
+                <td class="py-1.5 pr-3 text-muted whitespace-nowrap">
+                  {{ z.radio?.type_name ? `${z.radio.type_name} · ` : '' }}{{ deviceMode(z.device_mode) }}
                 </td>
                 <td class="py-1.5 pr-3 whitespace-nowrap" :class="quiet(z.last_active) ? 'text-warning' : ''">
                   {{ z.last_active ? ago(z.last_active) : zones?.counting ? `Not since ${countingFor} ago` : '—' }}
+                </td>
+                <td class="py-1.5 pr-3 whitespace-nowrap" :class="z.radio?.over_an_hour ? 'text-warning' : ''">
+                  {{ lastMessage(z) }}
                 </td>
                 <td class="py-1.5 pr-3">
                   <UBadge :color="z.supervision_fault ? 'error' : 'success'" variant="subtle" :label="z.supervision_fault ? 'Fault' : 'OK'" />
                 </td>
                 <td class="py-1.5 pr-3">
-                  <UBadge :color="z.low_battery ? 'warning' : 'success'" variant="subtle" :label="z.low_battery ? 'Low' : 'OK'" />
+                  <UBadge :color="lowBattery(z) ? 'warning' : 'success'" variant="subtle" :label="lowBattery(z) ? 'Low' : 'OK'" />
                 </td>
-                <td class="py-1.5 text-muted">
-                  —
+                <td class="py-1.5 whitespace-nowrap" :title="signalTitle(z)">
+                  <span v-if="z.signal !== null" class="inline-flex items-center gap-1.5" :class="z.signal < WEAK_SIGNAL ? 'text-warning' : ''">
+                    <span class="inline-flex items-end gap-px" aria-hidden="true">
+                      <span
+                        v-for="b in 4"
+                        :key="b"
+                        class="w-1 rounded-sm"
+                        :class="b <= bars(z.signal) ? 'bg-current' : 'bg-accented'"
+                        :style="{ height: `${3 + b * 3}px` }"
+                      />
+                    </span>
+                    {{ z.signal }}%<template v-if="z.radio?.repeaters">
+                      <span class="text-muted"> · via {{ z.radio.repeaters }}</span>
+                    </template>
+                  </span>
+                  <span v-else class="text-muted">—</span>
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
         <p class="text-xs text-muted">
-          "Last heard" counts the device's detections as the alarm service sees them, not its check-ins. Supervision and battery come from the panel's event log<template v-if="!wireless.archive">
-            (as the service last saw them; with its archive they'd survive restarts)
+          "Last detection" is the last time the alarm service saw the zone go active. "Last message" is the last time the device sent the panel anything, check-ins included, as the panel counts it (to 15 seconds). Signal is the weakest link into the receiver on the keypad's own 0–100 scale (hover for each hop). Supervision comes from the panel's event log; battery is low if the log says so or the device's status says so<template v-if="!wireless.archive">
+            (the log as the service last saw it; with its archive it would survive restarts)
           </template>.
+        </p>
+        <p v-if="wireless.live_error" class="text-xs text-warning">
+          Couldn't read the devices' live state: {{ wireless.live_error }}
         </p>
         <details v-if="wireless.devices.length" class="text-xs text-muted">
           <summary class="cursor-pointer">
-            Learned devices, with their raw diagnostic bytes (for mapping)
+            Learned devices, with the receiver's raw report for each (not decoded)
           </summary>
           <ul class="mt-2 space-y-0.5 font-mono">
             <li v-for="d in wireless.devices" :key="d.number">
