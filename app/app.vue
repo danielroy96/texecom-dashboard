@@ -1,15 +1,22 @@
 <script setup lang="ts">
 const auth = useAuth()
 const panel = usePanel()
-const { count } = useChanges()
+const { count, discard } = useChanges()
 const reviewing = ref(false)
 
 onMounted(() => {
   void auth.start()
 })
 watch(() => auth.status.value, (s) => {
-  if (s === 'ready')
+  if (s === 'ready') {
     void panel.start()
+  }
+  else {
+    // Signed out (or the sign-in ended): nothing of the panel stays on screen or in memory.
+    panel.stop()
+    discard()
+    reviewing.value = false
+  }
 })
 
 // The settings in the manual's order, grouped: Detection, People, Devices, System, then logs.
@@ -38,7 +45,48 @@ const nav = computed(() => {
   ]
 })
 
-const area1 = computed(() => panel.state.value?.areas['1']?.state ?? null)
+// The page's name, from the sidebar: the overview shows the panel's model instead.
+const route = useRoute()
+const title = computed(() => {
+  if (route.path === '/')
+    return panel.info.value?.panel?.model ?? 'Alarm'
+  for (const group of nav.value) {
+    const item = group.find(i => 'to' in i && i.to === route.path)
+    if (item)
+      return item.label
+  }
+  return 'Alarm'
+})
+useHead({
+  title: computed(() => title.value === 'Alarm'
+    ? 'Alarm'
+    : `${title.value} · Alarm`),
+})
+
+// The header's badge: one state for the whole house when every area in use agrees, otherwise
+// the most urgent (an alarm, then set, then setting), naming the areas.
+const URGENCY = [
+  'triggered',
+  'pending',
+  'armed_away',
+  'armed_home',
+  'arming',
+  'disarmed',
+]
+const houseState = computed(() => {
+  const areas = areasInUse(panel.state.value).filter(a => a.state && AREA_STATES[a.state])
+  if (!areas.length)
+    return null
+  const top = [...areas].sort((a, b) => URGENCY.indexOf(a.state!) - URGENCY.indexOf(b.state!))[0]!
+  const all = areas.every(a => a.state === top.state)
+  const look = AREA_STATES[top.state!]!
+  return {
+    ...look,
+    label: all || areas.length === 1
+      ? look.label
+      : `${look.label}: ${areas.filter(a => a.state === top.state).map(a => areaLetter(a.n)).join(', ')}`,
+  }
+})
 const menu = computed(() => [
   [
     { label: auth.user.value?.name ?? 'Signed in', icon: 'i-lucide-user', type: 'label' as const },
@@ -95,14 +143,14 @@ const menu = computed(() => [
 
       <UDashboardPanel>
         <template #header>
-          <UDashboardNavbar :title="panel.info.value?.panel?.model ?? 'Alarm'">
+          <UDashboardNavbar :title="title">
             <template #right>
               <UBadge
-                v-if="area1 && AREA_STATES[area1]"
-                :color="AREA_STATES[area1]!.color"
+                v-if="houseState"
+                :color="houseState.color"
                 variant="subtle"
-                :icon="AREA_STATES[area1]!.icon"
-                :label="AREA_STATES[area1]!.label"
+                :icon="houseState.icon"
+                :label="houseState.label"
               />
               <UBadge
                 v-if="panel.info.value && !panel.info.value.link"

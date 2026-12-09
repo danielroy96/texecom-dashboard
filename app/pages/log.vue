@@ -215,7 +215,7 @@ async function exportCsv() {
         r.on_panel === false
           ? 'no'
           : r.on_panel ? 'yes' : '',
-      ].map(v => `"${String(v).replaceAll('"', '""')}"`).join(','))
+      ].map(csvCell).join(','))
     }
     const range = from.value || to.value
       ? `-${from.value || 'start'}-to-${to.value || 'now'}`
@@ -241,22 +241,16 @@ const readAtText = computed(() => readAt.value
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 class="flex items-center gap-2 text-xl font-semibold text-highlighted">
-          <UIcon name="i-lucide-scroll-text" class="size-5" />
-          Event logs
-        </h1>
-        <p class="mt-1 text-sm text-muted">
-          The panel's own records, in panel time<span v-if="archive">, kept by the alarm service after the panel overwrites them</span>.
-        </p>
-      </div>
-      <div class="flex items-center gap-2">
-        <UInput v-model="search" icon="i-lucide-search" placeholder="Front door" class="w-48" />
+    <PageHeader title="Event logs" icon="i-lucide-scroll-text">
+      <template #description>
+        The panel's own records, in panel time<span v-if="archive">, kept by the alarm service after the panel overwrites them</span>.
+      </template>
+      <template #actions>
+        <UInput v-model="search" icon="i-lucide-search" placeholder="Front door" class="w-48" aria-label="Search the log" />
         <UButton color="neutral" variant="outline" icon="i-lucide-download" label="Export" :loading="exporting" :disabled="!filtered.length" @click="exportCsv" />
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
-      </div>
-    </div>
+      </template>
+    </PageHeader>
     <UTabs
       v-model="current"
       :items="logs.map(l => ({ label: l.label, value: l.key }))"

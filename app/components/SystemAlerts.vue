@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { Alerts, LogEntry } from '~/utils/types'
-import { ApiError } from '~/composables/useApi'
 
 // What the keypad shows under SYSTEM ALERTS: alarms since the last reset, faults and tampers,
 // areas waiting for a reset, a failed arm. Shown only when there's something, with what each
@@ -78,9 +77,9 @@ async function reset() {
     await load()
   }
   catch (err) {
-    resetError.value = err instanceof ApiError && err.data.code === 'refused'
-      ? 'The panel refused. This area needs an engineer reset or an anti-code (Area options decide which); the keypad will say which when you try there.'
-      : (err as Error).message
+    resetError.value = explainError(err, {
+      refused: 'The panel refused. This area needs an engineer reset or an anti-code (Area options decide which); the keypad will say which when you try there.',
+    })
   }
   finally {
     resetting.value = false
@@ -135,7 +134,7 @@ async function reset() {
           <p class="text-sm text-muted">
             After an alarm the panel won't set this area again until it's reset.
             <template v-if="!alerts!.reset">
-              Resetting from this app is turned off (gateway.reset in the lab repo's stacks/texecom/config.yml), so use a keypad.
+              Resetting from this app is turned off in the alarm service's settings, so use a keypad.
             </template>
             <template v-else-if="!a.resettable">
               Unset it first.

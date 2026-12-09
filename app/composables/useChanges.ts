@@ -1,4 +1,5 @@
 import type { FieldValue, Item, Resource, Values } from '~/utils/types'
+import { sameValue } from '~/utils/format'
 
 // Edits are staged, not sent: every change across the app collects here, the header shows how
 // many, and "Review and send" shows them side by side before anything reaches the panel. Each
@@ -26,12 +27,6 @@ const savedAt = ref(0)
 
 function keyOf(resource: string, number: number) {
   return `${resource}/${number}`
-}
-
-export function sameValue(a: FieldValue | undefined, b: FieldValue | undefined) {
-  if (Array.isArray(a) && Array.isArray(b))
-    return a.length === b.length && [...a].sort().every((v, i) => v === [...b].sort()[i])
-  return a === b
 }
 
 export function useChanges() {
@@ -95,12 +90,14 @@ export function useChanges() {
         discard(change)
       }
       catch (err) {
-        const e = err as ApiError
-        const message = e.status === 409
+        const status = err instanceof ApiError
+          ? err.status
+          : 0
+        const message = status === 409
           ? 'Changed on the panel since you started editing. Review it again.'
-          : e.status === 423
+          : status === 423
             ? 'The alarm is set. Unset it, then send again.'
-            : e.message
+            : explainError(err)
         results.push({ change, ok: false, message })
       }
     }

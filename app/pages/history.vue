@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Field, Snapshot, SnapshotDiff, WriteEntry } from '~/utils/types'
+import { ApiError } from '~/utils/errors'
 
 // Snapshots of the panel's settings, taken by the alarm service on start, daily and after any
 // change at the keypad, with what changed in each, in the settings pages' words.
@@ -20,17 +21,27 @@ const panelBusy = usePanelBusy(() => takeNow())
 // The write journal: every change sent from the app, with the bytes it replaced, so it can be
 // put back. The service only undoes a write while the panel still holds what it sent.
 const writes = ref<WriteEntry[]>([])
-const confirming = ref<number | null>(null)
+const writesError = ref<string | null>(null)
+const confirming = ref<WriteEntry | null>(null)
 const undoing = ref<number | null>(null)
 const { savedAt } = useChanges()
 
 async function loadWrites() {
   try {
     writes.value = (await api<{ writes: WriteEntry[] }>('writes')).writes
+    writesError.value = null
   }
-  catch {
-    writes.value = [] // no data_dir, or an older service
+  catch (err) {
+    writes.value = []
+    // Without a data folder there's no journal, and the page already says so.
+    writesError.value = info.value?.history === false
+      ? null
+      : explainError(err)
   }
+}
+
+function canUndo(w: WriteEntry) {
+  return !w.undo_of && !w.secret && w.result !== 'failed' && !!info.value?.writes
 }
 onMounted(loadWrites)
 
@@ -54,15 +65,10 @@ function bytes(h: string) {
     : h
 }
 
-async function undo(w: WriteEntry) {
-  if (confirming.value !== w.id) {
-    confirming.value = w.id
-    setTimeout(() => {
-      if (confirming.value === w.id)
-        confirming.value = null
-    }, 5000)
+async function undo() {
+  const w = confirming.value
+  if (!w)
     return
-  }
   confirming.value = null
   undoing.value = w.id
   try {
@@ -77,14 +83,11 @@ async function undo(w: WriteEntry) {
     await loadWrites()
   }
   catch (err) {
-    const e = err as ApiError
     toast.add({
       title: 'Not undone',
-      description: e.status === 409
-        ? 'The panel has changed since that write, so putting it back would overwrite something newer.'
-        : e.status === 423
-          ? 'The alarm is set. Unset it, then try again.'
-          : e.message,
+      description: err instanceof ApiError && err.status === 423
+        ? 'The alarm is set. Unset it, then try again.'
+        : explainError(err, { changed_since: 'The panel has changed since that write, so putting it back would overwrite something newer.' }),
       color: 'error',
       icon: 'i-lucide-triangle-alert',
     })
@@ -209,27 +212,24 @@ const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 class="flex items-center gap-2 text-xl font-semibold text-highlighted">
-          <UIcon name="i-lucide-history" class="size-5" />
-          Settings history
-        </h1>
-        <p class="mt-1 text-sm text-muted">
-          The alarm service copies the panel's settings when it starts, every day, and after a change at the keypad, and keeps a copy whenever something differs. Codes are never kept.
-        </p>
-      </div>
-      <UButton
-        color="neutral"
-        variant="outline"
-        icon="i-lucide-camera"
-        label="Check now"
-        :loading="taking"
-        :disabled="info?.history === false"
-        title="Read every setting from the panel (about a minute) and keep a copy if anything changed"
-        @click="takeNow"
-      />
-    </div>
+    <PageHeader
+      title="Settings history"
+      icon="i-lucide-history"
+      description="The alarm service copies the panel's settings when it starts, every day, and after a change at the keypad, and keeps a copy whenever something differs. Codes are never kept."
+    >
+      <template #actions>
+        <UButton
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-camera"
+          label="Check now"
+          :loading="taking"
+          :disabled="info?.history === false"
+          title="Read every setting from the panel (about a minute) and keep a copy if anything changed"
+          @click="takeNow"
+        />
+      </template>
+    </PageHeader>
 
     <UAlert
       v-if="info?.history === false"
@@ -237,7 +237,7 @@ const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
       variant="subtle"
       icon="i-lucide-archive-x"
       title="The alarm service keeps no history"
-      description="Set data_dir in texecom-service's config (the lab repo's stacks/texecom/config.yml) to keep the event log archive and settings snapshots."
+      description="The alarm service isn't keeping history (it has no data folder set), so there's no event log archive, settings snapshots or record of changes."
     />
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the history" :description="error" />
@@ -329,6 +329,8 @@ const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
       </div>
     </div>
 
+    <UAlert v-if="writesError" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't load the changes sent from the app" :description="writesError" />
+
     <UCard v-if="info?.history !== false && writes.length" :ui="{ body: 'p-0 sm:p-0' }">
       <template #header>
         <h2 class="font-semibold text-highlighted">
@@ -347,23 +349,50 @@ const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
               {{ when(w.time) }} · {{ w.by ?? 'the app' }}
               <template v-if="w.undo_of"> · undid change {{ w.undo_of }}</template>
             </span>
-            <span class="block break-all font-mono text-xs">
+            <span v-if="w.secret" class="block text-xs text-muted">A user code: never shown or kept.</span>
+            <span v-else class="block break-all font-mono text-xs">
               <span class="text-muted line-through">{{ bytes(w.old) }}</span> → {{ bytes(w.new) }}
             </span>
+            <span v-if="w.result === 'failed'" class="block text-xs text-error">
+              Didn't reach the panel{{ w.error ? `: ${w.error}` : '' }}. Nothing changed.
+            </span>
           </div>
-          <UBadge v-if="undone.has(w.id)" color="neutral" variant="subtle" label="Undone" />
+          <UBadge v-if="w.result === 'failed'" color="error" variant="subtle" label="Not sent" />
+          <UBadge v-else-if="undone.has(w.id)" color="neutral" variant="subtle" label="Undone" />
           <UButton
-            v-else-if="!w.undo_of && info?.writes"
+            v-else-if="canUndo(w)"
             size="xs"
-            :color="confirming === w.id ? 'warning' : 'neutral'"
+            color="neutral"
             variant="outline"
             icon="i-lucide-undo-2"
-            :label="confirming === w.id ? 'Confirm undo' : 'Undo'"
+            label="Undo"
             :loading="undoing === w.id"
-            @click="undo(w)"
+            @click="confirming = w"
           />
         </li>
       </ul>
     </UCard>
+
+    <UModal
+      :open="confirming !== null"
+      title="Undo this change?"
+      :description="confirming ? `${writeTitle(confirming)}: ${writeFields(confirming)}` : ''"
+      @update:open="v => { if (!v) confirming = null }"
+    >
+      <template #body>
+        <p v-if="confirming" class="text-sm">
+          The panel goes back to
+          <span class="font-mono">{{ bytes(confirming.old) }}</span>
+          from <span class="font-mono">{{ bytes(confirming.new) }}</span>.
+          It's only put back if nothing has changed it since, and the undo is recorded too.
+        </p>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = null" />
+          <UButton color="warning" icon="i-lucide-undo-2" label="Undo" @click="undo" />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>

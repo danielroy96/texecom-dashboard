@@ -255,6 +255,11 @@ export interface WriteEntry {
   by?: string
   /** This write put another one back. */
   undo_of?: number
+  /** A user code: no bytes are kept, and it can't be undone. */
+  secret?: boolean
+  /** How it went: "sent", or "failed" (with `error`), so never made. Missing on older entries. */
+  result?: 'sent' | 'failed'
+  error?: string
 }
 
 export interface SnapshotDiff {
@@ -308,6 +313,8 @@ export type PanelEvent
     | ({ type: 'log' } & LogEntry)
     | ({ type: 'power', mains: boolean | null } & Power)
     | { type: 'output', location: number, name: string, state: number }
+    /** Too many wrong codes, from the app or Home Assistant: codes are locked out until `until`. */
+    | { type: 'security', what: 'code_lockout', source: 'app' | 'home_assistant', lockouts: number, seconds: number, until: string }
 
 /** What the keypad shows: two lines of 16 characters. */
 export interface Screen {
@@ -329,6 +336,8 @@ export interface KeypadScreen {
 export interface DisplayUpdate {
   screen?: Screen
   error?: string
+  /** The error's code: "udl_busy" while the panel ignores UDL logins (after a keypress). */
+  code?: string
 }
 
 /** How an area is set: full, or one of the three part arms. */

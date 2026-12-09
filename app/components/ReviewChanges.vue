@@ -49,7 +49,7 @@ async function sendAll() {
           variant="subtle"
           icon="i-lucide-lock"
           title="Changes are turned off on the service"
-          description="texecom-service has writes off (gateway.writes in the lab repo's stacks/texecom/config.yml), so these can be reviewed but not sent yet."
+          description="Sending changes is turned off in the alarm service's settings, so these can be reviewed but not sent yet."
         />
         <div v-for="change in changes" :key="`${change.resource.key}/${change.number}`" class="rounded-lg border border-default">
           <div class="flex items-center justify-between gap-2 border-b border-default px-4 py-2">

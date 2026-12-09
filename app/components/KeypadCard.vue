@@ -39,15 +39,18 @@ watch(selected, (id) => {
   catch {}
 })
 const current = computed(() => screens.value.find(s => s.id === selected.value) ?? APP)
-const { screen, error, connected, paused } = useDisplay(computed(() => current.value.id))
+const { screen, error, errorCode, connected, paused } = useDisplay(computed(() => current.value.id))
 
+const screensError = ref<string | null>(null)
 onMounted(async () => {
   try {
     const res = await api<{ screens: KeypadScreen[] }>('display/screens')
     if (res.screens.length)
       screens.value = res.screens
   }
-  catch {} // just the app's own keypad, then
+  catch (err) {
+    screensError.value = explainError(err) // just the app's own keypad, then
+  }
 })
 
 const pickerItems = computed(() => screens.value.map(s => ({
@@ -56,12 +59,7 @@ const pickerItems = computed(() => screens.value.map(s => ({
 })))
 
 // Only areas with zones: an empty area never reads ready, which would keep the light off.
-const areaStates = computed(() => {
-  const used = Object.values(state.value?.zones ?? {}).reduce((mask, z) => mask | z.areas, 0)
-  return Object.entries(state.value?.areas ?? {})
-    .filter(([n]) => used & (1 << (Number(n) - 1)))
-    .map(([, a]) => a)
-})
+const areaStates = computed(() => areasInUse(state.value))
 const indicators = computed(() => {
   const mains = state.value?.conditions.mains
   const armed = areaStates.value.some(a => a.state?.startsWith('armed') || a.state === 'arming')
@@ -96,7 +94,7 @@ const indicators = computed(() => {
   ]
 })
 
-const busyError = computed(() => !!error.value?.includes('UDL logins just now'))
+const busyError = computed(() => errorCode.value === 'udl_busy')
 const live = computed(() => !!screen.value && connected.value && !error.value && !paused.value)
 const canPress = computed(() => live.value && current.value.keys)
 function keyTitle(name: string) {
@@ -125,7 +123,7 @@ function press(key: string) {
     catch (err) {
       toast.add({
         title: 'The panel didn\'t take that key',
-        description: (err as Error).message,
+        description: explainError(err, { busy: 'The app is in the middle of something else on the keypad (a test, say). Try again when it\'s done.' }),
         color: 'error',
         icon: 'i-lucide-circle-alert',
       })
@@ -439,6 +437,9 @@ const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 
       <!-- The fold-down flap along the bottom -->
       <div class="absolute" :style="{ left: '4%', right: '4%', top: '93.5%', height: '0.3cqw', background: 'rgb(0 0 0 / 0.08)' }" />
     </div>
+    <p v-if="screensError" class="mt-3 text-xs text-muted">
+      Only this app's keypad can be shown: the list of wired keypads didn't load ({{ screensError }}).
+    </p>
     <template v-if="info?.controls?.keypad" #footer>
       <KeypadMessage />
     </template>

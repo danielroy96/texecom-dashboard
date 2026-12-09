@@ -54,8 +54,7 @@ const startedAt = ref<Date | null>(null)
 const ticks = ref<Record<number, Tick>>({})
 const dropped = ref(false)
 const result = ref<Result | null>(null)
-const now = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | undefined
+const now = useNow()
 
 onMounted(() => {
   try {
@@ -67,7 +66,6 @@ onMounted(() => {
     // no storage here: the result just isn't kept
   }
 })
-onBeforeUnmount(() => clearInterval(timer))
 
 function start() {
   ticks.value = {}
@@ -75,7 +73,6 @@ function start() {
   startedAt.value = new Date()
   result.value = null
   running.value = true
-  timer = setInterval(() => (now.value = Date.now()), 1000)
 }
 
 watch(() => recent.value[0], (ev) => {
@@ -97,7 +94,6 @@ watch(streaming, (up) => {
 
 function finish() {
   running.value = false
-  clearInterval(timer)
   result.value = {
     started: startedAt.value!.toISOString(),
     finished: new Date().toISOString(),
@@ -135,9 +131,11 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
 
 <template>
   <div class="mx-auto max-w-3xl space-y-4">
-    <p class="text-sm text-muted">
-      Walk past every detector and open every door and window. Each zone ticks as the panel reports it active. Nothing sounds and nothing is set: this only listens. (The panel's own walk test, which beeps at the keypads, is separate.)
-    </p>
+    <PageHeader
+      title="Walk test"
+      icon="i-lucide-footprints"
+      description="Walk past every detector and open every door and window. Each zone ticks as the panel reports it active. Nothing sounds and nothing is set: this only listens. (The panel's own walk test, which beeps at the keypads, is separate.)"
+    />
 
     <UAlert
       v-if="running && dropped"

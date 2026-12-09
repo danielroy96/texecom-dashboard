@@ -10,6 +10,8 @@ const recent = ref<Array<PanelEvent & { at: Date }>>([])
 const streaming = ref(false)
 const loadError = ref<string | null>(null)
 let started = false
+let streamAbort: AbortController | null = null
+let refresher: ReturnType<typeof setInterval> | undefined
 
 function apply(ev: PanelEvent) {
   recent.value = [
@@ -52,13 +54,21 @@ function apply(ev: PanelEvent) {
   }
 }
 
-/** Reads server-sent events with fetch (EventSource can't send the sign-in header). */
-async function stream(token: () => Promise<string>) {
-  for (;;) {
+/**
+ * Reads server-sent events with fetch (EventSource can't send the sign-in header), until
+ * `signal` aborts. A 401 ends the sign-in.
+ */
+async function stream(token: () => Promise<string>, expired: () => void, signal: AbortSignal) {
+  while (!signal.aborted) {
     try {
       const res = await fetch('/api/events', {
         headers: { Authorization: `Bearer ${await token()}` },
+        signal,
       })
+      if (res.status === 401) {
+        expired()
+        return
+      }
       if (!res.ok || !res.body)
         throw new Error(`event stream: ${res.status}`)
       streaming.value = true
@@ -80,16 +90,17 @@ async function stream(token: () => Promise<string>) {
       }
     }
     catch {
-      // dropped or refused: wait, then try again
+      // dropped, refused or stopped: wait, then try again (unless stopped)
     }
     streaming.value = false
-    await new Promise(r => setTimeout(r, 5000))
+    if (!signal.aborted)
+      await new Promise(r => setTimeout(r, 5000))
   }
 }
 
 export function usePanel() {
   const { api } = useApi()
-  const { token } = useAuth()
+  const { token, expired } = useAuth()
 
   async function refresh() {
     try {
@@ -112,9 +123,23 @@ export function usePanel() {
     if (started)
       return
     started = true
+    streamAbort = new AbortController()
     await refresh()
-    void stream(token)
-    setInterval(refresh, 60_000) // power and anything the stream can't carry
+    void stream(token, expired, streamAbort.signal)
+    refresher = setInterval(refresh, 60_000) // power and anything the stream can't carry
+  }
+
+  /** Stops the stream and the refreshes, and forgets the panel: on signing out. */
+  function stop() {
+    streamAbort?.abort()
+    streamAbort = null
+    clearInterval(refresher)
+    started = false
+    info.value = null
+    state.value = null
+    schema.value = null
+    recent.value = []
+    loadError.value = null
   }
 
   /**
@@ -142,6 +167,7 @@ export function usePanel() {
     streaming,
     loadError,
     start,
+    stop,
     refresh,
     log,
   }

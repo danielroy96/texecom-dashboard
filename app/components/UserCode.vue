@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { Item } from '~/utils/types'
-import { ApiError } from '~/composables/useApi'
 
 // A user's code, write only (alarm roadmap 18): whether one is set, and setting or clearing it.
 // The new code goes to the alarm service and on to the panel; nothing reads it back. As at the
@@ -24,11 +23,7 @@ const again = ref('')
 const authority = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
-const lockedUntil = ref(0)
-const now = ref(Date.now())
-const tick = setInterval(() => (now.value = Date.now()), 1000)
-onBeforeUnmount(() => clearInterval(tick))
-const lockedLeft = computed(() => Math.max(0, Math.ceil((lockedUntil.value - now.value) / 1000)))
+const lockout = useCodeLockout()
 
 function digits(v: unknown) {
   return String(v).replace(/\D/g, '').slice(0, 6)
@@ -47,21 +42,12 @@ const ready = computed(() => /^\d{4,6}$/.test(authority.value)
   && (clearing.value || (/^\d{4,6}$/.test(code.value) && code.value === again.value)))
 
 function explain(err: unknown): string {
-  const e = err instanceof ApiError
-    ? err
-    : null
-  switch (e?.data.code) {
-    case 'wrong_code': return 'That code can\'t set up this user: it needs Setup Users and all of this user\'s areas.'
-    case 'locked_out':
-      lockedUntil.value = Date.now() + 1000 * Number(e.data.retry_after ?? 90)
-      return 'Too many wrong codes. Wait, then try again, or use a keypad.'
-    case 'in_use': return 'That code can\'t be used: it\'s another user\'s, or one starts with the other. Pick another.'
-    case 'protected_user': return 'The engineer and master codes are only changed at a keypad.'
-    case 'udl_busy': return 'The panel isn\'t letting us in just now (someone used a keypad). Try again in a minute.'
-  }
-  if (e?.status === 423)
+  lockout.note(err)
+  if (err instanceof ApiError && err.status === 423)
     return 'Codes are only changed while every area is unset.'
-  return (err as Error).message
+  return explainError(err, {
+    wrong_code: 'That code can\'t set up this user: it needs Setup Users and all of this user\'s areas.',
+  })
 }
 
 async function send() {
@@ -126,7 +112,7 @@ async function send() {
       The engineer and master codes are only changed at a keypad.
     </p>
     <p v-else-if="!enabled" class="text-xs text-muted">
-      Setting codes from the app is turned off (gateway.codes). Use a keypad: Menu, Setup Users.
+      Setting codes from this app is turned off in the alarm service's settings. Use a keypad: Menu, Setup Users.
     </p>
 
     <UModal
@@ -163,24 +149,14 @@ async function send() {
             </UFormField>
           </template>
           <UFormField label="Your code" help="A user with Setup Users and this user's areas, as at the keypad.">
-            <UInput
-              v-model="authority"
-              type="password"
-              inputmode="numeric"
-              autocomplete="off"
-              maxlength="6"
-              class="w-full"
-              :disabled="lockedLeft > 0"
-              :ui="{ base: 'tracking-[0.5em] tabular-nums' }"
-              @update:model-value="v => (authority = digits(v))"
-            />
+            <CodeInput v-model="authority" placeholder="" />
           </UFormField>
           <UAlert
             v-if="error"
             color="error"
             variant="subtle"
             icon="i-lucide-circle-x"
-            :description="lockedLeft > 0 ? `${error} (${lockedLeft} s)` : error"
+            :description="error"
           />
           <p class="text-xs text-muted">
             The alarm service checks your code against the panel's users, refuses a new code that clashes with another user's, and records only that this user's code changed and who changed it. Three wrong codes lock this out for a while.
@@ -195,7 +171,7 @@ async function send() {
             :icon="clearing ? 'i-lucide-x' : 'i-lucide-key-round'"
             :label="clearing ? 'Clear code' : 'Set code'"
             :loading="busy"
-            :disabled="!ready || lockedLeft > 0"
+            :disabled="!ready || lockout.left.value > 0"
             @click="send"
           />
         </div>

@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { findRoute, parseBody } from '../server/utils/gateway'
+
+describe('the gateway route table', () => {
+  it('lets through only what the app asks', () => {
+    expect(findRoute('GET', 'panel')).toBeDefined()
+    expect(findRoute('GET', 'config/zones/9')).toBeDefined()
+    expect(findRoute('PATCH', 'config/zones/9')).toBeDefined()
+    expect(findRoute('POST', 'areas/1/disarm')).toBeDefined()
+    for (const [m, p] of [
+      ['DELETE', 'config/zones/9'],
+      ['GET', 'raw'],
+      ['POST', 'codes/probe'],
+      ['GET', 'codes/watch'],
+      ['POST', 'panel'],
+      ['GET', '../v1/panel'],
+      ['POST', 'areas/1/arm/x'],
+    ])
+      expect(findRoute(m!, p!), `${m} ${p}`).toBeUndefined()
+  })
+
+  it('sends on only what the service takes, with who from the sign-in', () => {
+    const { route, match } = findRoute('POST', 'areas/2/disarm')!
+    expect(route.body!({ code: '1234', by: 'someone else', extra: 1 }, 'Dan', match)).toEqual({ code: '1234', by: 'Dan' })
+    const key = findRoute('POST', 'keypad')!
+    expect(key.route.body!({ key: '1', via: 'udl', keypad: 3 }, 'Dan', key.match)).toEqual({ key: '1' })
+  })
+
+  it('never logs a code', () => {
+    for (const [m, p, body] of [
+      [
+        'POST',
+        'areas/1/disarm',
+        { code: '9876' },
+      ],
+      [
+        'POST',
+        'zones/9/omit',
+        { code: '9876' },
+      ],
+      [
+        'POST',
+        'tests/bell/start',
+        { code: '9876', seconds: 30 },
+      ],
+      [
+        'POST',
+        'users/5/code',
+        { code: '9876', authority: '9876' },
+      ],
+    ] as const) {
+      const { route, match } = findRoute(m, p)!
+      expect(route.log?.(body as Record<string, unknown>, 'Dan', match) ?? '').not.toContain('9876')
+    }
+  })
+
+  it('refuses a body of the wrong shape', () => {
+    const { route, match } = findRoute('POST', 'areas/1/chime')!
+    expect(() => route.body!({ on: 'yes' }, 'Dan', match)).toThrow('On or off?')
+  })
+})
+
+describe('parseBody', () => {
+  it('takes a JSON object', () => {
+    expect(parseBody('{"a":1}')).toEqual({ a: 1 })
+    expect(parseBody(undefined)).toEqual({})
+  })
+  it('refuses anything else with a 400', () => {
+    for (const bad of ['{', '[1]', '"x"', 'null'])
+      expect(() => parseBody(bad)).toThrow(expect.objectContaining({ statusCode: 400 }))
+  })
+})

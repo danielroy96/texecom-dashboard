@@ -116,22 +116,13 @@ const editorOpen = computed({
     {{ schema ? 'No such setting.' : 'Loading…' }}
   </div>
   <div v-else class="space-y-4">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 class="flex items-center gap-2 text-xl font-semibold text-highlighted">
-          <UIcon :name="view.icon" class="size-5" />
-          {{ resource.label }}
-        </h1>
-        <p class="mt-1 text-sm text-muted">
-          {{ view.description }}
-        </p>
-      </div>
-      <div class="flex items-center gap-3">
-        <UInput v-if="single" v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-48" />
+    <PageHeader :title="resource.label" :icon="view.icon" :description="view.description">
+      <template #actions>
+        <UInput v-if="single" v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-48" aria-label="Find a setting" />
         <USwitch v-if="view.inUse && !single" v-model="onlyInUse" :label="view.inUseLabel" />
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <UAlert
       v-if="unconfirmed"

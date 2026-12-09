@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SystemTest, TestRun, Tests } from '~/utils/types'
-import { ApiError } from '~/composables/useApi'
+import { ApiError } from '~/utils/errors'
 
 // The panel's own tests (alarm roadmap 16): bell, strobe, speaker and the panel's walk test,
 // run by the alarm service from the user menu at the panel's virtual keypad with a user's code
@@ -45,11 +45,8 @@ const here = ref(false)
 const busy = ref(false)
 const startError = ref<string | null>(null)
 const failedRun = ref<TestRun | null>(null)
-const lockedUntil = ref(0)
-const now = ref(Date.now())
-const clock = setInterval(() => (now.value = Date.now()), 1000)
-onBeforeUnmount(() => clearInterval(clock))
-const lockedLeft = computed(() => Math.max(0, Math.ceil((lockedUntil.value - now.value) / 1000)))
+const lockout = useCodeLockout()
+const now = useNow()
 
 function choose(t: SystemTest) {
   choosing.value = t
@@ -65,23 +62,15 @@ function pad(n?: number) {
 }
 
 function explain(err: unknown): string {
-  const e = err instanceof ApiError
-    ? err
-    : null
-  switch (e?.data.code) {
-    case 'wrong_code': return 'That code can\'t run tests (the user needs System Tests in their config).'
-    case 'locked_out':
-      lockedUntil.value = Date.now() + 1000 * Number(e.data.retry_after ?? 90)
-      return 'Too many wrong codes. Wait, then try again, or use a keypad.'
-    case 'quiet_hours': return `Not between ${pad(data.value?.quiet_hours.from)}:00 and ${pad(data.value?.quiet_hours.to)}:00: it's loud.`
-    case 'running': return 'A test is already running. Stop it first.'
-    case 'not_unset': return 'Tests only run while every area is unset.'
-    case 'not_started':
-      failedRun.value = (e.data.run as TestRun) ?? null
-      return 'The keypad didn\'t show what was expected, so the test wasn\'t started and the keypad was taken back to its idle screen. Its screens are below.'
-    case 'udl_busy': return 'The panel isn\'t letting us read its settings just now (someone used a keypad). Try again in a minute.'
-  }
-  return (err as Error).message
+  lockout.note(err)
+  if (errorCode(err) === 'not_started' && err instanceof ApiError)
+    failedRun.value = (err.data.run as TestRun) ?? null
+  return explainError(err, {
+    wrong_code: 'That code can\'t run tests (the user needs System Tests in their config).',
+    quiet_hours: `Not between ${pad(data.value?.quiet_hours.from)}:00 and ${pad(data.value?.quiet_hours.to)}:00: it's loud.`,
+    not_unset: 'Tests only run while every area is unset.',
+    not_started: 'The keypad didn\'t show what was expected, so the test wasn\'t started and the keypad was taken back to its idle screen. Its screens are below.',
+  })
 }
 
 async function startTest() {
@@ -218,9 +207,11 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
 
 <template>
   <div class="mx-auto max-w-3xl space-y-4">
-    <p class="text-sm text-muted">
-      The panel's own tests, as in the keypad's user menu (System Tests and Walk Test). The alarm service types a user's code on the panel's keypad and steps through the menu, checking the screen before each key. Each test stops when you stop it, when its time is up, or if an area is set.
-    </p>
+    <PageHeader
+      title="System tests"
+      icon="i-lucide-bell-ring"
+      description="The panel's own tests, as in the keypad's user menu (System Tests and Walk Test). The alarm service types a user's code on the panel's keypad and steps through the menu, checking the screen before each key. Each test stops when you stop it, when its time is up, or if an area is set."
+    />
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't load the tests" :description="error" />
     <UAlert
@@ -229,7 +220,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
       variant="subtle"
       icon="i-lucide-lock"
       title="Tests from the app are turned off"
-      description="Turn on gateway.tests in the lab repo's stacks/texecom/config.yml to run them from here. Until then, use a keypad: code, Menu, Yes, then 4 (System Tests) or 5 (Walk Test)."
+      description="Running tests from this app is turned off in the alarm service's settings. Until it's on, use a keypad: code, Menu, Yes, then 4 (System Tests) or 5 (Walk Test)."
     />
 
     <UCard>
@@ -388,27 +379,14 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
           <UFormField label="Run for">
             <USelect v-model="seconds" :items="durations(choosing)" class="w-full" />
           </UFormField>
-          <UInput
-            v-model="code"
-            type="password"
-            inputmode="numeric"
-            autocomplete="off"
-            maxlength="6"
-            placeholder="Code"
-            size="xl"
-            autofocus
-            :disabled="lockedLeft > 0"
-            class="w-full"
-            :ui="{ base: 'text-center tracking-[0.5em] tabular-nums' }"
-            @update:model-value="v => (code = String(v).replace(/\D/g, '').slice(0, 6))"
-          />
+          <CodeInput v-model="code" autofocus />
           <UCheckbox v-if="choosing.outside" v-model="here" label="I'm at home, and it's a sensible time to make this noise." />
           <UAlert
             v-if="startError"
             color="error"
             variant="subtle"
             icon="i-lucide-circle-x"
-            :description="lockedLeft > 0 ? `${startError} (${lockedLeft} s)` : startError"
+            :description="startError"
           />
           <ol v-if="failedRun?.screens.length" class="space-y-1 font-mono text-xs">
             <li v-for="(s, j) in failedRun.screens" :key="j" class="flex gap-3">
@@ -429,7 +407,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
             icon="i-lucide-play"
             label="Start"
             :loading="busy"
-            :disabled="code.length < 4 || lockedLeft > 0 || (choosing?.outside && !here)"
+            :disabled="code.length < 4 || lockout.left.value > 0 || (choosing?.outside && !here)"
             @click="startTest"
           />
         </div>

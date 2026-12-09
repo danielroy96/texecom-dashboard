@@ -94,12 +94,15 @@ const countingFor = computed(() => zones.value?.since
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <p class="max-w-3xl text-sm text-muted">
-        The panel's power, the devices on its network, the wireless devices and how often each zone is active. Live status for each device and wireless signal levels aren't read yet: where the panel keeps them is still being mapped.
-      </p>
-      <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-refresh-cw" label="Check again" :loading="loading" @click="load" />
-    </div>
+    <PageHeader
+      title="Diagnostics"
+      icon="i-lucide-activity"
+      description="The panel's power, the devices on its network, the wireless devices and how often each zone is active. Live status for each device and wireless signal levels aren't read yet: where the panel keeps them is still being mapped."
+    >
+      <template #actions>
+        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load" />
+      </template>
+    </PageHeader>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the diagnostics" :description="error" />
     <UAlert

@@ -159,6 +159,20 @@ async function signIn() {
   }
 }
 
+/**
+ * The server stopped accepting this sign-in (a 401): the tokens were revoked in Home Assistant,
+ * or the refresh token expired. Back to the sign-in screen, saying why.
+ */
+function expired() {
+  if (status.value !== 'ready')
+    return
+  auth = null
+  saveTokens(null)
+  user.value = null
+  error.value = 'Your sign-in has ended. Sign in again.'
+  status.value = 'signed-out'
+}
+
 async function signOut() {
   try {
     await auth?.revoke()
@@ -169,6 +183,7 @@ async function signOut() {
   auth = null
   saveTokens(null)
   user.value = null
+  error.value = null
   status.value = 'signed-out'
 }
 
@@ -181,6 +196,7 @@ export function useAuth() {
     start,
     signIn,
     signOut,
+    expired,
     token,
   }
 }

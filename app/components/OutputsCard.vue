@@ -61,8 +61,8 @@ const others = computed(() => {
     .sort((a, b) => a.location - b.location)
 })
 
-function bitsOn(s: number) {
-  const on = [0, 1, 2, 3, 4, 5, 6, 7].filter(b => s & (1 << b)).map(b => b + 1)
+function outputsOn(s: number) {
+  const on = bitsOn(s, 8)
   return on.length
     ? `${on.join(', ')} on`
     : 'all off'
@@ -140,7 +140,7 @@ function bitsOn(s: number) {
         <ul class="mt-1 space-y-0.5">
           <li v-for="l in others" :key="l.location" class="flex justify-between gap-2">
             <span>{{ l.name }}</span>
-            <span class="text-muted tabular-nums">{{ bitsOn(l.state) }} · {{ ago(l.at) }}</span>
+            <span class="text-muted tabular-nums">{{ outputsOn(l.state) }} · {{ ago(l.at) }}</span>
           </li>
         </ul>
       </div>

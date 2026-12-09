@@ -27,7 +27,7 @@ Nothing you edit goes to the panel straight away.
 
 **Copy and paste:** "Copy settings" on any item (a zone, an area, a keypad...) and "Paste from …" on another of the same kind stages the copied settings there, for review like any edit. Names and other text aren't copied.
 
-**What can change:** only fields whose memory location has been checked against the real panel can be edited. The rest show read-only, marked "Unconfirmed". The service also refuses any change while the alarm is set, and only writes while `gateway.writes` is on in the lab repo's `stacks/texecom/config.yml` (it is, since 2026-12-06). Settings that are confirmed but deliberately held back (users' permissions, outputs, the no-touch options) show read-only.
+**What can change:** only fields whose memory location has been checked against the real panel can be edited. The rest show read-only, marked "Unconfirmed". The service also refuses any change while the alarm is set, and only writes while `gateway.writes` is on in its config (the lab repo's `stacks/texecom/config.yml`; on since 2026-12-06). A change that never reached the panel shows as "Not sent" in Settings history, with no Undo. Settings that are confirmed but deliberately held back (users' permissions, outputs, the no-touch options) show read-only.
 
 **What's never shown:** user codes, only whether one is set. The service never sends them out.
 
@@ -37,7 +37,11 @@ Nothing you edit goes to the panel straight away.
 
 **The browser** signs in to Home Assistant itself, as the dashboard does: HA's own OAuth flow, with this app's URL as the client ID, and the tokens kept in the browser's `localStorage`.
 
-**The app's server** checks every API call. The browser sends its HA access token, and the server asks Home Assistant whose it is (`auth/current_user` over HA's websocket API). Only **HA admins** get through; the answer is cached for 5 minutes. The gateway's own token stays on the server.
+**The app's server** checks every API call. The browser sends its HA access token, and the server asks Home Assistant whose it is (`auth/current_user` over HA's websocket API). Only **HA admins** get through (and, with `NUXT_ALLOWED_USERS`, only those named); the answer is cached for 5 minutes. When the server stops accepting a sign-in (a 401), the app goes back to the sign-in screen. The gateway's own token stays on the server.
+
+**In the browser,** the tokens are only as safe as the page, so production responses carry a Content Security Policy (`server/plugins/csp.ts`): scripts only from the app (its inline ones by hash), connections only to the app and Home Assistant, no framing. Icons are served by the app, never fetched from Iconify.
+
+**Through the server,** only the requests the app makes reach the gateway (`server/utils/gateway.ts`, one table), each body cut down to what the service takes, with who's asking from the sign-in. Codes are never logged. After too many wrong codes the service locks codes out for the whole app; every screen that takes a code shows the countdown.
 
 Two things on the Home Assistant side:
 
@@ -61,7 +65,7 @@ NUXT_GATEWAY_TOKEN=dev NUXT_DEV_SKIP_AUTH=true npm run dev   # http://localhost:
 
 `NUXT_DEV_SKIP_AUTH=true` skips the Home Assistant check, so you don't need HA running. It only works in `npm run dev`: production builds ignore it and always check. To try sending changes, set `gateway.writes: true` in the service's local `config.yml`. It's the simulator, so nothing real changes.
 
-`npm run lint` (antfu's config; `npm run lint:fix` to fix) and `npm run typecheck`.
+`npm run lint` (antfu's config; `npm run lint:fix` to fix), `npm run typecheck` and `npm test` (vitest: formatting, error messages, the gateway's route table). The error messages (`app/utils/errors.ts`) must cover every code in texecom-service's `internal/api/errors.go`; a test checks when the service is checked out alongside.
 
 ## Configuration
 
@@ -70,6 +74,7 @@ NUXT_GATEWAY_TOKEN=dev NUXT_DEV_SKIP_AUTH=true npm run dev   # http://localhost:
 | `NUXT_GATEWAY_URL` | texecom-service's gateway | `http://127.0.0.1:8710` |
 | `NUXT_GATEWAY_TOKEN` | its `GATEWAY_TOKEN` (secret) | |
 | `NUXT_HA_INTERNAL_URL` | Home Assistant, as the server reaches it | `http://192.168.0.11` |
+| `NUXT_ALLOWED_USERS` | Home Assistant users (names or user IDs, comma-separated) allowed in; empty lets in every HA admin | |
 | `NUXT_PUBLIC_HA_URL` | Home Assistant, as the browser reaches it; the image sets it (read when the server starts, not at build) | `https://ha.lab.danroy.uk` |
 
 ## Build and deploy
@@ -78,7 +83,7 @@ NUXT_GATEWAY_TOKEN=dev NUXT_DEV_SKIP_AUTH=true npm run dev   # http://localhost:
 
 Every push to `main` deploys it (lab repo: ADR 0003 and `docs/apps.md`):
 
-1. **Build:** `.github/workflows/build.yml` (the lab's template) builds the `Dockerfile` on GitHub's runners and pushes `ghcr.io/danielroy96/texecom-dashboard:main` and `:sha-<commit>`.
+1. **Build:** `.github/workflows/ci.yml` runs lint, typecheck, the tests and a build; only when they pass does it build the `Dockerfile` (the lab's template) on GitHub's runners and push `ghcr.io/danielroy96/texecom-dashboard:main` and `:sha-<commit>`.
 2. **Deploy:** Komodo notices the new `:main` and redeploys on the apps VM within about 11 minutes.
 
 The app is served at <https://texecom-dashboard.lab.danroy.uk>, on the LAN and over Tailscale only.

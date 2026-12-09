@@ -84,7 +84,7 @@ async function setNow() {
       :title="`The panel's clock is ${formatDrift(clock!.drift_seconds)}`"
       :description="clock!.settable
         ? 'Event times in the logs are only as good as this clock.'
-        : 'Setting it from this app is off (gateway.clock in the lab repo\'s stacks/texecom/config.yml). At a keypad: code, Menu, then the date and time menu.'"
+        : 'Setting it from this app is turned off in the alarm service\'s settings. At a keypad: code, Menu, then the date and time menu.'"
       :actions="clock!.settable ? [{ label: 'Set to now', color: 'warning', variant: 'outline', icon: 'i-lucide-clock', onClick: () => { confirming = true; setError = null } }] : []"
     />
 

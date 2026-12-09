@@ -1,0 +1,217 @@
+import type { H3Event } from 'h3'
+
+/**
+ * The gateway requests the app makes, and what each sends on. Only these go through: the
+ * browser is kept to the parts of texecom-service's API the app needs, and each body is cut
+ * down to what the service takes, with `by` (who's asking) from this app's sign-in, never the
+ * browser's say. texecom-service does the real checks; this is the app's side of its API
+ * (texecom-service's README lists every request).
+ *
+ * Codes and keys are never logged: a run of digits is someone's code.
+ */
+
+export type Body = Record<string, unknown>
+
+export interface Route {
+  method: 'GET' | 'POST' | 'PATCH'
+  path: RegExp
+  /** The body to send on (requests with a body only). Throws a 400 for one that's wrong. */
+  body?: (sent: Body, by: string, match: RegExpMatchArray) => Body
+  /** What the container log says about it, if anything: an audit trail of who did what. */
+  log?: (sent: Body, by: string, match: RegExpMatchArray) => string
+}
+
+function bad(statusMessage: string): never {
+  throw createError({ statusCode: 400, statusMessage })
+}
+
+function text(v: unknown, why: string): string {
+  return typeof v === 'string'
+    ? v
+    : bad(why)
+}
+
+export const ROUTES: Route[] = [
+  { method: 'GET', path: /^(?:panel|state|schema|log|display\/screens|alerts|clock|snapshots|chime|outputs|tests|writes)$/ },
+  { method: 'GET', path: /^config\/[a-z_]+(?:\/\d+)?$/ },
+  { method: 'GET', path: /^snapshots\/\d+\/diff\/\d+$/ },
+  { method: 'GET', path: /^diagnostics\/(?:devices|zones|wireless)$/ },
+  {
+    method: 'PATCH',
+    path: /^config\/([a-z_]+)\/(\d+)$/,
+    body: (s, by) => ({ values: s.values, expect: s.expect, by }),
+    log: (s, by, m) => `${by} changes ${m[1]} ${m[2]}: ${JSON.stringify(s.values)}`,
+  },
+  {
+    method: 'POST',
+    path: /^writes\/(\d+)\/undo$/,
+    body: (_, by) => ({ by }),
+    log: (_, by, m) => `${by} undoes write ${m[1]}`,
+  },
+  {
+    // Just the key: the gateway's other options (which keypad, UDL or Connect) stay its own.
+    method: 'POST',
+    path: /^keypad$/,
+    body: s => ({
+      key: text(s.key, 'Which key?'),
+    }),
+  },
+  {
+    method: 'POST',
+    path: /^keypad\/message$/,
+    body: (s, by) => ({
+      text: text(s.text, 'What message?'),
+      by,
+    }),
+    log: (s, by) => `${by} shows a keypad message: ${JSON.stringify(s.text)}`,
+  },
+  {
+    method: 'POST',
+    path: /^snapshots$/,
+    body: () => ({}),
+    log: (_, by) => `${by} takes a settings snapshot`,
+  },
+  {
+    // The service decides the time (its own clock), never the browser.
+    method: 'POST',
+    path: /^clock$/,
+    body: () => ({}),
+    log: (_, by) => `${by} sets the panel clock`,
+  },
+  {
+    method: 'POST',
+    path: /^areas\/(\d+)\/reset$/,
+    body: () => ({}),
+    log: (_, by, m) => `${by} resets area ${m[1]}`,
+  },
+  {
+    method: 'POST',
+    path: /^areas\/(\d+)\/arm$/,
+    body: (s, by) => ({
+      mode: text(s.mode, 'Which arm?'),
+      by,
+    }),
+    log: (s, by, m) => `${by} sets area ${m[1]} (${s.mode})`,
+  },
+  {
+    method: 'POST',
+    path: /^areas\/(\d+)\/disarm$/,
+    body: (s, by) => ({
+      code: text(s.code, 'Enter a code'),
+      by,
+    }),
+    log: (_, by, m) => `${by} unsets area ${m[1]}`,
+  },
+  {
+    method: 'POST',
+    path: /^areas\/(\d+)\/chime$/,
+    body: (s, by) => ({
+      on: typeof s.on === 'boolean'
+        ? s.on
+        : bad('On or off?'),
+      by,
+    }),
+    log: (s, by, m) => `${by} turns chime ${s.on ? 'on' : 'off'} for area ${m[1]}`,
+  },
+  {
+    method: 'POST',
+    path: /^zones\/(\d+)\/(omit|reinstate)$/,
+    body: (s, by) => ({
+      code: text(s.code, 'Enter a code'),
+      by,
+    }),
+    log: (_, by, m) => `${by} ${m[2] === 'omit'
+      ? 'omits'
+      : 'reinstates'} zone ${m[1]}`,
+  },
+  {
+    method: 'POST',
+    path: /^tests\/([a-z]+)\/start$/,
+    body: (s, by) => ({
+      code: text(s.code, 'Enter a code'),
+      seconds: typeof s.seconds === 'number'
+        ? s.seconds
+        : undefined,
+      by,
+    }),
+    log: (_, by, m) => `${by} starts the ${m[1]} test`,
+  },
+  {
+    method: 'POST',
+    path: /^tests\/stop$/,
+    body: (_, by) => ({ by }),
+    log: (_, by) => `${by} stops the running test`,
+  },
+  {
+    // A user's new code (or "" to clear it) and the code of whoever's allowed to set it.
+    method: 'POST',
+    path: /^users\/(\d+)\/code$/,
+    body: (s, by) => ({
+      code: text(s.code, 'Enter the codes'),
+      authority: text(s.authority, 'Enter the codes'),
+      by,
+    }),
+    log: (s, by, m) => `${by} ${s.code ? 'sets' : 'clears'} the code of user ${m[1]}`,
+  },
+]
+
+/** The route for a request, and what its path matched; undefined when the app doesn't make it. */
+export function findRoute(method: string, path: string): { route: Route, match: RegExpMatchArray } | undefined {
+  for (const route of ROUTES) {
+    const match = route.method === method
+      ? path.match(route.path)
+      : null
+    if (match)
+      return { route, match }
+  }
+  return undefined
+}
+
+/** A request body as an object; a 400 for anything that isn't a JSON object. */
+export function parseBody(raw: string | undefined): Body {
+  if (!raw)
+    return {}
+  let v: unknown
+  try {
+    v = JSON.parse(raw)
+  }
+  catch {
+    bad('The request body isn\'t JSON')
+  }
+  if (typeof v !== 'object' || v === null || Array.isArray(v))
+    bad('The request body must be a JSON object')
+  return v as Body
+}
+
+/**
+ * Passes one of the gateway's server-sent event streams (`path` under /v1/) through, closing it
+ * when the browser goes. A 401 from the gateway is the gateway token's fault, not the user's
+ * sign-in, so it's a 502 here.
+ */
+export async function gatewayStream(event: H3Event, path: string, what: string) {
+  const { gatewayUrl, gatewayToken } = useRuntimeConfig()
+  const upstream = new AbortController()
+  event.node.req.on('close', () => upstream.abort())
+  let res: Response
+  try {
+    res = await fetch(`${gatewayUrl.replace(/\/$/, '')}/v1/${path}`, {
+      headers: { Authorization: `Bearer ${gatewayToken}` },
+      signal: upstream.signal,
+    })
+  }
+  catch (err) {
+    throw createError({ statusCode: 502, statusMessage: `Can't reach texecom-service: ${(err as Error).message}` })
+  }
+  if (!res.ok || !res.body) {
+    throw createError({
+      statusCode: res.status === 401
+        ? 502
+        : res.status,
+      statusMessage: `texecom-service refused the ${what} (${res.status})`,
+    })
+  }
+  setHeader(event, 'Content-Type', 'text/event-stream')
+  setHeader(event, 'Cache-Control', 'no-store')
+  setHeader(event, 'X-Accel-Buffering', 'no')
+  return sendStream(event, res.body)
+}

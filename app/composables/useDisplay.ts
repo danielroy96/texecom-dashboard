@@ -6,9 +6,10 @@ import type { DisplayUpdate, Screen } from '~/utils/types'
 // `which` picks the keypad (GET /v1/display/screens); changing it switches straight over.
 
 export function useDisplay(which: Ref<string> = ref('app')) {
-  const { token } = useAuth()
+  const { token, expired } = useAuth()
   const screen = ref<Screen | null>(null)
   const error = ref<string | null>(null)
+  const errorCode = ref<string | null>(null) // "udl_busy" while the panel isn't taking UDL
   const connected = ref(false)
   const paused = ref(false) // the tab is hidden, so we've let go of the panel
   let abort: AbortController | null = null
@@ -28,6 +29,10 @@ export function useDisplay(which: Ref<string> = ref('app')) {
           headers: { Authorization: `Bearer ${await token()}` },
           signal: abort.signal,
         })
+        if (res.status === 401) {
+          expired()
+          break
+        }
         if (!res.ok || !res.body)
           throw new Error(`keypad stream: ${res.status}`)
         connected.value = true
@@ -46,9 +51,11 @@ export function useDisplay(which: Ref<string> = ref('app')) {
               if (u.screen) {
                 screen.value = u.screen
                 error.value = null
+                errorCode.value = null
               }
               else if (u.error) {
                 error.value = u.error
+                errorCode.value = u.code ?? null
               }
             }
             buf = buf.slice(end + 2)
@@ -79,6 +86,7 @@ export function useDisplay(which: Ref<string> = ref('app')) {
   watch(which, () => {
     screen.value = null
     error.value = null
+    errorCode.value = null
     if (running) {
       switching = true
       abort?.abort()
@@ -96,5 +104,11 @@ export function useDisplay(which: Ref<string> = ref('app')) {
     abort?.abort()
   })
 
-  return { screen, error, connected, paused }
+  return {
+    screen,
+    error,
+    errorCode,
+    connected,
+    paused,
+  }
 }

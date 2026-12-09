@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ArmMode, ArmResult, Chime, Item, OpenZone } from '~/utils/types'
-import { ApiError } from '~/composables/useApi'
+import { ApiError } from '~/utils/errors'
 
 // Each area's state, and (when the service allows it, gateway.control) buttons to set, part set
 // and unset it, as at a keypad. Setting asks for a confirmation that names any open zones; when
@@ -15,17 +15,10 @@ const toast = useToast()
 
 const control = computed(() => !!info.value?.controls?.control)
 const { omittable, load: loadOmittable, setOmitted, explain: explainOmit } = useOmit()
+const lockout = useCodeLockout()
 
 // Only areas with zones in them: an empty area never reads "ready", which says nothing useful.
-const areas = computed(() => {
-  const used = Object.values(state.value?.zones ?? {}).reduce((mask, z) => mask | z.areas, 0)
-  return Object.entries(state.value?.areas ?? {})
-    .map(([n, a]) => ({
-      n: Number(n),
-      ...a,
-    }))
-    .filter(a => used & (1 << (a.n - 1)))
-})
+const areas = computed(() => areasInUse(state.value))
 
 // ------------------------------------------------------------------ part arm names
 
@@ -53,8 +46,7 @@ async function loadPartNames() {
 
 const exitTimes = ref<Record<number, number>>({}) // area -> seconds, from its settings
 const exitEnds = ref<Record<number, number>>({}) // area -> when the exit delay ends (ms)
-const now = ref(Date.now())
-let tick: ReturnType<typeof setInterval> | undefined
+const now = useNow()
 
 async function exitTime(area: number) {
   if (exitTimes.value[area] === undefined) {
@@ -88,7 +80,6 @@ onMounted(() => {
     void loadOmittable()
   }
   void loadChime()
-  tick = setInterval(() => (now.value = Date.now()), 500)
 })
 watch(control, (on) => {
   if (on) {
@@ -96,7 +87,6 @@ watch(control, (on) => {
     void loadOmittable()
   }
 })
-onBeforeUnmount(() => clearInterval(tick))
 
 function exitLeft(area: number) {
   const end = exitEnds.value[area]
@@ -164,28 +154,16 @@ async function arm() {
     })
   }
   catch (err) {
-    const e = err instanceof ApiError
-      ? err
-      : null
-    switch (e?.data.code) {
-      case 'zones_open':
-        refusedZones.value = (e.data.zones as OpenZone[]) ?? []
-        armError.value = canOmitRefused.value
-          ? 'These zones are open and would be included. Close them, or omit them with a user\'s code and set.'
-          : 'These zones are open and would be included. Close them (or omit them at a keypad), then try again.'
-        break
-      case 'reset_required':
-        armError.value = 'The area needs a reset after an alarm first: see System alerts.'
-        break
-      case 'not_unset':
-        armError.value = 'The area isn\'t unset any more.'
-        break
-      case 'refused':
-        armError.value = 'The panel refused. It may need a code at a keypad for this, or the area is set to refuse remote arming (Area options).'
-        break
-      default:
-        armError.value = (err as Error).message
-    }
+    if (errorCode(err) === 'zones_open' && err instanceof ApiError)
+      refusedZones.value = (err.data.zones as OpenZone[]) ?? []
+    armError.value = explainError(err, {
+      zones_open: canOmitRefused.value
+        ? 'These zones are open and would be included. Close them, or omit them with a user\'s code and set.'
+        : 'These zones are open and would be included. Close them (or omit them at a keypad), then try again.',
+      reset_required: 'The area needs a reset after an alarm first: see System alerts.',
+      not_unset: 'The area isn\'t unset any more.',
+      refused: 'The panel refused. It may need a code at a keypad for this, or the area is set to refuse remote arming (Area options).',
+    })
   }
   finally {
     armBusy.value = false
@@ -199,18 +177,32 @@ async function omitAndArm() {
   if (!/^\d{4,6}$/.test(omitCode.value))
     return
   armBusy.value = true
+  const omitted: string[] = []
   try {
-    for (const z of refusedZones.value)
+    for (const z of refusedZones.value) {
       await setOmitted(z.zone, true, omitCode.value)
+      omitted.push(z.name || `Zone ${z.zone}`)
+    }
   }
   catch (err) {
-    armError.value = `Omitting stopped: ${explainOmit(err).message}`
+    lockout.note(err)
+    armError.value = `Omitting stopped${omitted.length
+      ? ` (${omitted.join(', ')} omitted)`
+      : ''}: ${explainOmit(err)}`
     armBusy.value = false
     return
   }
   finally {
     omitCode.value = ''
   }
+  toast.add({
+    title: omitted.length === 1
+      ? `${omitted[0]} omitted`
+      : `${omitted.length} zones omitted`,
+    description: `${omitted.join(', ')}: left out of this set, until the area is next unset.`,
+    color: 'info',
+    icon: 'i-lucide-eye-off',
+  })
   await arm()
 }
 
@@ -235,14 +227,9 @@ async function setChime(area: number, on: boolean) {
     })
   }
   catch (err) {
-    const e = err instanceof ApiError
-      ? err
-      : null
     toast.add({
       title: `Chime didn't change`,
-      description: e?.data.code === 'not_unset'
-        ? 'Chime is only changed from here while the alarm is unset.'
-        : (err as Error).message,
+      description: explainError(err, { not_unset: 'Chime is only changed from here while the alarm is unset.' }),
       color: 'error',
       icon: 'i-lucide-circle-alert',
     })
@@ -259,10 +246,6 @@ const disarming = ref<number | null>(null)
 const code = ref('')
 const disarmBusy = ref(false)
 const disarmError = ref<string | null>(null)
-const lockedUntil = ref<number | null>(null)
-const lockedLeft = computed(() => lockedUntil.value === null
-  ? 0
-  : Math.max(0, Math.ceil((lockedUntil.value - now.value) / 1000)))
 
 function startDisarm(area: number) {
   disarming.value = area
@@ -290,23 +273,8 @@ async function disarm() {
     })
   }
   catch (err) {
-    const e = err instanceof ApiError
-      ? err
-      : null
-    switch (e?.data.code) {
-      case 'wrong_code':
-        disarmError.value = 'That code isn\'t accepted for this area.'
-        break
-      case 'locked_out':
-        lockedUntil.value = Date.now() + Number(e.data.retry_after ?? 90) * 1000
-        disarmError.value = 'Too many wrong codes. Wait, then try again, or use a keypad.'
-        break
-      case 'not_set':
-        disarmError.value = 'The area is already unset.'
-        break
-      default:
-        disarmError.value = (err as Error).message
-    }
+    lockout.note(err)
+    disarmError.value = explainError(err, { wrong_code: 'That code isn\'t accepted for this area.' })
   }
   finally {
     code.value = ''
@@ -371,7 +339,7 @@ const setStates = new Set([
       </div>
     </div>
     <p v-if="info && !control" class="mt-3 text-xs text-muted">
-      Setting and unsetting from this app is off (gateway.control in the lab repo's stacks/texecom/config.yml). Home Assistant or a keypad can.
+      Setting and unsetting from this app is turned off in the alarm service's settings. Home Assistant or a keypad can.
     </p>
     <p v-if="info?.controls?.chime && chime && !chime.mapped" class="mt-3 text-xs text-muted">
       Chime can't be shown or switched here yet: where the panel keeps it isn't mapped. The keypad's Chime key turns it on and off.
@@ -403,24 +371,15 @@ const setStates = new Set([
             </template>
           </UAlert>
           <form v-if="canOmitRefused" class="flex gap-2" @submit.prevent="omitAndArm">
-            <UInput
-              v-model="omitCode"
-              type="password"
-              inputmode="numeric"
-              autocomplete="off"
-              maxlength="6"
-              placeholder="Code to omit them"
-              class="flex-1"
-              :ui="{ base: 'tracking-[0.3em] tabular-nums' }"
-              @update:model-value="v => (omitCode = String(v).replace(/\D/g, '').slice(0, 6))"
-            />
+            <CodeInput v-model="omitCode" placeholder="Code to omit them" class="flex-1" />
             <UButton
               type="submit"
               color="primary"
               icon="i-lucide-eye-off"
               :label="arming.mode === 'full' ? 'Omit and set' : 'Omit and part set'"
               :loading="armBusy"
-              :disabled="omitCode.length < 4"
+              :disabled="omitCode.length < 4 || lockout.left.value > 0"
+              class="self-start"
             />
           </form>
         </div>
@@ -441,26 +400,13 @@ const setStates = new Set([
     >
       <template #body>
         <form class="space-y-3" @submit.prevent="disarm">
-          <UInput
-            v-model="code"
-            type="password"
-            inputmode="numeric"
-            autocomplete="off"
-            maxlength="6"
-            placeholder="Code"
-            size="xl"
-            autofocus
-            :disabled="lockedLeft > 0"
-            class="w-full"
-            :ui="{ base: 'text-center tracking-[0.5em] tabular-nums' }"
-            @update:model-value="v => (code = String(v).replace(/\D/g, '').slice(0, 6))"
-          />
+          <CodeInput v-model="code" autofocus />
           <UAlert
             v-if="disarmError"
             color="error"
             variant="subtle"
             icon="i-lucide-circle-x"
-            :description="lockedLeft > 0 ? `${disarmError} (${lockedLeft} s)` : disarmError"
+            :description="disarmError"
           />
           <p class="text-xs text-muted">
             The alarm service checks the code against the panel's users and never sends it anywhere else. Three wrong codes lock this out for a while.
@@ -475,7 +421,7 @@ const setStates = new Set([
             icon="i-lucide-shield-off"
             label="Unset"
             :loading="disarmBusy"
-            :disabled="code.length < 4 || lockedLeft > 0"
+            :disabled="code.length < 4 || lockout.left.value > 0"
             @click="disarm"
           />
         </div>

@@ -58,14 +58,7 @@ const target = ref<{ n: number, name: string, omit: boolean } | null>(null)
 const code = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
-const lockedUntil = ref<number | null>(null)
-const now = ref(Date.now())
-let tick: ReturnType<typeof setInterval> | undefined
-onMounted(() => (tick = setInterval(() => (now.value = Date.now()), 500)))
-onBeforeUnmount(() => clearInterval(tick))
-const lockedLeft = computed(() => lockedUntil.value === null
-  ? 0
-  : Math.max(0, Math.ceil((lockedUntil.value - now.value) / 1000)))
+const lockout = useCodeLockout()
 
 function start(z: Zone) {
   target.value = {
@@ -94,10 +87,8 @@ async function submit() {
     })
   }
   catch (err) {
-    const { message, retryAfter } = explain(err)
-    error.value = message
-    if (retryAfter)
-      lockedUntil.value = Date.now() + retryAfter * 1000
+    lockout.note(err)
+    error.value = explain(err)
   }
   finally {
     code.value = ''
@@ -153,26 +144,13 @@ async function submit() {
     >
       <template #body>
         <form class="space-y-3" @submit.prevent="submit">
-          <UInput
-            v-model="code"
-            type="password"
-            inputmode="numeric"
-            autocomplete="off"
-            maxlength="6"
-            placeholder="Code"
-            size="xl"
-            autofocus
-            :disabled="lockedLeft > 0"
-            class="w-full"
-            :ui="{ base: 'text-center tracking-[0.5em] tabular-nums' }"
-            @update:model-value="v => (code = String(v).replace(/\D/g, '').slice(0, 6))"
-          />
+          <CodeInput v-model="code" autofocus />
           <UAlert
             v-if="error"
             color="error"
             variant="subtle"
             icon="i-lucide-circle-x"
-            :description="lockedLeft > 0 ? `${error} (${lockedLeft} s)` : error"
+            :description="error"
           />
           <p class="text-xs text-muted">
             The alarm service checks the code against the panel's users, then types it on the panel's own keypad and waits for the panel to show the change. It never sends the code anywhere else.
@@ -187,7 +165,7 @@ async function submit() {
             :icon="target?.omit ? 'i-lucide-eye-off' : 'i-lucide-eye'"
             :label="target?.omit ? 'Omit' : 'Reinstate'"
             :loading="busy"
-            :disabled="code.length < 4 || lockedLeft > 0"
+            :disabled="code.length < 4 || lockout.left.value > 0"
             @click="submit"
           />
         </div>

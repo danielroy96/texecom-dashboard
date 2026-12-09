@@ -1,4 +1,4 @@
-import type { Field, FieldValue, Resource, Values } from './types'
+import type { Field, FieldValue, Resource, StateSnapshot, Values } from './types'
 
 /** A field's value in words, for tables and the review list. */
 export function formatValue(field: Field, value: FieldValue | undefined): string {
@@ -402,4 +402,55 @@ export function ago(iso: string, now = Date.now()): string {
   return d === 1
     ? '1 day ago'
     : `${d} days ago`
+}
+
+/** The numbers (1-based) of the bits set in a mask: a zone's areas, say. */
+export function bitsOn(mask: number, bits = 32): number[] {
+  const out: number[] = []
+  for (let i = 0; i < bits; i++) {
+    if (mask & (1 << i))
+      out.push(i + 1)
+  }
+  return out
+}
+
+/**
+ * The areas with zones in them, by number. An empty area never reads "ready" or changes, so it
+ * says nothing useful.
+ */
+export function areasInUse(state: StateSnapshot | null | undefined) {
+  const used = Object.values(state?.zones ?? {}).reduce((mask, z) => mask | z.areas, 0)
+  return Object.entries(state?.areas ?? {})
+    .map(([n, a]) => ({
+      n: Number(n),
+      ...a,
+    }))
+    .filter(a => used & (1 << (a.n - 1)))
+}
+
+/**
+ * One CSV cell, quoted. Text starting with = + - @ (or a tab or carriage return) would run as a
+ * formula when the file's opened in a spreadsheet, and zone and user names are typed at a
+ * keypad: those get a leading ' so they stay text. Numbers are left as they are.
+ */
+export function csvCell(v: unknown): string {
+  let s = v === null || v === undefined
+    ? ''
+    : String(v)
+  if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s))
+    s = `'${s}`
+  return `"${s.replaceAll('"', '""')}"`
+}
+
+/** Whether two field values are the same; lists (a bitmask's bits) in any order. */
+export function sameValue(a: FieldValue | undefined, b: FieldValue | undefined) {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length)
+      return false
+    const order = (x: unknown, y: unknown) => (x as number) - (y as number)
+    const sa = [...a].sort(order)
+    const sb = [...b].sort(order)
+    return sa.every((v, i) => v === sb[i])
+  }
+  return a === b
 }

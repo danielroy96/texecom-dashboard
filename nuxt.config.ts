@@ -24,6 +24,26 @@ export default defineNuxtConfig({
 
   css: ['~/assets/css/main.css'],
 
+  // Icons come from this app (the lucide set is installed), never from api.iconify.design: the
+  // Content Security Policy only lets the page talk to this app and Home Assistant.
+  icon: {
+    provider: 'server', // with ssr: false it would otherwise be the Iconify API
+    fallbackToApi: false,
+  },
+
+  // Every response: no framing, no sniffing, no referrer. The page's Content Security Policy is
+  // set per response (server/plugins/csp.ts).
+  routeRules: {
+    '/**': {
+      headers: {
+        'X-Frame-Options': 'DENY',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+        'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+      },
+    },
+  },
+
   runtimeConfig: {
     // Server only. Set at runtime with NUXT_GATEWAY_URL, NUXT_GATEWAY_TOKEN, NUXT_HA_INTERNAL_URL.
     gatewayUrl: 'http://127.0.0.1:8710', // texecom-service's gateway API
@@ -32,6 +52,9 @@ export default defineNuxtConfig({
     // Development only (ignored in production builds): skip the Home Assistant check, for
     // running against cmd/fake-panel with no Home Assistant around.
     devSkipAuth: false,
+    // Comma-separated Home Assistant user names or IDs allowed in (NUXT_ALLOWED_USERS). Empty:
+    // every Home Assistant admin.
+    allowedUsers: '',
     public: {
       // Home Assistant as the browser sees it, for signing in. Must be HTTPS when the app is.
       haUrl: 'http://192.168.0.11',

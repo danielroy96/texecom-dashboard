@@ -16,11 +16,14 @@ function describe(ev: PanelEvent) {
     case 'log': return ev.name
     case 'power': return `Power ${ev.panel_voltage} V`
     case 'output': {
-      const on = [0, 1, 2, 3, 4, 5, 6, 7].filter(b => ev.state & (1 << b)).map(b => b + 1)
+      const on = bitsOn(ev.state, 8)
       return `${ev.name}: ${on.length
         ? `${on.join(', ')} on`
         : 'all off'}`
     }
+    case 'security': return `Codes locked out for ${Math.round(ev.seconds / 60) || 1} min: too many wrong codes from ${ev.source === 'app'
+      ? 'this app'
+      : 'Home Assistant'}`
   }
 }
 </script>
@@ -33,9 +36,9 @@ function describe(ev: PanelEvent) {
     <div class="space-y-4 lg:col-span-2">
       <SystemAlerts />
 
-      <KeypadCard />
-
       <AreaControls />
+
+      <KeypadCard />
 
       <ZonesCard />
     </div>
@@ -101,8 +104,8 @@ function describe(ev: PanelEvent) {
           Events appear here as they happen.
         </p>
         <ul v-else class="space-y-1 text-sm">
-          <li v-for="(ev, i) in recent.slice(0, 12)" :key="i" class="flex justify-between gap-2">
-            <span class="truncate">{{ describe(ev) }}</span>
+          <li v-for="(ev, i) in recent.slice(0, 12)" :key="i" class="flex justify-between gap-2" :class="ev.type === 'security' && 'text-error'">
+            <span class="truncate" :title="describe(ev)">{{ describe(ev) }}</span>
             <span class="shrink-0 text-xs text-muted tabular-nums">{{ ev.at.toLocaleTimeString('en-GB') }}</span>
           </li>
         </ul>

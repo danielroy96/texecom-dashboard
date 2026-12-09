@@ -1,0 +1,62 @@
+/**
+ * Errors from the gateway, in words. The codes are texecom-service's (internal/api/errors.go
+ * lists them): keep a message here for each. A screen can say something more particular for a
+ * code (what a wrong code lacks for that action, say) by passing its own words for it.
+ */
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public data: Record<string, unknown> = {}) {
+    super(message)
+  }
+}
+
+export const ERROR_MESSAGES: Record<string, string> = {
+  udl_busy: 'The panel isn\'t letting us in just now (someone used a keypad). Try again in a minute.',
+  udl_refused: 'The panel refused the alarm service\'s login. Check its UDL password.',
+  busy: 'The panel is busy with something else from the app. Try again in a moment.',
+  wrong_code: 'That code isn\'t accepted for this.',
+  locked_out: 'Too many wrong codes. Wait, then try again, or use a keypad.',
+  refused: 'The panel refused.',
+  not_unset: 'Every area must be unset first.',
+  not_set: 'The area is already unset.',
+  zones_open: 'Some zones are open.',
+  reset_required: 'The area needs a reset first.',
+  not_resettable: 'The panel won\'t reset it from here: it may need an engineer or an anti-code.',
+  no_area: 'There\'s no such area.',
+  not_omittable: 'This zone can\'t be omitted: it hasn\'t the Omittable attribute.',
+  already_omitted: 'It\'s already omitted.',
+  not_omitted: 'It isn\'t omitted.',
+  not_confirmed: 'The panel took the request, but didn\'t show the change. Check the keypad.',
+  not_mapped: 'Where the panel keeps this isn\'t known yet.',
+  changed_since: 'The panel has changed since then, so it isn\'t undone.',
+  secret: 'A code change can\'t be undone.',
+  not_sent: 'That change never reached the panel, so there\'s nothing to undo.',
+  in_use: 'That code can\'t be used: it\'s another user\'s, or one starts with the other. Pick another.',
+  protected_user: 'The engineer and master codes are only changed at a keypad.',
+  quiet_hours: 'Not at night: it\'s loud.',
+  running: 'A test is already running. Stop it first.',
+  not_running: 'No test is running.',
+  not_started: 'The keypad didn\'t show what was expected, so the test wasn\'t started.',
+}
+
+/** The gateway's code for an error ("wrong_code", say), if it has one. */
+export function errorCode(err: unknown): string | undefined {
+  return err instanceof ApiError && typeof err.data.code === 'string'
+    ? err.data.code
+    : undefined
+}
+
+/** An error in words: the screen's own for its code, else the usual one, else what came back. */
+export function explainError(err: unknown, own: Record<string, string> = {}): string {
+  const code = errorCode(err)
+  let message = (code && (own[code] ?? ERROR_MESSAGES[code])) || (err as Error)?.message || String(err)
+  const left = err instanceof ApiError
+    ? err.data.tries_left
+    : undefined
+  if (code === 'wrong_code' && typeof left === 'number' && left > 0 && left <= 2) {
+    message += ` ${left} more wrong ${left === 1
+      ? 'code locks'
+      : 'codes lock'} codes out for a while.`
+  }
+  return message
+}

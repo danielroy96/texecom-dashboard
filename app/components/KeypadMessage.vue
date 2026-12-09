@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { Screen } from '~/utils/types'
-import { ApiError } from '~/composables/useApi'
 
 // Show a message on the keypad, as Wintex's "send messages to the panel" does (gateway.keypad):
 // two lines of 16 characters, previewed on the same LCD as the keypad above. Only plain ASCII,
@@ -42,14 +41,10 @@ async function send() {
     open.value = false
   }
   catch (err) {
-    const code = err instanceof ApiError
-      ? err.data.code
-      : undefined
-    error.value = code === 'refused'
-      ? 'The panel refused it. How it takes a message is still being worked out.'
-      : code === 'not_unset'
-        ? 'Messages only go to the keypad while the alarm is unset.'
-        : (err as Error).message
+    error.value = explainError(err, {
+      refused: 'The panel refused it. How it takes a message is still being worked out.',
+      not_unset: 'Messages only go to the keypad while the alarm is unset.',
+    })
   }
   finally {
     busy.value = false

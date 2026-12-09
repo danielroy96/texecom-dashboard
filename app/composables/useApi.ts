@@ -1,14 +1,9 @@
 import type { NitroFetchOptions } from 'nitropack'
-
-export class ApiError extends Error {
-  constructor(public status: number, message: string, public data: Record<string, unknown> = {}) {
-    super(message)
-  }
-}
+import { ApiError } from '~/utils/errors'
 
 /** Calls the gateway through the app's server, signed in as the current Home Assistant user. */
 export function useApi() {
-  const { token } = useAuth()
+  const { token, expired } = useAuth()
 
   async function api<T>(path: string, options: NitroFetchOptions<string> = {}): Promise<T> {
     try {
@@ -20,6 +15,8 @@ export function useApi() {
     catch (err) {
       const e = err as { statusCode?: number, data?: Record<string, unknown>, statusMessage?: string, message: string }
       const data = e.data ?? {}
+      if (e.statusCode === 401)
+        expired() // the app's server no longer accepts the sign-in
       throw new ApiError(e.statusCode ?? 0, String(data.error ?? data.statusMessage ?? e.statusMessage ?? e.message), data)
     }
   }

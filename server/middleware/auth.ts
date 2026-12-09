@@ -12,10 +12,12 @@ declare module 'h3' {
  * go on to the gateway, with the gateway's own token, which never reaches the browser.
  */
 export default defineEventHandler(async (event) => {
-  if (!event.path.startsWith('/api/'))
+  // Nuxt Icon's endpoint serves the app's own icon set (nothing of the panel's), and the sign-in
+  // page needs icons before anyone's signed in.
+  if (!event.path.startsWith('/api/') || event.path.startsWith('/api/_nuxt_icon/'))
     return
   if (import.meta.dev && useRuntimeConfig().devSkipAuth) {
-    event.context.user = { name: 'Developer', admin: true }
+    event.context.user = { id: 'dev', name: 'Developer', admin: true }
     return
   }
   const token = getHeader(event, 'authorization')?.replace(/^Bearer /, '')
@@ -31,6 +33,8 @@ export default defineEventHandler(async (event) => {
   if (!user)
     throw createError({ statusCode: 401, statusMessage: 'Home Assistant didn\'t accept your sign-in' })
   if (!user.admin)
-    throw createError({ statusCode: 403, statusMessage: 'The alarm settings need a Home Assistant admin account' })
+    throw createError({ statusCode: 403, statusMessage: `${user.name} isn't a Home Assistant admin. Sign in with an admin account.` })
+  if (!allowed(user))
+    throw createError({ statusCode: 403, statusMessage: `${user.name} isn't one of the Home Assistant users allowed to use the alarm app (NUXT_ALLOWED_USERS).` })
   event.context.user = user
 })

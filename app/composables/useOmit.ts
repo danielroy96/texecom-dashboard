@@ -1,5 +1,4 @@
 import type { Item } from '~/utils/types'
-import { ApiError } from '~/composables/useApi'
 
 // Omitting zones (gateway.control): which zones can be omitted (the Omittable zone attribute,
 // from the settings), and omitting or reinstating one with a panel user's code. The service
@@ -32,25 +31,13 @@ export function useOmit() {
     })
   }
 
-  /** What went wrong, in words, and how long to wait when locked out. */
-  function explain(err: unknown): { message: string, retryAfter?: number } {
-    const e = err instanceof ApiError
-      ? err
-      : null
-    switch (e?.data.code) {
-      case 'wrong_code': return { message: 'That code can\'t omit this zone (the user needs Omitting and the zone\'s area).' }
-      case 'locked_out': return {
-        message: 'Too many wrong codes. Wait, then try again, or use a keypad.',
-        retryAfter: Number(e.data.retry_after ?? 90),
-      }
-      case 'not_omittable': return { message: 'This zone can\'t be omitted: it hasn\'t the Omittable attribute.' }
-      case 'not_unset': return { message: 'Its area isn\'t unset.' }
-      case 'already_omitted': return { message: 'It\'s already omitted.' }
-      case 'not_omitted': return { message: 'It isn\'t omitted.' }
-      case 'not_confirmed': return { message: 'The panel took the request, but didn\'t show the zone changed. Check the keypad.' }
-      case 'udl_busy': return { message: 'The panel isn\'t letting us read its settings just now (someone used a keypad). Try again in a minute.' }
-    }
-    return { message: (err as Error).message }
+  /** What went wrong, in words. */
+  function explain(err: unknown): string {
+    return explainError(err, {
+      wrong_code: 'That code can\'t omit this zone (the user needs Omitting and the zone\'s area).',
+      not_unset: 'Its area isn\'t unset.',
+      not_confirmed: 'The panel took the request, but didn\'t show the zone changed. Check the keypad.',
+    })
   }
 
   return { omittable, load, setOmitted, explain }
