@@ -247,6 +247,18 @@ export const VIEWS: Record<string, ResourceView> = {
     columns: [],
     title: () => 'Communications',
   },
+  arcs: {
+    group: 'System',
+    icon: 'i-lucide-radio-tower',
+    description: 'The alarm receiving centres the panel reports to: numbers, protocol and what each is sent. Only used with a communicator fitted.',
+    columns: [
+      ['protocol', 'Protocol'],
+      ['primary_number', 'Primary number'],
+    ],
+    inUse: v => v.protocol !== 0,
+    inUseLabel: 'Set up',
+    title: n => `ARC ${n}`,
+  },
 }
 
 export function viewFor(key: string): ResourceView {
