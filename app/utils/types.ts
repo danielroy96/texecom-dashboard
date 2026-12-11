@@ -371,6 +371,28 @@ export interface DiagError {
 }
 
 /** GET /v1/diagnostics/devices. */
+/** A wired keypad's or expander's live status (the keypad's View RKP / View Exp. Status). */
+export interface DeviceStatus {
+  slot: number
+  network: number
+  device: number
+  fitted: boolean
+  present: boolean
+  /** Recorded by Confirm Devices: the panel expects it. */
+  confirmed: boolean
+  /** Confirmed but not present: the panel's "LOST" fault. */
+  missing: boolean
+  tamper: boolean
+  errors: number
+  /** Keypads: the keypad's output. */
+  output?: boolean
+  /** Expanders: the outputs that are on, supply volts (absent when not reported), aux input, PSU. */
+  outputs?: number[] | null
+  volts?: number
+  aux_input_low?: boolean
+  psu?: { volts: number, current_ma: number, flags: string }
+}
+
 export interface DeviceDiagnostics {
   power: (Power & { mains: boolean | null, read_at: string, raw: string }) | null
   keypads: Array<{
@@ -383,11 +405,14 @@ export interface DeviceDiagnostics {
     screen: boolean
     /** Named in the service's config, or its screen is known: it's fitted. */
     known: boolean
-    status: null
+    status: DeviceStatus | null
   }>
-  expanders: Array<{ number: number, name: string, areas: number[], aux_input: number, volume: number, status: null }>
-  /** Whether live per-device status (online, tamper, supply) has been mapped yet. */
+  expanders: Array<{ number: number, name: string, areas: number[], aux_input: number, volume: number, status: DeviceStatus | null }>
+  /** Whether live per-device status could be read. */
   status_mapped: boolean
+  status_error: DiagError | null
+  /** Every keypad and expander slot that's fitted, present or confirmed. */
+  network: DeviceStatus[]
   config_error: DiagError | null
   /** Recent device tampers and trouble from the archive. */
   events: ArchivedEntry[] | null

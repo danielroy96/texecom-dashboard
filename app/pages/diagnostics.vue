@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { DeviceDiagnostics, DiagError, WirelessDiagnostics, ZonesDiagnostics } from '~/utils/types'
+import type { DeviceDiagnostics, DeviceStatus, DiagError, WirelessDiagnostics, ZonesDiagnostics } from '~/utils/types'
 
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
 // service can read it: the panel's power, the devices on its network, the wireless devices, how
 // often each zone has been active, and which outputs are on. Wireless signal, battery and check-ins
 // come from the records the keypad's Ricochet diagnostics read (decoded from the panel firmware).
-// Where the panel keeps network devices' live status isn't mapped yet; this says so rather than
-// guessing.
+// Network devices' live status (fitted, missing, tamper, errors, outputs, supply) comes from the
+// panel's RAM, where the keypad's View RKP Status and View Exp. Status read it.
 
 const { api } = useApi()
 const { state, schema, recent } = usePanel()
@@ -116,8 +116,51 @@ function bars(pct: number) {
   return [0, 30, 50, 75].filter(t => pct > t || (t > 0 && pct >= t)).length
 }
 
-const knownKeypads = computed(() => devices.value?.keypads.filter(k => k.known) ?? [])
-const otherKeypads = computed(() => devices.value?.keypads.filter(k => !k.known) ?? [])
+/** Fitted by the live status when it's read, else known from the service's config. */
+function isFitted(s: DeviceStatus | null, known = false) {
+  return s
+    ? s.fitted || s.confirmed
+    : known
+}
+const knownKeypads = computed(() => devices.value?.keypads.filter(k => isFitted(k.status, k.known)) ?? [])
+const otherKeypads = computed(() => devices.value?.keypads.filter(k => !isFitted(k.status, k.known)) ?? [])
+const fittedExpanders = computed(() => devices.value?.expanders.filter(e => isFitted(e.status, true)) ?? [])
+const otherExpanders = computed(() => devices.value?.expanders.filter(e => !isFitted(e.status, true)) ?? [])
+
+function deviceBadge(s: DeviceStatus | null): { color: 'error' | 'warning' | 'success' | 'neutral', label: string } | null {
+  if (!s)
+    return null
+  if (s.missing)
+    return { color: 'error', label: 'Missing' }
+  if (s.tamper)
+    return { color: 'error', label: 'Tamper' }
+  if (!s.present)
+    return { color: 'warning', label: 'Not confirmed' }
+  return { color: 'success', label: 'Online' }
+}
+
+/** The status line: errors, outputs, supply. */
+function deviceDetail(s: DeviceStatus | null) {
+  if (!s)
+    return ''
+  const parts = [`N${s.network} D${s.device}`, `${s.errors} comms error${s.errors === 1
+    ? ''
+    : 's'}`]
+  if (s.output !== undefined)
+    parts.push(`output ${s.output ? 'on' : 'off'}`)
+  if (s.outputs) {
+    parts.push(s.outputs.length
+      ? `outputs ${s.outputs.join(', ')} on`
+      : 'outputs off')
+  }
+  if (s.volts !== undefined)
+    parts.push(`${s.volts.toFixed(1)} V`)
+  if (s.aux_input_low !== undefined)
+    parts.push(`aux input ${s.aux_input_low ? 'low' : 'high'}`)
+  if (s.psu)
+    parts.push(`PSU ${s.psu.volts.toFixed(1)} V, ${s.psu.current_ma} mA, ${s.psu.flags}`)
+  return parts.join(' · ')
+}
 
 /** A zone that hasn't been active in this long is worth a look (a dead detector, or a flat battery). */
 const QUIET_DAYS = 14
@@ -139,7 +182,7 @@ const countingFor = computed(() => zones.value?.since
     <PageHeader
       title="Diagnostics"
       icon="i-lucide-activity"
-      description="The panel's power, the devices on its network, the wireless devices and how often each zone is active. Live status for keypads and expanders isn't read yet: where the panel keeps it is still being mapped."
+      description="The panel's power, the devices on its network and their live status, the wireless devices and how often each zone is active."
     >
       <template #actions>
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load" />
@@ -219,30 +262,52 @@ const countingFor = computed(() => zones.value?.since
               <UIcon name="i-lucide-network" class="size-5 text-muted" />
               Network devices
             </h2>
-            <UBadge v-if="devices && !devices.status_mapped" color="neutral" variant="outline" label="Live status not mapped yet" />
+            <UBadge v-if="devices && !devices.status_mapped" color="neutral" variant="outline" :label="devices.status_error ? 'Live status unreadable' : 'Live status not mapped'" />
           </div>
         </template>
         <div v-if="devices" class="space-y-3">
           <div class="grid gap-2 sm:grid-cols-2">
             <div v-for="k in knownKeypads" :key="`k${k.number}`" class="rounded-md bg-elevated/50 px-3 py-2">
-              <p class="text-sm font-medium text-highlighted">
-                Keypad {{ k.number }}<span v-if="k.name" class="font-normal text-muted"> · {{ k.name }}</span>
-              </p>
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-sm font-medium text-highlighted">
+                  Keypad {{ k.number }}<span v-if="k.name" class="font-normal text-muted"> · {{ k.name }}</span>
+                </p>
+                <UBadge v-if="deviceBadge(k.status)" :color="deviceBadge(k.status)!.color" variant="subtle" :label="deviceBadge(k.status)!.label" />
+              </div>
               <p class="text-xs text-muted">
                 Areas {{ areaList(k.areas) }} · volume {{ k.volume }}{{ k.screen ? ' · screen on the overview' : '' }}
               </p>
-            </div>
-            <div v-for="e in devices.expanders" :key="`e${e.number}`" class="rounded-md bg-elevated/50 px-3 py-2">
-              <p class="text-sm font-medium text-highlighted">
-                Expander {{ e.number }}<span v-if="e.name" class="font-normal text-muted"> · {{ e.name }}</span>
+              <p v-if="k.status" class="text-xs text-muted tabular-nums">
+                {{ deviceDetail(k.status) }}
               </p>
+            </div>
+            <div v-for="e in fittedExpanders" :key="`e${e.number}`" class="rounded-md bg-elevated/50 px-3 py-2">
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-sm font-medium text-highlighted">
+                  Expander {{ e.number }}<span v-if="e.name" class="font-normal text-muted"> · {{ e.name }}</span>
+                </p>
+                <UBadge v-if="deviceBadge(e.status)" :color="deviceBadge(e.status)!.color" variant="subtle" :label="deviceBadge(e.status)!.label" />
+              </div>
               <p class="text-xs text-muted">
                 Areas {{ areaList(e.areas) }} · volume {{ e.volume }}
               </p>
+              <p v-if="e.status" class="text-xs text-muted tabular-nums">
+                {{ deviceDetail(e.status) }}
+              </p>
             </div>
           </div>
-          <p v-if="otherKeypads.length" class="text-xs text-muted">
-            Keypads {{ otherKeypads.map(k => k.number).join(', ') }} have settings, but whether they're fitted isn't known: the panel's own list of devices on its network isn't mapped yet. The same goes for the expanders.
+          <p v-if="devices.status_mapped && (otherKeypads.length || otherExpanders.length)" class="text-xs text-muted">
+            Not fitted, but with settings:
+            <template v-if="otherKeypads.length">
+              keypads {{ otherKeypads.map(k => k.number).join(', ') }}
+            </template><template v-if="otherKeypads.length && otherExpanders.length">
+              ·
+            </template><template v-if="otherExpanders.length">
+              expanders {{ otherExpanders.map(e => e.number).join(', ') }}
+            </template>.
+          </p>
+          <p v-else-if="otherKeypads.length" class="text-xs text-muted">
+            Keypads {{ otherKeypads.map(k => k.number).join(', ') }} have settings, but whether they're fitted couldn't be read.
           </p>
           <div>
             <p class="text-sm font-medium text-highlighted">
