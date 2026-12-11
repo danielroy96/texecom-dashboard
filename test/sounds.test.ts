@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NO_AREAS, pulseShare, record, SOUND, SoundPanel, toneHz, volumeWidth } from '~/utils/sounds'
 
-// The expected timings are the firmware's (texecom-service docs/memory-map.md, Firmware).
+// The expected timings are the firmware's (its speaker steps every 4 ms) (texecom-service docs/memory-map.md, Firmware).
 
 function panel(areas: Partial<typeof NO_AREAS> = {}, options = 0x7F) {
   const p = new SoundPanel()
@@ -58,46 +58,46 @@ describe('soundPanel', () => {
   })
 
   it('warbles (the fault tone) while exiting with the area not ready', () => {
-    expect(record(panel({ exit: 1, ready: 0 }), 400)).toEqual([
+    expect(record(panel({ exit: 1, ready: 0 }), 1600)).toEqual([
       { at: 0, n: 0xC0 },
-      { at: 129, n: 0x60 },
-      { at: 258, n: 0xC0 },
-      { at: 387, n: 0x60 },
+      { at: 516, n: 0x60 },
+      { at: 1032, n: 0xC0 },
+      { at: 1548, n: 0x60 },
     ])
   })
 
-  it('pulses the entry tone, 125 ms in every 251', () => {
-    expect(record(panel({ entry: 1 }), 600)).toEqual([
+  it('pulses the entry tone, 500 ms in every 1004', () => {
+    expect(record(panel({ entry: 1 }), 2400)).toEqual([
       { at: 0, n: 0x94 },
-      { at: 125, n: 0 },
-      { at: 251, n: 0x94 },
-      { at: 376, n: 0 },
-      { at: 502, n: 0x94 },
+      { at: 500, n: 0 },
+      { at: 1004, n: 0x94 },
+      { at: 1504, n: 0 },
+      { at: 2008, n: 0x94 },
     ])
   })
 
   it('clicks for part set entry', () => {
-    expect(record(panel({ entry: 1, entryQuiet: 1 }), 300)).toEqual([
+    expect(record(panel({ entry: 1, entryQuiet: 1 }), 1200)).toEqual([
       { at: 0, n: 0x94 },
-      { at: 3, n: 0 },
-      { at: 251, n: 0x94 },
-      { at: 254, n: 0 },
+      { at: 12, n: 0 },
+      { at: 1004, n: 0x94 },
+      { at: 1016, n: 0 },
     ])
   })
 
-  it('sweeps the alarm between 0x18 and 0x48 every 34 ms', () => {
-    const steps = record(panel({ alarm: 1 }), 1000).filter(s => s.at >= 200)
+  it('sweeps the alarm between 0x18 and 0x48 every 136 ms', () => {
+    const steps = record(panel({ alarm: 1 }), 4000).filter(s => s.at >= 200)
     const tops = starts(steps, 0x18)
     expect(tops.length).toBeGreaterThan(20)
-    expect(tops[1]! - tops[0]!).toBe(34)
+    expect(tops[1]! - tops[0]!).toBe(136)
     expect(Math.min(...steps.map(s => s.n))).toBe(0x18)
     expect(Math.max(...steps.map(s => s.n))).toBe(0x48)
   })
 
-  it('sweeps fire between 0x5A and 0xFF every 224 ms, over the alarm', () => {
-    const steps = record(panel({ fire: 1, alarm: 1 }), 2000).filter(s => s.at >= 500)
+  it('sweeps fire between 0x5A and 0xFF every 896 ms, over the alarm', () => {
+    const steps = record(panel({ fire: 1, alarm: 1 }), 5000).filter(s => s.at >= 500)
     const tops = starts(steps, 0x5A)
-    expect(tops[1]! - tops[0]!).toBe(224)
+    expect(tops[1]! - tops[0]!).toBe(896)
     expect(Math.max(...steps.map(s => s.n))).toBe(0xFF)
   })
 
@@ -106,15 +106,15 @@ describe('soundPanel', () => {
     a.oneShot(SOUND.accept)
     expect(record(a, 1000)).toEqual([
       { at: 0, n: 0x3C },
-      { at: 20, n: 0x2D },
-      { at: 40, n: 0x22 },
-      { at: 60, n: 0 },
+      { at: 80, n: 0x2D },
+      { at: 160, n: 0x22 },
+      { at: 240, n: 0 },
     ])
     const e = panel()
     e.oneShot(SOUND.error)
     expect(record(e, 1000)).toEqual([
       { at: 0, n: 0xFF },
-      { at: 60, n: 0 },
+      { at: 240, n: 0 },
     ])
   })
 

@@ -1,14 +1,18 @@
 // The keypad's sounds, as the panel's firmware makes them (Premier Elite V6.06.03, read in Ghidra
 // for alarm roadmap task 15; texecom-service docs/memory-map.md, Firmware, has the addresses).
 //
-// The panel plays a "sound mask" on its speaker from its 1 ms timer interrupt: a PWM whose step
-// value n sets the pitch and whose pulse width sets the volume. Every 100 ms its main loop works
-// out each device's mask from the area flags. The hall keypad plays the same sounds, roughly in
-// step. `Sounder` is the 1 ms part and `SoundPanel` the 100 ms part, both stepped exactly as the
-// firmware steps them. They're plain code, so the audio worklet runs them and the tests check them.
+// The panel plays a "sound mask" on its speaker from its 1 ms timer interrupt, on every fourth
+// interrupt (RAM 0x392A & 3 == 3, firmware 0xBC742), so the speaker steps every 4 ms. It plays a
+// PWM whose step value n sets the pitch and whose pulse width sets the volume. Every 100 ms the
+// main loop works out each device's mask from the area flags. The hall keypad plays the same
+// sounds, roughly in step. `Sounder` is the 4 ms part and `SoundPanel` the 100 ms part, both
+// stepped exactly as the firmware steps them. They're plain code, so the audio worklet runs them and the tests check them.
 
 /** The panel's CPU clock (f1). */
 export const CLOCK_HZ = 24_000_000
+
+/** How often the speaker engine steps: every 4th run of the panel's 1 ms interrupt. */
+export const SPEAKER_MS = 4
 
 /** The sound mask's bits. The lowest set bit is the one that plays. */
 export const SOUND = {
@@ -40,7 +44,7 @@ export function toneHz(n: number): number {
 }
 
 /**
- * The speaker engine (firmware 0xBC7CD-0xBC98A), stepped once a millisecond. `mask` is RAM
+ * The speaker engine (firmware 0xBC7CD-0xBC98A), stepped every 4 ms (`SPEAKER_MS`). `mask` is RAM
  * 0x392D, `requests` 0x392C (accept and error clear their bits there when they end), `variant` is
  * 0x3875 bit 0 (entry clicks, exit's higher tone).
  */
@@ -54,7 +58,7 @@ export class Sounder {
   private count = 0 // RAM 0x392E
   private started = false // RAM 0x392B bit 0: a one-shot has started
 
-  /** One millisecond. Returns the step value now playing: 0 is silence. */
+  /** One step (4 ms). Returns the step value now playing: 0 is silence. */
   tick(): number {
     const m = this.mask
     if (m === 0) {
@@ -215,12 +219,18 @@ export class SoundPanel {
   private chimeCount = 0 // RAM 0x3837
   private chimeWait = 0 // RAM 0x3836, in 100 ms ticks
   private ms = 0
+  // RAM 0x392A, counted up by the 1 ms interrupt. Starting at 2, the speaker steps on the first
+  // millisecond (right after the first 100 ms work) and every 4th after it.
+  private interrupts = 2
+  private playing = 0
 
-  /** One millisecond: the main loop's work on every 100th, then the speaker. Returns the step value. */
+  /** One millisecond: the main loop's work on every 100th, the speaker on every 4th. Returns the step value. */
   tick(): number {
     if (this.ms++ % 100 === 0)
       this.mainTick()
-    return this.sounder.tick()
+    if (++this.interrupts % SPEAKER_MS === SPEAKER_MS - 1)
+      this.playing = this.sounder.tick()
+    return this.playing
   }
 
   /** A one-shot tone at this keypad: accept (0x10D8) or error (0x10DA). */
