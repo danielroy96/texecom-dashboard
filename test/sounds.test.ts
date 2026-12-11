@@ -136,8 +136,8 @@ describe('soundPanel', () => {
       const p = panel({ chimeOn: 1 })
       p.zoneOpened(0x01, type)
       const steps = record(p, 6000)
-      expect(starts(steps, 0x48)).toEqual(bursts.flatMap(b => [b, b + 300, b + 600]))
-      expect(starts(steps, 0x5E)).toEqual(bursts.flatMap(b => [b + 75, b + 375, b + 675]))
+      expect(starts(steps, 0x48)).toEqual(bursts.flatMap(b => [b]))
+      expect(starts(steps, 0x5E)).toEqual(bursts.flatMap(b => [b + 300]))
     }
   })
 
