@@ -15,6 +15,7 @@ import type { KeypadScreen } from '~/utils/types'
 
 const { info, state } = usePanel()
 const { api } = useApi()
+const sound = useKeypadSound()
 
 const APP: KeypadScreen = {
   id: 'app',
@@ -112,6 +113,7 @@ let queue: Promise<void> = Promise.resolve()
 function press(key: string) {
   if (!canPress.value)
     return
+  sound.keyPressed(key)
   queue = queue.then(async () => {
     pressing.value = key
     try {
@@ -133,6 +135,32 @@ function press(key: string) {
     }
   })
 }
+
+// The speaker: what the panel's keypads play, worked out as the panel's firmware does.
+const soundButton = computed(() => {
+  const volume = `volume ${sound.keypad.value.volume} of 8`
+  if (sound.problem.value)
+    return { icon: 'i-lucide-volume-x', colour: 'error' as const, hint: `The sound wouldn't start: ${sound.problem.value}` }
+  if (sound.playing.value)
+    return { icon: 'i-lucide-volume-2', colour: 'primary' as const, hint: `Sound on: exit, entry, chime and alarm tones as keypad 1 plays them (its tones, areas and ${volume}). Click to turn it off.` }
+  if (sound.enabled.value)
+    return { icon: 'i-lucide-volume-1', colour: 'warning' as const, hint: 'Sound is on, but the browser waits for a click on the page before it plays anything.' }
+  return { icon: 'i-lucide-volume-off', colour: 'neutral' as const, hint: 'Sound off. Turn it on to hear the keypad\'s tones (exit, entry, chime, alarm) while this page is open.' }
+})
+const tryItems = computed(() => [
+  [
+    { label: 'Try a sound', type: 'label' as const },
+  ],
+  TRIES.map(t => ({
+    label: t.label,
+    icon: sound.trying.value === t.id
+      ? 'i-lucide-square'
+      : 'i-lucide-play',
+    onSelect: () => sound.trying.value === t.id
+      ? sound.stopTrying()
+      : sound.tryOut(t.id),
+  })),
+])
 
 const status = computed(() => {
   if (paused.value)
@@ -320,6 +348,22 @@ const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 
           Keypad
         </h2>
         <div class="flex items-center gap-2">
+          <div class="flex items-center">
+            <UTooltip :text="soundButton.hint">
+              <UButton
+                :icon="soundButton.icon"
+                :color="soundButton.colour"
+                variant="ghost"
+                size="xs"
+                :aria-label="sound.enabled.value ? 'Turn the keypad sound off' : 'Turn the keypad sound on'"
+                :aria-pressed="sound.enabled.value"
+                @click="sound.toggle()"
+              />
+            </UTooltip>
+            <UDropdownMenu :items="tryItems">
+              <UButton icon="i-lucide-list-music" color="neutral" variant="ghost" size="xs" aria-label="Try a sound" />
+            </UDropdownMenu>
+          </div>
           <UTooltip v-if="screens.length > 1" text="Which keypad's screen to show">
             <USelect v-model="selected" :items="pickerItems" size="xs" class="w-32" aria-label="Keypad" />
           </UTooltip>
