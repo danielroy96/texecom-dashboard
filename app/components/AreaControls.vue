@@ -47,10 +47,13 @@ async function loadPartNames() {
 
 // ------------------------------------------------------------------ exit countdown
 
-// How long each area's exit lasts depends on its arming mode (utils/exitTimer): the exit delay for
-// Timed exit and Deferred, the exit settle time once the exit door shuts for Entry/Exit.
+// How long an exit lasts depends on how the area was set. From a keypad (this app's included), by
+// the area's arming mode (utils/exitTimer): the exit delay for Timed exit and Deferred, the exit
+// settle time once the exit door shuts for Entry/Exit. From this app's Set button (Connect's arm),
+// by System config 58 Remote arming instead, which the service reads: its exit_seconds is the time.
 const exitTimings = ref<Record<number, ExitTiming>>({}) // area -> its mode and times, from the settings
 const exitEnds = ref<Record<number, number>>({}) // area -> when its exit ends (ms)
+const appSets = ref<Record<number, { secs: number | null, at: number }>>({}) // area -> a set from the Set button
 const now = useNow()
 
 async function loadExitTiming(area: number): Promise<ExitTiming | undefined> {
@@ -80,9 +83,19 @@ function exitDoorOpen(area: number) {
     .some(z => z.areas & bit && /entry\/exit/i.test(z.type_name ?? '') && z.active === true)
 }
 
+/** A set from the Set button in the last few seconds: timed by the service, not the arming mode. */
+function setFromApp(area: number) {
+  const s = appSets.value[area]
+  return s && Date.now() - s.at < 15_000
+    ? s
+    : undefined
+}
+
 /** Starts (or restarts, or stops) an arming area's countdown from now. */
 async function startExit(area: number) {
   const secs = exitSeconds(await loadExitTiming(area), exitDoorOpen(area))
+  if (setFromApp(area))
+    return // the Set button's answer has (or will have) the time
   if (secs === null)
     delete exitEnds.value[area]
   else
@@ -96,15 +109,21 @@ watch(() => areas.value.map(a => [
 ] as const), (now_, before) => {
   for (const [n, st, door] of now_) {
     const [, was, doorWas] = before?.find(([m]) => m === n) ?? []
-    if (st !== 'arming')
+    if (st !== 'arming') {
       delete exitEnds.value[n]
-    else if (was !== 'arming' || door !== doorWas)
+      if (was === 'arming')
+        delete appSets.value[n]
+    }
+    else if (was !== 'arming' || door !== doorWas) {
       void startExit(n) // the exit started, or (Entry/Exit) the door opened or shut
+    }
   }
 }, { immediate: true })
 
 /** What an arming area is waiting for, when there's no time to count down. */
 function exitWait(area: number) {
+  if (setFromApp(area))
+    return null
   const mode = exitTimings.value[area]?.mode
   if (mode === ARMING_MODE.entryExit && exitDoorOpen(area))
     return 'sets once the exit door shuts'
@@ -176,13 +195,22 @@ async function arm() {
   armError.value = null
   refusedZones.value = []
   try {
-    await api<ArmResult>(`areas/${area}/arm`, {
+    const res = await api<ArmResult>(`areas/${area}/arm`, {
       method: 'POST',
       body: { mode },
     })
     arming.value = null
-    // Not the service's exit_seconds: that's the exit delay whatever the arming mode.
-    const secs = exitSeconds(await loadExitTiming(area), exitDoorOpen(area))
+    // Connect's arm follows Remote arming (System config 58), not the area's arming mode: the
+    // service's exit_seconds is the time to leave.
+    const secs = res.exit_seconds ?? null
+    appSets.value[area] = {
+      secs,
+      at: Date.now(),
+    }
+    if (secs === null)
+      delete exitEnds.value[area]
+    else
+      exitEnds.value[area] = Date.now() + secs * 1000
     toast.add({
       title: `Setting area ${areaLetter(area)}`,
       description: secs
