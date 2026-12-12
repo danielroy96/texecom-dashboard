@@ -233,6 +233,17 @@ export class SoundPanel {
     return this.playing
   }
 
+  /**
+   * Nothing is sounding or about to: no tone playing, nothing in this keypad's mask, no one-shot
+   * or chime waiting. (The page then suspends its audio, so the browser stops showing it as playing.)
+   */
+  get quiet(): boolean {
+    const s = this.sounder
+    return this.playing === 0 && s.mask === 0
+      && (s.requests & (SOUND.accept | SOUND.error | SOUND.chime)) === 0
+      && this.chimeCount === 0 && this.chimeWait === 0
+  }
+
   /** A one-shot tone at this keypad: accept (0x10D8) or error (0x10DA). */
   oneShot(bit: number) {
     this.sounder.requests |= bit

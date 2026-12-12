@@ -1,8 +1,8 @@
 import type { AreaTiming } from '~/utils/soundInputs'
 import type { KeypadSetup } from '~/utils/sounds'
 import type { Item } from '~/utils/types'
-import type { SounderMessage } from '~/worklets/keypadSounder'
-import { areaFlag, areaMask, areaSounds } from '~/utils/soundInputs'
+import type { SounderMessage, SounderReply } from '~/worklets/keypadSounder'
+import { areaFlag, areaMask, areaSounds, setOrUnsetDone } from '~/utils/soundInputs'
 import { ALL_TONES, SOUND } from '~/utils/sounds'
 
 // The keypad card's speaker: plays what the panel's keypads play (alarm roadmap task 15).
@@ -10,7 +10,9 @@ import { ALL_TONES, SOUND } from '~/utils/sounds'
 // The firmware's sound logic runs in an audio worklet (worklets/keypadSounder); this feeds it the
 // panel's state as the app sees it, keypad 1's sounder options, areas and volume, and each zone's
 // chime. Off until turned on: browsers only start sound after a click, and it's remembered on this
-// device. While it's on and the keypad card is on screen, it sounds as the panel says.
+// device. While it's on and the keypad card is on screen, it sounds as the panel says. The audio is
+// suspended while the panel is silent (the worklet says when), so the browser only shows the tab
+// as playing while it is; anything that can make a sound resumes it first.
 
 const STORE = 'texecom-keypad-sound'
 
@@ -62,7 +64,7 @@ export const TRIES = [
     message: {
       areas: { chimeOn: 1 },
       chime: 1,
-      ms: 1000,
+      ms: 1200,
     },
   },
   {
@@ -71,7 +73,7 @@ export const TRIES = [
     message: {
       areas: { chimeOn: 1 },
       chime: 2,
-      ms: 2800,
+      ms: 3000,
     },
   },
   {
@@ -80,18 +82,18 @@ export const TRIES = [
     message: {
       areas: { chimeOn: 1 },
       chime: 3,
-      ms: 4600,
+      ms: 4800,
     },
   },
   {
     id: 'accept',
     label: 'Accept',
-    message: { oneShot: SOUND.accept, ms: 300 },
+    message: { oneShot: SOUND.accept, ms: 700 },
   },
   {
     id: 'error',
     label: 'Error',
-    message: { oneShot: SOUND.error, ms: 300 },
+    message: { oneShot: SOUND.error, ms: 700 },
   },
   {
     id: 'alarm',
@@ -119,6 +121,8 @@ const trying = ref<string | null>(null)
 let ctx: AudioContext | null = null
 let node: AudioWorkletNode | null = null
 let gestureAt = 0 // when a click on the page started the sound
+let gen = 0 // messages sent to the worklet
+let wokeAt = 0 // the last message that could make a sound
 
 function stored() {
   try {
@@ -135,8 +139,25 @@ function remember(on: boolean) {
   catch {}
 }
 
-function send(m: SounderMessage) {
-  node?.port.postMessage(m)
+/** Sends the worklet a message. `wake`: it may make a sound, so the audio resumes if it's suspended. */
+function send(m: SounderMessage, wake = false) {
+  if (!node)
+    return
+  gen++
+  if (wake) {
+    wokeAt = gen
+    if (playing.value && ctx?.state === 'suspended')
+      void ctx.resume()
+  }
+  node.port.postMessage({ ...m, gen })
+}
+
+function onReply(r: SounderReply) {
+  if (r.type === 'testDone')
+    trying.value = null
+  // Silent since the last message that could sound: suspend until the next one.
+  else if (r.type === 'quiet' && r.gen >= wokeAt && playing.value && ctx?.state === 'running')
+    void ctx.suspend()
 }
 
 /** Starts the audio (from a click, or the browser won't play it). */
@@ -149,10 +170,7 @@ async function startAudio() {
       numberOfInputs: 0,
       outputChannelCount: [1],
     })
-    n.port.onmessage = (e) => {
-      if ((e.data as { type?: string })?.type === 'testDone')
-        trying.value = null
-    }
+    n.port.onmessage = e => onReply(e.data as SounderReply)
     // The keypad's small speaker: no bass, soft top.
     n.connect(new BiquadFilterNode(c, { type: 'highpass', frequency: 300, Q: 0.7 }))
       .connect(new BiquadFilterNode(c, { type: 'lowpass', frequency: 6000, Q: 0.7 }))
@@ -174,6 +192,7 @@ export function useKeypadSound() {
   const timing: Record<number, AreaTiming> = {}
   const exitStarted: Record<number, number> = {}
   const lastActive = new Map<number, boolean>()
+  const lastStates = new Map<number, string>()
   let chimeOn = 0
   let exitSilenced = 0
   let loaded = false
@@ -245,7 +264,11 @@ export function useKeypadSound() {
     }
     const areas = areaSounds(s, { now, exitStarted, timing, chimeOn })
     exitSilenced &= areas.exit // a silenced exit tone comes back for the next exit
-    send({ type: 'areas', areas, exitSilenced })
+    const k = keypad.value.areas
+    send({ type: 'areas', areas, exitSilenced }, !!((areas.alarm | areas.fire | areas.entry | areas.exit) & k))
+    // A set or unset finished: the panel's accept tone (0xE0A42).
+    if (setOrUnsetDone(lastStates, s) & k)
+      send({ type: 'oneShot', bit: SOUND.accept }, true)
   }
 
   /** Zones that have just opened chime (when chime's on in their areas). */
@@ -254,8 +277,10 @@ export function useKeypadSound() {
       const n = Number(key)
       const was = lastActive.get(n)
       lastActive.set(n, z.active === true)
-      if (was === false && z.active === true)
-        send({ type: 'zone', areas: z.areas, chime: zoneChime.get(n) ?? 0 })
+      if (was === false && z.active === true) {
+        const chime = zoneChime.get(n) ?? 0
+        send({ type: 'zone', areas: z.areas, chime }, chime > 0 && !!(chimeOn & z.areas))
+      }
     }
   }
 
@@ -338,7 +363,7 @@ export function useKeypadSound() {
       await begin()
     }
     trying.value = id
-    send({ type: 'test', ...t.message })
+    send({ type: 'test', ...t.message }, true)
   }
 
   function stopTrying() {
@@ -354,7 +379,7 @@ export function useKeypadSound() {
   function keyPressed(key: string) {
     if (!playing.value)
       return
-    send({ type: 'click' })
+    send({ type: 'click' }, true)
     if (key !== 'chime')
       return
     const exiting = areaSounds(state.value, {
@@ -373,9 +398,9 @@ export function useKeypadSound() {
       await loadChime()
       const k = keypad.value.areas
       if (chimeOn & ~before & k)
-        send({ type: 'chimeOn', areas: chimeOn & ~before })
+        send({ type: 'chimeOn', areas: chimeOn & ~before }, true)
       else if (before & ~chimeOn & k)
-        send({ type: 'oneShot', bit: SOUND.accept })
+        send({ type: 'oneShot', bit: SOUND.accept }, true)
     }, 1500)
   }
 

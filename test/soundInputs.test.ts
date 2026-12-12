@@ -1,6 +1,6 @@
 import type { StateSnapshot, ZoneState } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areaFlag, areaMask, areaSounds } from '~/utils/soundInputs'
+import { areaFlag, areaMask, areaSounds, setOrUnsetDone } from '~/utils/soundInputs'
 
 function zone(areas: number, more: Partial<ZoneState> = {}): ZoneState {
   return {
@@ -115,5 +115,18 @@ describe('areaFlag', () => {
     expect(areaFlag(bytes.join(''), 38)).toBe(0)
     expect(areaFlag('', 39)).toBeNull()
     expect(areaFlag('0102', 39)).toBeNull()
+  })
+})
+
+describe('setOrUnsetDone', () => {
+  it('finds areas that have just set or unset', () => {
+    const before = new Map<number, string>()
+    expect(setOrUnsetDone(before, snap({ 1: 'disarmed', 2: 'armed_away' }, []))).toBe(0) // first look
+    expect(setOrUnsetDone(before, snap({ 1: 'arming', 2: 'armed_away' }, []))).toBe(0) // exit starts
+    expect(setOrUnsetDone(before, snap({ 1: 'armed_away', 2: 'pending' }, []))).toBe(0x01) // 1 set
+    expect(setOrUnsetDone(before, snap({ 1: 'armed_away', 2: 'disarmed' }, []))).toBe(0x02) // 2 unset
+    expect(setOrUnsetDone(before, snap({ 1: 'triggered', 2: 'disarmed' }, []))).toBe(0)
+    expect(setOrUnsetDone(before, snap({ 1: 'disarmed', 2: 'arming' }, []))).toBe(0x01) // alarm unset
+    expect(setOrUnsetDone(before, snap({ 1: 'disarmed', 2: 'disarmed' }, []))).toBe(0x02) // exit cancelled
   })
 })

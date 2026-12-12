@@ -12,8 +12,16 @@ declare class AudioWorkletProcessor {
   readonly port: MessagePort
 }
 
-/** Messages from the page. */
-export type SounderMessage
+/** Messages from the page. `gen` counts them, so a "quiet" answer says which it had seen. */
+export type SounderMessage = SounderMessageBody & { gen?: number }
+
+/** Messages to the page: a try-out has finished, or the panel has been silent a while. */
+export type SounderReply = { type: 'testDone' } | { type: 'quiet', gen: number }
+
+/** How long the sounder must be silent before it says so (and repeats it), in ms. */
+const QUIET_MS = 300
+
+type SounderMessageBody
   = | { type: 'areas', areas: AreaSounds, exitSilenced: number }
     | { type: 'keypad', keypad: KeypadSetup }
     | { type: 'oneShot', bit: number }
@@ -33,6 +41,8 @@ class KeypadSounder extends AudioWorkletProcessor {
   private phase = 0
   private ms = 0
   private click = 0
+  private gen = 0
+  private quietMs = 0
 
   constructor() {
     super()
@@ -40,6 +50,8 @@ class KeypadSounder extends AudioWorkletProcessor {
   }
 
   private receive(m: SounderMessage) {
+    if (m.gen !== undefined)
+      this.gen = m.gen
     const p = this.panel
     switch (m.type) {
       case 'areas':
@@ -93,7 +105,7 @@ class KeypadSounder extends AudioWorkletProcessor {
       const t = this.test.panel.tick()
       if (--this.test.left <= 0) {
         this.test = null
-        this.port.postMessage({ type: 'testDone' })
+        this.reply({ type: 'testDone' })
       }
       return t
     }
@@ -121,7 +133,20 @@ class KeypadSounder extends AudioWorkletProcessor {
       out[i] = pulseShare(this.phase, inc, width)
       this.phase = (this.phase + inc) % 1
     }
+    // Silent a while: say so, so the page can suspend the audio (and say it again while it stays so).
+    const quiet = !this.test && this.click === 0 && this.panel.quiet
+    this.quietMs = quiet
+      ? this.quietMs + out.length * perSample
+      : 0
+    if (this.quietMs >= QUIET_MS) {
+      this.quietMs = 0
+      this.reply({ type: 'quiet', gen: this.gen })
+    }
     return true
+  }
+
+  private reply(r: SounderReply) {
+    this.port.postMessage(r)
   }
 }
 

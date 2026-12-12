@@ -97,3 +97,26 @@ export function areaFlag(hex: string | undefined | null, flag: number): number |
     mask |= bytes[flag * size + i]! << (8 * i)
   return mask
 }
+
+/**
+ * Areas that have just finished setting (exit over, now set) or unsetting (from set, exit, entry
+ * or alarm), between two snapshots of the area states. The panel plays the accept tone for each
+ * (the setting procedure's result, firmware 0xE0A42). `before` is updated to `state`'s states. An
+ * area seen for the first time counts as no change.
+ */
+export function setOrUnsetDone(before: Map<number, string>, state: StateSnapshot | null): number {
+  let done = 0
+  for (const [key, area] of Object.entries(state?.areas ?? {})) {
+    const n = Number(key)
+    const was = before.get(n)
+    const now = area.state ?? ''
+    before.set(n, now)
+    if (was === undefined || was === now)
+      continue
+    const set = was === 'arming' && now.startsWith('armed')
+    const unset = was !== '' && was !== 'disarmed' && now === 'disarmed'
+    if (set || unset)
+      done |= 1 << (n - 1)
+  }
+  return done
+}

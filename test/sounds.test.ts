@@ -118,8 +118,8 @@ describe('soundPanel', () => {
     ])
   })
 
-  it('chimes in bursts of three ding-dongs, one burst for each chime number', () => {
-    for (const [type, bursts] of [
+  it('chimes one ding-dong for each chime number, 1.8 s apart', () => {
+    for (const [type, dings] of [
       [
         1,
         [100],
@@ -135,9 +135,14 @@ describe('soundPanel', () => {
     ] as const) {
       const p = panel({ chimeOn: 1 })
       p.zoneOpened(0x01, type)
-      const steps = record(p, 6000)
-      expect(starts(steps, 0x48)).toEqual(bursts.flatMap(b => [b]))
-      expect(starts(steps, 0x5E)).toEqual(bursts.flatMap(b => [b + 300]))
+      expect(record(p, 6000)).toEqual([
+        { at: 0, n: 0 },
+        ...dings.flatMap(at => [
+          { at, n: 0x48 },
+          { at: at + 300, n: 0x5E },
+          { at: at + 900, n: 0 },
+        ]),
+      ])
     }
   })
 
