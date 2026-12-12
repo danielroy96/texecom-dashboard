@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import type { ExitTiming } from '~/utils/exitTimer'
 import type { ArmMode, ArmResult, Chime, Item, OpenZone } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
+import { ARMING_MODE, exitSeconds } from '~/utils/exitTimer'
 
 // Each area's state, and (when the service allows it, gateway.control) buttons to set, part set
 // and unset it, as at a keypad. Setting asks for a confirmation that names any open zones; when
 // open zones stop it and they can all be omitted, a user's code omits them and sets. Unsetting
-// needs a panel user's code, which the service checks. While an area is in its exit delay, the
-// time left counts down. Chime shows per area once the service knows where the panel keeps it,
+// needs a panel user's code, which the service checks. While an area is setting, the time left
+// counts down, as its arming mode times it. Chime shows per area once the service knows where
+// the panel keeps it,
 // with a switch when gateway.chime allows.
 
 const { api } = useApi()
@@ -44,35 +47,71 @@ async function loadPartNames() {
 
 // ------------------------------------------------------------------ exit countdown
 
-const exitTimes = ref<Record<number, number>>({}) // area -> seconds, from its settings
-const exitEnds = ref<Record<number, number>>({}) // area -> when the exit delay ends (ms)
+// How long each area's exit lasts depends on its arming mode (utils/exitTimer): the exit delay for
+// Timed exit and Deferred, the exit settle time once the exit door shuts for Entry/Exit.
+const exitTimings = ref<Record<number, ExitTiming>>({}) // area -> its mode and times, from the settings
+const exitEnds = ref<Record<number, number>>({}) // area -> when its exit ends (ms)
 const now = useNow()
 
-async function exitTime(area: number) {
-  if (exitTimes.value[area] === undefined) {
+async function loadExitTiming(area: number): Promise<ExitTiming | undefined> {
+  if (!exitTimings.value[area]) {
     try {
-      const v = (await api<Item>(`config/areas/${area}`)).values
-      exitTimes.value[area] = Number(v.exit_time)
+      const [a, timers] = await Promise.all([
+        api<Item>(`config/areas/${area}`),
+        api<Item>('config/system_timers/1'),
+      ])
+      exitTimings.value[area] = {
+        mode: Number(a.values.arming_mode),
+        exitTime: Number(a.values.exit_time),
+        settle: Number(timers.values.exit_settle),
+      }
     }
     catch {
-      return null
+      return undefined
     }
   }
-  return exitTimes.value[area] ?? null
+  return exitTimings.value[area]
 }
 
-watch(() => areas.value.map(a => [a.n, a.state] as const), async (now_, before) => {
-  for (const [n, st] of now_) {
-    const was = before?.find(([m]) => m === n)?.[1]
-    if (st === 'arming' && was !== 'arming' && exitEnds.value[n] === undefined) {
-      const secs = await exitTime(n)
-      if (secs)
-        exitEnds.value[n] = Date.now() + secs * 1000
-    }
+/** An Entry/Exit zone in the area is open: the way out isn't shut yet. */
+function exitDoorOpen(area: number) {
+  const bit = 1 << (area - 1)
+  return Object.values(state.value?.zones ?? {})
+    .some(z => z.areas & bit && /entry\/exit/i.test(z.type_name ?? '') && z.active === true)
+}
+
+/** Starts (or restarts, or stops) an arming area's countdown from now. */
+async function startExit(area: number) {
+  const secs = exitSeconds(await loadExitTiming(area), exitDoorOpen(area))
+  if (secs === null)
+    delete exitEnds.value[area]
+  else
+    exitEnds.value[area] = Date.now() + secs * 1000
+}
+
+watch(() => areas.value.map(a => [
+  a.n,
+  a.state,
+  exitDoorOpen(a.n),
+] as const), (now_, before) => {
+  for (const [n, st, door] of now_) {
+    const [, was, doorWas] = before?.find(([m]) => m === n) ?? []
     if (st !== 'arming')
       delete exitEnds.value[n]
+    else if (was !== 'arming' || door !== doorWas)
+      void startExit(n) // the exit started, or (Entry/Exit) the door opened or shut
   }
 }, { immediate: true })
+
+/** What an arming area is waiting for, when there's no time to count down. */
+function exitWait(area: number) {
+  const mode = exitTimings.value[area]?.mode
+  if (mode === ARMING_MODE.entryExit && exitDoorOpen(area))
+    return 'sets once the exit door shuts'
+  if (mode === ARMING_MODE.exitTerminator)
+    return 'sets when the exit button is pressed'
+  return null
+}
 
 onMounted(() => {
   if (control.value) {
@@ -137,17 +176,17 @@ async function arm() {
   armError.value = null
   refusedZones.value = []
   try {
-    const res = await api<ArmResult>(`areas/${area}/arm`, {
+    await api<ArmResult>(`areas/${area}/arm`, {
       method: 'POST',
       body: { mode },
     })
     arming.value = null
-    if (res.exit_seconds)
-      exitEnds.value[area] = Date.now() + res.exit_seconds * 1000
+    // Not the service's exit_seconds: that's the exit delay whatever the arming mode.
+    const secs = exitSeconds(await loadExitTiming(area), exitDoorOpen(area))
     toast.add({
       title: `Setting area ${areaLetter(area)}`,
-      description: res.exit_seconds
-        ? `${partNames.value[mode]}: ${res.exit_seconds} s to leave.`
+      description: secs
+        ? `${partNames.value[mode]}: ${secs} s to leave.`
         : partNames.value[mode],
       color: 'info',
       icon: 'i-lucide-shield-check',
@@ -306,6 +345,9 @@ const setStates = new Set([
           <UBadge v-if="a.ready === false && a.state === 'disarmed'" color="neutral" variant="outline" label="Not ready" />
           <span v-if="a.state === 'arming' && exitLeft(a.n) !== null" class="text-sm text-warning tabular-nums">
             {{ exitLeft(a.n) }} s to leave
+          </span>
+          <span v-else-if="a.state === 'arming' && exitWait(a.n)" class="text-sm text-warning">
+            {{ exitWait(a.n) }}
           </span>
         </div>
         <div class="flex items-center gap-3">
