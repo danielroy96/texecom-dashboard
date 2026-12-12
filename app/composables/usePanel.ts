@@ -56,9 +56,11 @@ function apply(ev: PanelEvent) {
 
 /**
  * Reads server-sent events with fetch (EventSource can't send the sign-in header), until
- * `signal` aborts. A 401 ends the sign-in.
+ * `signal` aborts. A 401 ends the sign-in. `reconnected` runs each time the stream comes back after
+ * dropping: events sent meanwhile (an area finishing its exit, say) are gone.
  */
-async function stream(token: () => Promise<string>, expired: () => void, signal: AbortSignal) {
+async function stream(token: () => Promise<string>, expired: () => void, reconnected: () => void, signal: AbortSignal) {
+  let connects = 0
   while (!signal.aborted) {
     try {
       const res = await fetch('/api/events', {
@@ -72,6 +74,8 @@ async function stream(token: () => Promise<string>, expired: () => void, signal:
       if (!res.ok || !res.body)
         throw new Error(`event stream: ${res.status}`)
       streaming.value = true
+      if (connects++ > 0)
+        reconnected()
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
       let buf = ''
       for (;;) {
@@ -125,7 +129,7 @@ export function usePanel() {
     started = true
     streamAbort = new AbortController()
     await refresh()
-    void stream(token, expired, streamAbort.signal)
+    void stream(token, expired, () => void refresh(), streamAbort.signal)
     refresher = setInterval(refresh, 60_000) // power and anything the stream can't carry
   }
 

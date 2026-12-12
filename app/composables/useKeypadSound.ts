@@ -184,7 +184,7 @@ async function startAudio() {
 }
 
 export function useKeypadSound() {
-  const { state } = usePanel()
+  const { state, streaming } = usePanel()
   const { api } = useApi()
 
   const keypad = ref<KeypadSetup>({ ...ALL_TONES })
@@ -193,6 +193,7 @@ export function useKeypadSound() {
   const exitStarted: Record<number, number> = {}
   const lastActive = new Map<number, boolean>()
   const lastStates = new Map<number, string>()
+  let chirpsFrom = 0 // no set/unset chirps before this: just after the stream came back, a change is old news
   let chimeOn = 0
   let exitSilenced = 0
   let loaded = false
@@ -262,12 +263,14 @@ export function useKeypadSound() {
       else
         delete exitStarted[Number(key)]
     }
-    const areas = areaSounds(s, { now, exitStarted, timing, chimeOn })
+    // While the event stream is down the area states may be stale (an exit that has since ended):
+    // stay quiet rather than sound them.
+    const areas = areaSounds(streaming.value ? s : null, { now, exitStarted, timing, chimeOn })
     exitSilenced &= areas.exit // a silenced exit tone comes back for the next exit
     const k = keypad.value.areas
     send({ type: 'areas', areas, exitSilenced }, !!((areas.alarm | areas.fire | areas.entry | areas.exit) & k))
     // A set or unset finished: the panel's accept tone (0xE0A42).
-    if (setOrUnsetDone(lastStates, s) & k)
+    if (setOrUnsetDone(lastStates, s) & k && streaming.value && now >= chirpsFrom)
       send({ type: 'oneShot', bit: SOUND.accept }, true)
   }
 
@@ -288,6 +291,11 @@ export function useKeypadSound() {
     zonesOpened()
     update()
   }, { deep: true })
+  watch(streaming, (up) => {
+    if (up)
+      chirpsFrom = Date.now() + 5000 // the state is re-read on reconnecting
+    update()
+  })
 
   async function begin() {
     try {
