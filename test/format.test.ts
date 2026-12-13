@@ -1,6 +1,6 @@
 import type { StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, bitsOn, csvCell, sameValue } from '~/utils/format'
+import { areasInUse, bitsOn, csvCell, sameValue, systemAlerts } from '~/utils/format'
 
 describe('csvCell', () => {
   it('quotes, and doubles quotes', () => {
@@ -57,5 +57,36 @@ describe('sameValue', () => {
     expect(sameValue('a', 'a')).toBe(true)
     expect(sameValue(1, '1' as unknown as number)).toBe(false)
     expect(sameValue(undefined, 0)).toBe(false)
+  })
+})
+
+describe('systemAlerts', () => {
+  const flag = (n: number, name: string, kind: 'fault' | 'attention' | 'status') => ({ flag: n, name, kind })
+
+  it('shows faults and what needs someone, not statuses', () => {
+    const got = systemAlerts([
+      flag(8, 'Service Required', 'attention'),
+      flag(13, 'System Open', 'status'),
+      flag(9, 'Bell Fuse Blown', 'fault'),
+    ], { faults: [], tampers: [] })
+    expect(got.map(a => a.title)).toEqual(['Service due', 'Bell fuse blown'])
+  })
+
+  it('leaves out what a condition already shows', () => {
+    const got = systemAlerts([
+      flag(1, 'Mains Power Off', 'fault'),
+      flag(5, 'Panel Lid Tamper', 'fault'),
+    ], {
+      faults: ['AC Fail'],
+      tampers: [],
+    })
+    expect(got.map(a => a.flag)).toEqual([5])
+  })
+
+  it('names a flag without help by the manual\'s name', () => {
+    expect(systemAlerts([
+      flag(40, 'Com 3 Fault', 'fault'),
+    ], null)[0]!.title).toBe('Com 3 Fault')
+    expect(systemAlerts(null, null)).toEqual([])
   })
 })

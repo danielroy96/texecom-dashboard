@@ -303,6 +303,14 @@ export interface SnapshotDiff {
   unmapped: Array<{ address: number, old: string, new: string }>
 }
 
+/** A panel-wide condition (one of 64 system flags, named as the system output types). */
+export interface SystemFlag {
+  flag: number
+  name: string
+  /** fault: something's wrong; attention: needs someone (service due); status: nothing to do. */
+  kind: 'fault' | 'attention' | 'status'
+}
+
 /** GET /v1/alerts: what the keypad's SYSTEM ALERTS would show. */
 export interface Alerts {
   areas: Array<{ area: number, state: string, alarm: boolean, reset_required: boolean, resettable: boolean }>
@@ -314,8 +322,10 @@ export interface Alerts {
   /** The last arming attempt, when it failed. */
   arm_failed: LogEntry | null
   conditions: StateSnapshot['conditions']
-  /** Connect's system flags, raw: not decoded yet. */
+  /** Connect's system flags, raw (8 bytes in hex). */
   system_flags: string | null
+  /** The system flags that are set, decoded; null when they couldn't be read (or an older service). */
+  system?: SystemFlag[] | null
   /** Whether the service lets the app reset (gateway.reset). */
   reset: boolean
 }
@@ -349,6 +359,20 @@ export interface Screen {
   raw: string
   source: 'connect' | 'udl'
   at: string
+  /** The keypad's lights, when the service has read them lately (an older service never sends them). */
+  leds?: KeypadLEDs
+}
+
+/** The keypad's lights, as the panel sends them to its keypads (texecom-service display.LEDs). */
+export interface KeypadLEDs {
+  raw: number
+  mains_off: boolean
+  armed: boolean
+  /** Flashes (on and off between reads) while an area can only be force set. */
+  ready: boolean
+  /** Reset required, or flashing for service due, confirm devices or a failed soak test. */
+  attention: boolean
+  omitted: boolean
 }
 
 /** A keypad whose screen the app can show (GET /v1/display/screens). */

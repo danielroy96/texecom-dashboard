@@ -61,36 +61,52 @@ const pickerItems = computed(() => screens.value.map(s => ({
 
 // Only areas with zones: an empty area never reads ready, which would keep the light off.
 const areaStates = computed(() => areasInUse(state.value))
+// The lights the panel sends its keypads, when the service has read them (texecom-service reads
+// the byte in the background); otherwise they're worked out from the area states.
+const leds = computed(() => screen.value?.leds)
 const indicators = computed(() => {
-  const mains = state.value?.conditions.mains
-  const armed = areaStates.value.some(a => a.state?.startsWith('armed') || a.state === 'arming')
+  const l = leds.value
+  const mains = l
+    ? !l.mains_off
+    : state.value?.conditions.mains
   const alarm = areaStates.value.some(a => a.state === 'triggered')
-  const ready = !armed && areaStates.value.length > 0 && areaStates.value.every(a => a.ready !== false)
+  const armed = l
+    ? l.armed
+    : areaStates.value.some(a => a.state?.startsWith('armed') || a.state === 'arming')
+  const ready = l
+    ? l.ready
+    : !armed && areaStates.value.length > 0 && areaStates.value.every(a => a.ready !== false)
+  const extra = l
+    ? [l.attention && 'needs attention (reset required, service due or confirm devices)', l.omitted && 'zones omitted'].filter(Boolean).join('; ')
+    : ''
+  const from = l ? '' : ' (worked out from the panel\'s state: its lights haven\'t been read)'
   return [
     {
       icon: 'i-lucide-power',
       top: '14.3%',
       on: mains !== false,
       blink: mains === false,
-      hint: mains === false
+      hint: (mains === false
         ? 'Power: on battery'
-        : 'Power: mains on',
+        : 'Power: mains on') + from,
     },
     {
       icon: 'i-lucide-house',
       top: '22.7%',
       on: armed || alarm,
       blink: alarm,
-      hint: alarm
+      hint: (alarm
         ? 'Alarm'
-        : armed ? 'Armed' : 'Unarmed',
+        : armed ? 'Armed' : 'Unarmed') + (extra
+        ? `; ${extra}`
+        : '') + from,
     },
     {
       icon: 'i-lucide-check',
       top: '30.8%',
       on: ready,
       blink: false,
-      hint: ready ? 'Ready to arm' : 'Not ready',
+      hint: (ready ? 'Ready to arm' : 'Not ready') + from,
     },
   ]
 })

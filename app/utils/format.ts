@@ -1,4 +1,4 @@
-import type { Field, FieldValue, Resource, StateSnapshot, Values } from './types'
+import type { Field, FieldValue, Resource, StateSnapshot, SystemFlag, Values } from './types'
 
 /** A field's value in words, for tables and the review list. */
 export function formatValue(field: Field, value: FieldValue | undefined): string {
@@ -391,6 +391,78 @@ export const CONDITION_HELP: Record<string, string> = {
   'Keypad Tamper': 'A keypad has been taken off the wall or opened.',
   'PSU Tamper': 'A power supply module\'s tamper is open.',
   'GSM Tamper': 'The GSM communicator\'s tamper is open.',
+}
+
+/**
+ * The panel's system flags that need someone (GET /v1/alerts `system`, kinds fault and
+ * attention), in plain words. The names are the manual's system output types, which the flags
+ * follow (texecom-service connect.SystemFlags).
+ */
+export const SYSTEM_FLAG_HELP: Record<number, { title: string, help: string }> = {
+  0: { title: 'ATS path fault', help: 'A path the panel reports alarms over isn\'t working.' },
+  1: { title: 'Mains power off', help: CONDITION_HELP['AC Fail']! },
+  2: { title: 'Auxiliary fuse blown', help: 'The fuse for the panel\'s 12 V supply to detectors and keypads has blown. Things powered from it may stop working.' },
+  3: { title: 'Bell tamper', help: CONDITION_HELP['Bell Tamper']! },
+  4: { title: 'Auxiliary tamper', help: CONDITION_HELP['Auxiliary Tamper']! },
+  5: { title: 'Panel lid tamper', help: CONDITION_HELP['Panel Box Tamper']! },
+  6: { title: 'Engineer working', help: 'Someone is in the engineer menu at a keypad.' },
+  7: { title: 'Confirm devices', help: 'A keypad or expander has gone missing from the panel\'s network, or a new one needs confirming (engineer menu, Confirm Devices).' },
+  8: { title: 'Service due', help: 'The panel\'s service interval has run out: it\'s time for the alarm\'s maintenance visit. An engineer clears it.' },
+  9: { title: 'Bell fuse blown', help: 'The fuse for the bell output has blown, so the external bell may not sound.' },
+  10: { title: 'Battery fault', help: 'The panel\'s standby battery failed its check or is low. With mains on it should recharge within a day; if this doesn\'t clear, the battery needs replacing.' },
+  15: { title: 'Communicator failed', help: 'The panel couldn\'t get a report through to where it sends alarms.' },
+  18: { title: 'Remote access locked out', help: 'Too many wrong UDL passwords: the panel is refusing remote access for a while.' },
+  21: { title: 'Confirmed alarm', help: 'Two detectors went off in one alarm, so the panel counts it as confirmed.' },
+  28: { title: 'Wireless keypad failed', help: 'A wireless keypad isn\'t working.' },
+  30: { title: 'No radio signal', help: 'The wireless receiver isn\'t hearing its devices.' },
+  31: { title: 'Wireless keypad lost', help: 'A wireless keypad hasn\'t been heard from for too long.' },
+  44: { title: 'Communications fault', help: 'A communicator on one of the panel\'s COM ports reports a fault.' },
+  45: { title: 'Radio jamming', help: CONDITION_HELP['Radio Jamming']! },
+  46: { title: 'Wireless receiver tamper', help: 'The wireless receiver\'s tamper is open.' },
+  50: { title: 'Panel fault', help: 'The panel reports a fault in itself (CIE fault).' },
+  51: { title: 'PSU fuse blown', help: 'A power supply module\'s fuse has blown.' },
+  52: { title: 'PSU battery fault', help: 'A power supply module\'s battery is low or failed.' },
+  54: { title: 'PSU mains fault', help: CONDITION_HELP['PSU AC Fail']! },
+  58: { title: 'IP path fault', help: 'The panel\'s internet reporting path isn\'t working.' },
+  59: { title: 'Keyfob battery low', help: 'A keyfob\'s battery is low: replace it soon.' },
+  60: { title: 'Power supply failure', help: 'A power supply module has failed.' },
+  61: { title: 'Charger fault', help: 'The battery charger isn\'t charging the standby battery.' },
+  62: { title: 'GSM tamper', help: CONDITION_HELP['GSM Tamper']! },
+  63: { title: 'Auxiliary fault', help: 'The panel reports a fault on its auxiliary supply.' },
+}
+
+/** System flags the overview already shows as a condition (from the panel's log), by that name. */
+const SYSTEM_FLAG_SAME_AS: Record<number, string> = {
+  1: 'AC Fail',
+  3: 'Bell Tamper',
+  4: 'Auxiliary Tamper',
+  5: 'Panel Box Tamper',
+  10: 'Low Battery',
+  45: 'Radio Jamming',
+  54: 'PSU AC Fail',
+  62: 'GSM Tamper',
+}
+
+/**
+ * The system flags to show as alerts: faults and those that need someone, leaving out any the
+ * conditions (faults and tampers) already show.
+ */
+export function systemAlerts(
+  system: SystemFlag[] | null | undefined,
+  conditions: { faults: string[], tampers: string[] } | null | undefined,
+): Array<SystemFlag & { title: string, help: string }> {
+  const shown = new Set([
+    ...(conditions?.faults ?? []),
+    ...(conditions?.tampers ?? []),
+  ].map(c => c.split(':')[0]!.trim()))
+  return (system ?? [])
+    .filter(f => f.kind !== 'status')
+    .filter(f => !(SYSTEM_FLAG_SAME_AS[f.flag] && shown.has(SYSTEM_FLAG_SAME_AS[f.flag]!)))
+    .map(f => ({
+      ...f,
+      title: SYSTEM_FLAG_HELP[f.flag]?.title ?? f.name,
+      help: SYSTEM_FLAG_HELP[f.flag]?.help ?? 'The panel reports this. The keypad\'s View Act. Faults menu (under SYSTEM ALERTS) shows the same.',
+    }))
 }
 
 /** The help for a condition, which may carry a zone ("Zone Fault: Front Door"). */

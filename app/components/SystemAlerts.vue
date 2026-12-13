@@ -53,9 +53,11 @@ function alarmText(e: LogEntry) {
 const inAlarm = computed(() => alerts.value?.areas.filter(a => a.alarm) ?? [])
 const needReset = computed(() => alerts.value?.areas.filter(a => a.reset_required && !a.alarm) ?? [])
 const conditions = computed(() => alerts.value?.conditions ?? state.value?.conditions)
+// The panel's own system flags (faults, service due...) that the conditions don't already show.
+const systemFlags = computed(() => systemAlerts(alerts.value?.system, conditions.value))
 const anything = computed(() => !!alerts.value && (
   inAlarm.value.length || needReset.value.length || alerts.value.alarms.length || alerts.value.arm_failed
-  || conditions.value?.faults.length || conditions.value?.tampers.length
+  || conditions.value?.faults.length || conditions.value?.tampers.length || systemFlags.value.length
 ))
 
 // ------------------------------------------------------------------------------- reset
@@ -177,6 +179,15 @@ async function reset() {
         icon="i-lucide-triangle-alert"
         :title="f"
         :description="conditionHelp(f)"
+      />
+      <UAlert
+        v-for="s in systemFlags"
+        :key="`s${s.flag}`"
+        :color="s.kind === 'fault' ? 'warning' : 'info'"
+        variant="subtle"
+        :icon="s.kind === 'fault' ? 'i-lucide-triangle-alert' : 'i-lucide-wrench'"
+        :title="s.title"
+        :description="s.help"
       />
     </div>
 
