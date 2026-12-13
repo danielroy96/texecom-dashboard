@@ -1,6 +1,19 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
+/* A flashing keypad LED goes fully on and off about once a second, as the panel's seconds
+   counter flashes it: animate-led-flash. */
+@theme {
+  --animate-led-flash: led-flash 1s steps(1, end) infinite;
+
+  @keyframes led-flash {
+    50% {
+      filter: brightness(0.25);
+      box-shadow: none;
+    }
+  }
+}
+
 /* An installed tablet shouldn't rubber-band or select text on long presses. */
 html {
   overscroll-behavior: none;

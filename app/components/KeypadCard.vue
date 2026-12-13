@@ -86,6 +86,7 @@ const indicators = computed(() => {
   return [
     {
       icon: 'i-lucide-power',
+      color: 'green',
       top: '14.3%',
       on: mains !== false,
       blink: mains === false,
@@ -95,6 +96,7 @@ const indicators = computed(() => {
     },
     {
       icon: 'i-lucide-house',
+      color: 'red',
       top: '22.7%',
       on: armed || alarm,
       blink: alarm,
@@ -108,6 +110,7 @@ const indicators = computed(() => {
     },
     {
       icon: 'i-lucide-check',
+      color: 'green',
       top: '30.8%',
       on: ready,
       blink: false,
@@ -361,6 +364,16 @@ const keyStyle = {
   boxShadow: '0 0 0 0.35cqw #5a74ff, 0 0 1.6cqw 0.2cqw rgb(70 100 255 / 0.55), 0 0.2cqw 0.2cqw rgb(0 0 0 / 0.2)',
 }
 const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 255 / 0.9)' }
+// The indicator LEDs, as on the real keypad: power and ready green, armed red. Lit, a bright
+// lens with a glow; unlit, the same lens dark, still faintly coloured.
+const ledLit: Record<string, Record<string, string>> = {
+  green: { background: 'radial-gradient(circle at 35% 35%, #d9ffe2 0%, #46f06e 35%, #14b33a 100%)', boxShadow: '0 0 1cqw 0.35cqw rgb(60 240 110 / 0.75)' },
+  red: { background: 'radial-gradient(circle at 35% 35%, #ffe0dc 0%, #ff4a3a 35%, #c8140a 100%)', boxShadow: '0 0 1cqw 0.35cqw rgb(255 60 45 / 0.75)' },
+}
+const ledUnlit: Record<string, Record<string, string>> = {
+  green: { background: 'radial-gradient(circle at 35% 35%, #3d5544 0%, #16301e 70%)', boxShadow: 'inset 0 0.15cqw 0.3cqw rgb(0 0 0 / 0.6)' },
+  red: { background: 'radial-gradient(circle at 35% 35%, #5a3936 0%, #34120f 70%)', boxShadow: 'inset 0 0.15cqw 0.3cqw rgb(0 0 0 / 0.6)' },
+}
 </script>
 
 <template>
@@ -404,20 +417,21 @@ const blueLed = { background: '#5b78ff', boxShadow: '0 0 1cqw 0.3cqw rgb(90 120 
         <KeypadLcd :raw="screen?.raw" :lines="screen?.lines ?? null" :dim="!screen || !!error || paused" />
       </div>
 
-      <!-- Its three indicators, down the right -->
+      <!-- Its three indicators, down the right: a printed symbol, and an LED beside it -->
       <UTooltip v-for="i in indicators" :key="i.icon" :text="i.hint">
-        <UIcon
-          :name="i.icon"
-          class="absolute -translate-1/2"
-          :class="i.blink ? 'animate-pulse' : ''"
-          :style="{
-            left: '91%',
-            top: i.top,
-            width: '3.6cqw',
-            height: '3.6cqw',
-            ...(i.on ? { color: '#eef2ff', filter: 'drop-shadow(0 0 0.6cqw rgb(120 150 255 / 0.9))' } : { color: '#6b7080' }),
-          }"
-        />
+        <div
+          class="absolute flex -translate-y-1/2 items-center"
+          :style="{ left: '87.6%', top: i.top, gap: '1.3cqw' }"
+          :aria-label="i.hint"
+          role="img"
+        >
+          <UIcon :name="i.icon" :style="{ width: '3cqw', height: '3cqw', color: '#b9bcc6' }" />
+          <span
+            class="rounded-full"
+            :class="i.blink ? 'animate-led-flash' : ''"
+            :style="{ width: '1.6cqw', height: '1.6cqw', ...(i.on || i.blink ? ledLit[i.color] : ledUnlit[i.color]) }"
+          />
+        </div>
       </UTooltip>
 
       <!-- Along the bottom of the border: PROX, two lights and the maker's name -->
