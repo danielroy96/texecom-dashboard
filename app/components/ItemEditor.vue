@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Item, Resource } from '~/utils/types'
+import type { Item, Resource, Values } from '~/utils/types'
 
 // Every field of one item (a zone, a user...), in the manual's sections, editable where the
 // service allows. Edits go to the staged changes, not the panel.
@@ -33,10 +33,17 @@ function doPaste() {
 // confirmed, the page says so once.
 const mixed = computed(() => props.resource.fields.some(f => f.status === 'verified')
   && props.resource.fields.some(f => f.status === 'inferred'))
+// The values with this item's staged changes, so a field that depends on another (an output's
+// type on its group) follows the change before it's sent.
+const staged = computed(() => Object.fromEntries(props.resource.fields
+  .map(f => [
+    f.key,
+    current(props.resource.key, props.item, f.key),
+  ])) as Values)
 // A user's code has its own section (UserCode), which stays current after a change.
 const groups = computed(() => sections(props.resource.fields
   .filter(f => !(props.resource.key === 'users' && f.key === 'code'))
-  .filter(f => applies(f, props.item.values) && matches(f, props.filter ?? ''))))
+  .filter(f => applies(f, staged.value) && matches(f, props.filter ?? ''))))
 </script>
 
 <template>
