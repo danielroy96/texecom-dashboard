@@ -153,6 +153,19 @@ export interface Outputs {
     outputs: number[]
   }>
   pc_error: DiagError | null
+  /** Control timers 1-4: on or off now, and what each drives. Switched with pc_control too. */
+  control_timers: Array<{
+    number: number
+    on: boolean
+    /** Outputs of the Control timer type for it. */
+    outputs: number[]
+    /** Areas it arms or disarms (Time Arm Areas): the app won't switch those. */
+    arms: number[]
+    disarms: number[]
+    /** Users whose codes don't work while it's on. */
+    locks_out: Array<{ number: number, name: string }>
+  }>
+  timers_error: DiagError | null
 }
 
 /** One of the panel's own tests (GET /v1/tests). */

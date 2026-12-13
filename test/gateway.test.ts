@@ -67,6 +67,13 @@ describe('the gateway route table', () => {
     expect(findRoute('POST', 'outputs/pc/9')).toBeUndefined()
     expect(findRoute('POST', 'outputs/pc/0')).toBeUndefined()
   })
+
+  it('switches control timers 1 to 4 only', () => {
+    const { route, match } = findRoute('POST', 'timers/4')!
+    expect(route.body!({ on: false }, 'Dan', match)).toEqual({ on: false, by: 'Dan' })
+    expect(route.log!({ on: true }, 'Dan', match)).toBe('Dan turns control timer 4 on')
+    expect(findRoute('POST', 'timers/5')).toBeUndefined()
+  })
 })
 
 describe('parseBody', () => {

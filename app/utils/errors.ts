@@ -28,6 +28,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   not_omitted: 'It isn\'t omitted.',
   not_confirmed: 'The panel took the request, but didn\'t show the change. Check the keypad.',
   not_mapped: 'Where the panel keeps this isn\'t known yet.',
+  time_arming: 'That control timer arms or disarms an area. Switch it at a keypad.',
   changed_since: 'The panel has changed since then, so it isn\'t undone.',
   secret: 'A code change can\'t be undone.',
   not_sent: 'That change never reached the panel, so there\'s nothing to undo.',
