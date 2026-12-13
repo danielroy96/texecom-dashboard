@@ -70,16 +70,19 @@ const indicators = computed(() => {
     ? !l.mains_off
     : state.value?.conditions.mains
   const alarm = areaStates.value.some(a => a.state === 'triggered')
-  const armed = l
-    ? l.armed
-    : areaStates.value.some(a => a.state?.startsWith('armed') || a.state === 'arming')
-  const ready = l
-    ? l.ready
-    : !armed && areaStates.value.length > 0 && areaStates.value.every(a => a.ready !== false)
+  const derivedArmed = areaStates.value.some(a => a.state?.startsWith('armed') || a.state === 'arming')
+  const derivedReady = !derivedArmed && areaStates.value.length > 0 && areaStates.value.every(a => a.ready !== false)
+  const armed = l ? l.armed : derivedArmed
+  const ready = l ? l.ready : derivedReady
   const extra = l
     ? [l.attention && 'needs attention (reset required, service due or confirm devices)', l.omitted && 'zones omitted'].filter(Boolean).join('; ')
     : ''
   const from = l ? '' : ' (worked out from the panel\'s state: its lights haven\'t been read)'
+  // The panel blanks all but the mains light until a code is entered at a keypad (firmware:
+  // while RAM 0x3831 is zero), on the hall keypad too. Seen as nothing but bit 0 while the area
+  // states say a light would be on: the lights stay off, as on the wall, and the hint says why.
+  const hidden = !!l && (l.raw & 0xFE) === 0 && (derivedArmed || derivedReady)
+  const why = '. The panel hides its lights until a code is entered at a keypad, as the hall keypad does'
   return [
     {
       icon: 'i-lucide-power',
@@ -95,18 +98,22 @@ const indicators = computed(() => {
       top: '22.7%',
       on: armed || alarm,
       blink: alarm,
-      hint: (alarm
-        ? 'Alarm'
-        : armed ? 'Armed' : 'Unarmed') + (extra
-        ? `; ${extra}`
-        : '') + from,
+      hint: hidden && derivedArmed && !alarm
+        ? `Off${why}; the area is set`
+        : (alarm
+            ? 'Alarm'
+            : armed ? 'Armed' : 'Unarmed') + (extra
+            ? `; ${extra}`
+            : '') + from,
     },
     {
       icon: 'i-lucide-check',
       top: '30.8%',
       on: ready,
       blink: false,
-      hint: (ready ? 'Ready to arm' : 'Not ready') + from,
+      hint: hidden && derivedReady
+        ? `Off${why}; the panel reports the area ready to set`
+        : (ready ? 'Ready to arm' : 'Not ready') + from,
     },
   ]
 })
