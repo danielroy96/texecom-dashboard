@@ -115,6 +115,17 @@ export const ROUTES: Route[] = [
   },
   {
     method: 'POST',
+    path: /^outputs\/pc\/([1-8])$/,
+    body: (s, by) => ({
+      on: typeof s.on === 'boolean'
+        ? s.on
+        : bad('On or off?'),
+      by,
+    }),
+    log: (s, by, m) => `${by} turns PC output ${m[1]} ${s.on ? 'on' : 'off'}`,
+  },
+  {
+    method: 'POST',
     path: /^zones\/(\d+)\/(omit|reinstate)$/,
     body: (s, by) => ({
       code: text(s.code, 'Enter a code'),

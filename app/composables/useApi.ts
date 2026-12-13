@@ -17,7 +17,12 @@ export function useApi() {
       const data = e.data ?? {}
       if (e.statusCode === 401)
         expired() // the app's server no longer accepts the sign-in
-      throw new ApiError(e.statusCode ?? 0, String(data.error ?? data.statusMessage ?? e.statusMessage ?? e.message), data)
+      // texecom-service puts its message in "error"; this app's own server's errors have
+      // "error": true and the message in "statusMessage".
+      const message = typeof data.error === 'string'
+        ? data.error
+        : data.statusMessage ?? e.statusMessage ?? e.message
+      throw new ApiError(e.statusCode ?? 0, String(message), data)
     }
   }
 

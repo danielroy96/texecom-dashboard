@@ -58,6 +58,15 @@ describe('the gateway route table', () => {
     const { route, match } = findRoute('POST', 'areas/1/chime')!
     expect(() => route.body!({ on: 'yes' }, 'Dan', match)).toThrow('On or off?')
   })
+
+  it('switches PC outputs 1 to 8 only, as the signed-in user', () => {
+    const { route, match } = findRoute('POST', 'outputs/pc/2')!
+    expect(route.body!({ on: true, by: 'someone else', extra: 1 }, 'Dan', match)).toEqual({ on: true, by: 'Dan' })
+    expect(route.log!({ on: false }, 'Dan', match)).toBe('Dan turns PC output 2 off')
+    expect(() => route.body!({}, 'Dan', match)).toThrow('On or off?')
+    expect(findRoute('POST', 'outputs/pc/9')).toBeUndefined()
+    expect(findRoute('POST', 'outputs/pc/0')).toBeUndefined()
+  })
 })
 
 describe('parseBody', () => {

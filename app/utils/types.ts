@@ -139,7 +139,20 @@ export interface Outputs {
   config_error: DiagError | null
   /** Whether which bit is which output has been checked on the panel. */
   bits_mapped: boolean
+  /** Whether PC control outputs can be switched from the app (gateway.control). */
   pc_control: boolean
+  /** PC control outputs 1-8: the panel's own bits, which outputs set to that PC control type follow. */
+  pc_outputs: Array<{
+    number: number
+    name: string
+    /** Its PC output text (1-4), when set. */
+    text?: string
+    /** null if it couldn't be read. */
+    on: boolean | null
+    /** The outputs set to follow it. */
+    outputs: number[]
+  }>
+  pc_error: DiagError | null
 }
 
 /** One of the panel's own tests (GET /v1/tests). */

@@ -4,12 +4,16 @@ import type { Outputs } from '~/utils/types'
 // The panel's outputs and which are on, as Wintex's "Zones & Outputs" status shows them. The
 // alarm service reads the panel's own output locations when it connects, then follows the
 // panel's output messages, live from the event stream. "Not reported" is a location it has
-// neither read nor heard about.
+// neither read nor heard about. PC control outputs are bits the panel keeps for software (and its
+// keypad menu and SMS) to switch; an output set to a PC control type follows its bit. With
+// gateway.control on, each has a switch here.
 
 const { api } = useApi()
 const { state } = usePanel()
 
+const toast = useToast()
 const data = ref<Outputs | null>(null)
+const switching = ref<number | null>(null)
 const error = ref<string | null>(null)
 const showAll = ref(false)
 
@@ -60,6 +64,37 @@ const others = computed(() => {
     .filter(l => !covered.has(l.location))
     .sort((a, b) => a.location - b.location)
 })
+
+/** PC outputs worth showing: named, followed by an output, or on (all of them with "Show unused"). */
+const pcOutputs = computed(() => (data.value?.pc_outputs ?? [])
+  .filter(p => showAll.value || p.text || p.outputs.length || p.on))
+
+const outputName = (n: number) => data.value?.outputs.find(o => o.number === n)?.name ?? `Output ${n}`
+
+async function setPC(n: number, on: boolean) {
+  switching.value = n
+  try {
+    await api(`outputs/pc/${n}`, {
+      method: 'POST',
+      body: { on },
+    })
+    await load()
+  }
+  catch (err) {
+    toast.add({
+      color: 'error',
+      icon: 'i-lucide-circle-alert',
+      title: `Couldn't switch PC output ${n}`,
+      description: explainError(err, {
+        not_confirmed: 'The panel took the request, but didn\'t show the output changed.',
+      }),
+    })
+    await load()
+  }
+  finally {
+    switching.value = null
+  }
+}
 
 function outputsOn(s: number) {
   const on = bitsOn(s, 8)
@@ -133,6 +168,34 @@ function outputsOn(s: number) {
           </tbody>
         </table>
       </div>
+      <div v-if="data.pc_outputs.length" class="text-sm">
+        <p class="text-xs font-medium text-muted">
+          PC control outputs
+        </p>
+        <p v-if="data.pc_error" class="text-xs text-muted">
+          Couldn't read them: {{ data.pc_error.error }}
+        </p>
+        <ul v-else-if="pcOutputs.length" class="mt-1 space-y-1">
+          <li v-for="p in pcOutputs" :key="p.number" class="flex items-center justify-between gap-3">
+            <span>
+              {{ p.text || p.name }}<span v-if="p.text" class="text-muted"> · PC output {{ p.number }}</span>
+              <span class="block text-xs text-muted">{{ p.outputs.length ? `Drives ${p.outputs.map(outputName).join(', ')}` : 'No output set to follow it' }}</span>
+            </span>
+            <USwitch
+              v-if="data.pc_control && p.on !== null"
+              :model-value="p.on"
+              :loading="switching === p.number"
+              :disabled="switching !== null"
+              :aria-label="`PC output ${p.number}`"
+              @update:model-value="v => setPC(p.number, v)"
+            />
+            <UBadge v-else-if="p.on !== null" :color="p.on ? 'warning' : 'neutral'" variant="subtle" :label="p.on ? 'On' : 'Off'" />
+          </li>
+        </ul>
+        <p v-else class="text-xs text-muted">
+          None named, used or on. "Show unused" lists all eight.
+        </p>
+      </div>
       <div v-if="others.length" class="text-sm">
         <p class="text-xs font-medium text-muted">
           Also reported
@@ -145,7 +208,7 @@ function outputsOn(s: number) {
         </ul>
       </div>
       <p class="text-xs text-muted">
-        The alarm service reads the outputs when it connects to the panel, and the panel reports each change. Which bit is which output is inferred, not yet checked against the panel. Switching PC Control outputs from here isn't built yet.
+        The alarm service reads the outputs when it connects to the panel, and the panel reports each change. Which bit is which output is inferred, not yet checked against the panel. PC control outputs switch only with the service's gateway.control on; to drive something with one, set an output's type to PC control.
       </p>
     </div>
   </UCard>
