@@ -3,7 +3,9 @@ import type { Screen } from '~/utils/types'
 
 // Show a message on the keypad, as Wintex's "send messages to the panel" does (gateway.keypad):
 // two lines of 16 characters, previewed on the same LCD as the keypad above. Only plain ASCII,
-// since that's all the keypad's font is known to have.
+// since that's all the keypad's font is known to have. From the firmware: the keypads show it in
+// place of the banner and time while unset or fully set, until someone enters a code at a keypad
+// or it's cleared from here.
 
 const { api } = useApi()
 const toast = useToast()
@@ -18,20 +20,24 @@ function clean(v: unknown) {
   return String(v).replace(/[^\x20-\x7E]/g, '').slice(0, 16)
 }
 const empty = computed(() => !(line1.value + line2.value).trim())
+const clearing = ref(false)
 
-async function send() {
-  if (empty.value)
+async function send(clear = false) {
+  if (empty.value && !clear)
     return
   busy.value = true
+  clearing.value = clear
   error.value = null
   try {
     const res = await api<{ screen: Screen | null }>('keypad/message', {
       method: 'POST',
-      body: { text: `${line1.value}\n${line2.value}` },
+      body: clear
+        ? { clear: true }
+        : { text: `${line1.value}\n${line2.value}` },
     })
     const shown = res.screen?.lines.map(l => l.trim()).filter(Boolean).join(' / ')
     toast.add({
-      title: 'Message sent',
+      title: clear ? 'Message cleared' : 'Message sent',
       description: shown
         ? `The app's keypad now shows: ${shown}`
         : undefined,
@@ -42,12 +48,13 @@ async function send() {
   }
   catch (err) {
     error.value = explainError(err, {
-      refused: 'The panel refused it. How it takes a message is still being worked out.',
+      refused: 'The panel refused it.',
       not_unset: 'Messages only go to the keypad while the alarm is unset.',
     })
   }
   finally {
     busy.value = false
+    clearing.value = false
   }
 }
 </script>
@@ -63,7 +70,7 @@ async function send() {
       label="Show a message"
       @click="open = true"
     />
-    <form v-else class="space-y-3" @submit.prevent="send">
+    <form v-else class="space-y-3" @submit.prevent="send()">
       <div class="mx-auto aspect-[4/1] w-full max-w-xs">
         <KeypadLcd :lines="[line1, line2]" />
       </div>
@@ -87,11 +94,12 @@ async function send() {
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="error" />
       <div class="flex items-center justify-between gap-2">
         <p class="text-xs text-muted">
-          16 characters a line, plain letters and punctuation. A keypress may clear it.
+          16 characters a line, plain letters and punctuation. It stays until someone enters their code at a keypad.
         </p>
         <div class="flex shrink-0 gap-2">
           <UButton color="neutral" variant="ghost" size="sm" label="Cancel" @click="open = false" />
-          <UButton type="submit" color="primary" size="sm" icon="i-lucide-send" label="Show" :loading="busy" :disabled="empty" />
+          <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-eraser" label="Clear" :loading="busy && clearing" :disabled="busy" @click="send(true)" />
+          <UButton type="submit" color="primary" size="sm" icon="i-lucide-send" label="Show" :loading="busy && !clearing" :disabled="empty || busy" />
         </div>
       </div>
     </form>

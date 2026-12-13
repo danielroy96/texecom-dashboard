@@ -59,11 +59,15 @@ export const ROUTES: Route[] = [
   {
     method: 'POST',
     path: /^keypad\/message$/,
-    body: (s, by) => ({
-      text: text(s.text, 'What message?'),
-      by,
-    }),
-    log: (s, by) => `${by} shows a keypad message: ${JSON.stringify(s.text)}`,
+    body: (s, by) => s.clear === true
+      ? { clear: true, by }
+      : {
+          text: text(s.text, 'What message?'),
+          by,
+        },
+    log: (s, by) => s.clear === true
+      ? `${by} clears the keypad message`
+      : `${by} shows a keypad message: ${JSON.stringify(s.text)}`,
   },
   {
     method: 'POST',
