@@ -227,7 +227,7 @@ async function arm() {
       zones_open: canOmitRefused.value
         ? 'These zones are open and would be included. Close them, or omit them with a user\'s code and set.'
         : 'These zones are open and would be included. Close them (or omit them at a keypad), then try again.',
-      reset_required: 'The area needs a reset after an alarm first: see System alerts.',
+      reset_required: 'After an alarm, the area needs an engineer reset (an engineer code or the anti-code at a keypad) before it can be set: see System alerts.',
       not_unset: 'The area isn\'t unset any more.',
       refused: 'The panel refused. It may need a code at a keypad for this, or the area is set to refuse remote arming (Area options).',
     })

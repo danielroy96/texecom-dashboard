@@ -79,9 +79,7 @@ async function reset() {
     await load()
   }
   catch (err) {
-    resetError.value = explainError(err, {
-      refused: 'The panel refused. This area needs an engineer reset or an anti-code (Area options decide which); the keypad will say which when you try there.',
-    })
+    resetError.value = explainError(err)
   }
   finally {
     resetting.value = false
@@ -108,7 +106,12 @@ async function reset() {
         variant="subtle"
         icon="i-lucide-siren"
         :title="`${areaName(a.area)} is in alarm`"
-        description="Unset it with a code to silence the bells. Then find what set it off before resetting."
+        :description="a.resettable && alerts!.reset
+          ? 'Find what set it off, then reset it here or with a code at a keypad.'
+          : 'Unset it with a code to silence the bells. Then find what set it off before resetting.'"
+        :actions="a.resettable && alerts!.reset
+          ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'error', variant: 'outline', onClick: () => { confirming = a.area; resetError = null } }]
+          : undefined"
       />
 
       <div v-if="alerts!.alarms.length" class="rounded-md bg-elevated/50 px-3 py-2">
@@ -131,26 +134,12 @@ async function reset() {
       <div v-for="a in needReset" :key="`reset${a.area}`" class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 px-3 py-2">
         <div class="min-w-0">
           <p class="text-sm font-medium text-highlighted">
-            {{ areaName(a.area) }} needs a reset
+            {{ areaName(a.area) }} needs an engineer reset
           </p>
           <p class="text-sm text-muted">
-            After an alarm the panel won't set this area again until it's reset.
-            <template v-if="!alerts!.reset">
-              Resetting from this app is turned off in the alarm service's settings, so use a keypad.
-            </template>
-            <template v-else-if="!a.resettable">
-              Unset it first.
-            </template>
+            After this alarm the panel won't set the area again until an engineer code, or the anti-code if allowed, is entered at a keypad. The app doesn't reset it: the panel would let it, but that would skip the engineer reset.
           </p>
         </div>
-        <UButton
-          v-if="alerts!.reset && a.resettable"
-          color="warning"
-          variant="subtle"
-          icon="i-lucide-rotate-ccw"
-          label="Reset"
-          @click="confirming = a.area; resetError = null"
-        />
       </div>
 
       <UAlert
