@@ -4,13 +4,12 @@ import { ApiError } from '~/utils/errors'
 
 // The panel's own tests (alarm roadmap 16): bell, strobe, speaker and the panel's walk test,
 // run by the alarm service from the user menu at the panel's virtual keypad with a user's code
-// (one with System Tests). The keypad's screen is shown live as it goes. A test stops when you
+// (one with System Tests). The keypad, as on the overview, shows it live as it goes. A test stops when you
 // stop it, when its time is up, or if an area is set. Soak test is shown read-only: which zones
 // go on test, for how long, and any failures; it's started at a keypad (Engineer Utils).
 
 const { api } = useApi()
 const { info } = usePanel()
-const { screen, connected } = useDisplay(ref('app'))
 
 const data = ref<Tests | null>(null)
 const error = ref<string | null>(null)
@@ -223,19 +222,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
       description="Running tests from this app is turned off in the alarm service's settings. Until it's on, use a keypad: code, Menu, Yes, then 4 (System Tests) or 5 (Walk Test)."
     />
 
-    <UCard>
-      <template #header>
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="font-semibold text-highlighted">
-            Keypad
-          </h2>
-          <span class="text-xs text-muted">{{ connected ? 'Live' : 'Connecting…' }}</span>
-        </div>
-      </template>
-      <div class="mx-auto max-w-sm">
-        <KeypadLcd :raw="screen?.raw" :lines="screen?.lines" :dim="!connected" />
-      </div>
-    </UCard>
+    <KeypadCard />
 
     <UCard v-if="running" :ui="{ root: 'ring-2 ring-warning' }">
       <template #header>
