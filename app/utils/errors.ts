@@ -35,7 +35,6 @@ export const ERROR_MESSAGES: Record<string, string> = {
   not_sent: 'That change never reached the panel, so there\'s nothing to undo.',
   in_use: 'That code can\'t be used: it\'s another user\'s, or one starts with the other. Pick another.',
   protected_user: 'The engineer and master codes are only changed at a keypad.',
-  quiet_hours: 'Not at night: it\'s heard outside.',
   running: 'A test is already running. Stop it first.',
   not_running: 'No test is running.',
   not_started: 'The keypad didn\'t show what was expected, so the test wasn\'t started.',

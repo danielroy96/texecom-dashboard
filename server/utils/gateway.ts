@@ -36,6 +36,12 @@ function bad(statusMessage: string): never {
   throw createError({ statusCode: 400, statusMessage })
 }
 
+function outputList(v: unknown): number[] {
+  return Array.isArray(v) && v.length > 0 && v.length <= 8 && v.every(n => Number.isInteger(n) && n >= 1 && n <= 8)
+    ? v as number[]
+    : bad('Which outputs?')
+}
+
 function text(v: unknown, why: string): string {
   return typeof v === 'string'
     ? v
@@ -197,16 +203,34 @@ export const ROUTES: Route[] = [
       : 'reinstates'} zone ${m[1]}`,
   },
   {
+    // The panel's own tests: the service picks the panel's test command where it has one. The
+    // speaker test takes a volume (1-8), and the output tests the outputs to switch on.
     method: 'POST',
-    path: /^tests\/([a-z]+)\/start$/,
+    path: /^tests\/([a-z_]+)\/start$/,
     body: (s, by) => ({
       code: text(s.code, 'Enter a code'),
       seconds: typeof s.seconds === 'number'
         ? s.seconds
         : undefined,
+      volume: typeof s.volume === 'number'
+        ? s.volume
+        : undefined,
+      outputs: s.outputs === undefined
+        ? undefined
+        : outputList(s.outputs),
       by,
     }),
-    log: (_, by, m) => `${by} starts the ${m[1]} test`,
+    log: (s, by, m) => {
+      const what = m[1]!.replace('_', ' ')
+      if (Array.isArray(s.outputs)) {
+        return `${by} starts the ${what} test (${s.outputs.length === 1
+          ? 'output'
+          : 'outputs'} ${s.outputs.join(', ')})`
+      }
+      if (typeof s.volume === 'number')
+        return `${by} starts the ${what} test at volume ${s.volume}`
+      return `${by} starts the ${what} test`
+    },
   },
   {
     method: 'POST',

@@ -2,11 +2,12 @@
 import type { SystemTest, TestRun, Tests } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
 
-// The panel's own tests (alarm roadmap 16): bell, strobe, speaker and the panel's walk test,
-// run by the alarm service from the user menu at the panel's virtual keypad with a user's code
-// (one with System Tests). The keypad, as on the overview, shows it live as it goes. A test stops when you
-// stop it, when its time is up, or if an area is set. Soak test is shown read-only: which zones
-// go on test, for how long, and any failures; it's started at a keypad (Engineer Utils).
+// The panel's own tests (alarm roadmap 16), with a user's code (one with System Tests). The bell,
+// strobe, speaker, panel outputs and digi outputs tests use the panel's own test command, which
+// sets what the keypad's System Tests sets, so no key is pressed; the walk test still goes through
+// the user menu at the panel's virtual keypad, shown live as it goes. A test stops when you stop
+// it, when its time is up, or if an area is set. Soak test is shown read-only: which zones go on
+// test, for how long, and any failures; it's started at a keypad (Engineer Utils).
 
 const { api } = useApi()
 const { info } = usePanel()
@@ -40,6 +41,8 @@ const enabled = computed(() => data.value?.enabled ?? info.value?.controls?.test
 const choosing = ref<SystemTest | null>(null)
 const code = ref('')
 const seconds = ref(30)
+const volume = ref(6)
+const outputs = ref<number[]>([])
 const here = ref(false)
 const busy = ref(false)
 const startError = ref<string | null>(null)
@@ -51,13 +54,11 @@ function choose(t: SystemTest) {
   choosing.value = t
   code.value = ''
   seconds.value = t.default_seconds
+  volume.value = t.default_volume ?? 8
+  outputs.value = []
   here.value = false
   startError.value = null
   failedRun.value = null
-}
-
-function pad(n?: number) {
-  return String(n ?? 0).padStart(2, '0')
 }
 
 function explain(err: unknown): string {
@@ -66,15 +67,16 @@ function explain(err: unknown): string {
     failedRun.value = (err.data.run as TestRun) ?? null
   return explainError(err, {
     wrong_code: 'That code can\'t run tests (the user needs System Tests in their config).',
-    quiet_hours: `Not between ${pad(data.value?.quiet_hours.from)}:00 and ${pad(data.value?.quiet_hours.to)}:00: it's heard outside.`,
     not_unset: 'Tests only run while every area is unset.',
-    not_started: 'The keypad didn\'t show what was expected, so the test wasn\'t started and the keypad was taken back to its idle screen. Its screens are below.',
+    not_started: choosing.value?.methods[0] === 'panel'
+      ? 'The panel didn\'t show the test running, so it was stopped again.'
+      : 'The keypad didn\'t show what was expected, so the test wasn\'t started and the keypad was taken back to its idle screen. Its screens are below.',
   })
 }
 
 async function startTest() {
   const t = choosing.value
-  if (!t || !/^\d{4,6}$/.test(code.value))
+  if (!t || !/^\d{4,6}$/.test(code.value) || (t.outputs && !outputs.value.length))
     return
   busy.value = true
   startError.value = null
@@ -82,7 +84,16 @@ async function startTest() {
   try {
     await api(`tests/${t.key}/start`, {
       method: 'POST',
-      body: { code: code.value, seconds: seconds.value },
+      body: {
+        code: code.value,
+        seconds: seconds.value,
+        volume: t.volume
+          ? volume.value
+          : undefined,
+        outputs: t.outputs
+          ? [...outputs.value].sort((a, b) => a - b)
+          : undefined,
+      },
     })
     choosing.value = null
     await load()
@@ -110,7 +121,9 @@ async function stopTest() {
       toast.add({
         color: 'error',
         icon: 'i-lucide-triangle-alert',
-        title: 'Check the keypad',
+        title: res.run.method === 'panel'
+          ? 'Check the panel'
+          : 'Check the keypad',
         description: res.run.message,
       })
     }
@@ -134,8 +147,13 @@ const startedText = computed(() => {
   if (!r)
     return ''
   const parts = [`Started ${when(r.started)}`]
-  if (r.user)
-    parts.push(`with ${r.user}'s code`)
+  if (r.method === 'panel')
+    parts.push('with the panel\'s test command')
+  if (r.user) {
+    parts.push(`${r.method === 'panel'
+      ? 'and'
+      : 'with'} ${r.user}'s code`)
+  }
   return `${parts.join(' ')}${r.by
     ? `, by ${r.by}`
     : ''}.`
@@ -155,7 +173,8 @@ const RESULTS: Record<string, { label: string, color: 'success' | 'neutral' | 'w
   timed_out: { label: 'Ran its time', color: 'success' },
   area_set: { label: 'Stopped: an area was set', color: 'warning' },
   not_started: { label: 'Didn\'t start', color: 'warning' },
-  stop_failed: { label: 'Check the keypad', color: 'error' },
+  stop_failed: { label: 'Didn\'t stop', color: 'error' },
+  interrupted: { label: 'Stopped after a restart', color: 'warning' },
 }
 const resultOf = (r: TestRun) => RESULTS[r.result ?? ''] ?? { label: r.result ?? '', color: 'neutral' as const }
 function when(iso?: string) {
@@ -171,6 +190,30 @@ function duration(r: TestRun) {
     ? `${s} s`
     : `${Math.round(s / 60)} min`
 }
+// What a run did: its volume or outputs.
+function detail(r: TestRun) {
+  if (r.outputs?.length) {
+    return `${r.outputs.length === 1
+      ? 'Output'
+      : 'Outputs'} ${r.outputs.join(', ')}`
+  }
+  return r.volume
+    ? `Volume ${r.volume}`
+    : ''
+}
+
+function toggleOutput(n: number, on: boolean | 'indeterminate') {
+  outputs.value = on === true
+    ? [
+        ...new Set([...outputs.value, n]),
+      ]
+    : outputs.value.filter(o => o !== n)
+}
+
+// Panel output 1 drives the bell: choosing it is like the bell test.
+const outsideNow = computed(() => !!choosing.value?.outside
+  && (choosing.value.key !== 'panel_outputs' || outputs.value.includes(1)))
+
 function durations(t: SystemTest) {
   return [
     5,
@@ -209,7 +252,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
     <PageHeader
       title="System tests"
       icon="i-lucide-bell-ring"
-      description="The panel's own tests, as in the keypad's user menu (System Tests and Walk Test). The alarm service types a user's code on the panel's keypad and steps through the menu, checking the screen before each key. Each test stops when you stop it, when its time is up, or if an area is set."
+      description="The panel's own tests, as in the keypad's user menu (System Tests and Walk Test), with a user's code. The alarm service starts and stops them with the panel's own test command; the walk test it steps through on the panel's keypad, checking the screen before each key. Each test stops when you stop it, when its time is up, or if an area is set."
     />
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't load the tests" :description="error" />
@@ -232,13 +275,16 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
               {{ running.label }} running
             </h2>
             <p class="text-sm text-muted">
+              <template v-if="detail(running)">
+                {{ detail(running) }}.
+              </template>
               {{ startedText }} Stops by itself in {{ remaining }}.
             </p>
           </div>
           <UButton color="error" size="lg" icon="i-lucide-square" label="Stop" :loading="stopping" @click="stopTest" />
         </div>
       </template>
-      <ol class="space-y-1 font-mono text-xs">
+      <ol v-if="running.screens.length" class="space-y-1 font-mono text-xs">
         <li v-for="(s, i) in running.screens" :key="i" class="flex gap-3">
           <span class="w-20 shrink-0 text-muted">{{ s.step }}</span>
           <span class="whitespace-pre">{{ s.lines[0] }} / {{ s.lines[1] }}</span>
@@ -263,20 +309,25 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
             <p class="text-sm text-muted">
               {{ t.help }}
             </p>
+            <ul v-if="t.outputs" class="mt-1 text-xs text-muted">
+              <li v-for="o in t.outputs" :key="o.number">
+                {{ o.number }}: {{ o.function || 'not known' }}
+              </li>
+            </ul>
+            <p v-if="!t.methods.includes('panel')" class="mt-1 text-xs text-muted">
+              Runs through the keypad's menu.
+            </p>
           </div>
           <UButton
             color="neutral"
             variant="outline"
             icon="i-lucide-play"
             label="Start"
-            :disabled="!enabled || !!running || (t.quiet_hours && data.quiet_now)"
+            :disabled="!enabled || !!running"
             @click="choose(t)"
           />
         </li>
       </ul>
-      <p v-if="data.quiet_now && data.tests.some(t => t.quiet_hours)" class="mt-3 text-xs text-muted">
-        The bell test is off between {{ pad(data.quiet_hours.from) }}:00 and {{ pad(data.quiet_hours.to) }}:00.
-      </p>
     </UCard>
 
     <UCard v-if="soak">
@@ -332,12 +383,12 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
             <summary class="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
               <span class="font-medium text-highlighted">{{ r.label }}</span>
               <UBadge :color="resultOf(r).color" variant="subtle" size="sm" :label="resultOf(r).label" />
-              <span class="text-muted">{{ when(r.started) }}<template v-if="duration(r)"> · {{ duration(r) }}</template><template v-if="r.user"> · {{ r.user }}</template></span>
+              <span class="text-muted">{{ when(r.started) }}<template v-if="detail(r)"> · {{ detail(r) }}</template><template v-if="duration(r)"> · {{ duration(r) }}</template><template v-if="r.user"> · {{ r.user }}</template></span>
             </summary>
             <p v-if="r.message" class="mt-1 text-sm text-warning">
               {{ r.message }}
             </p>
-            <ol class="mt-2 space-y-1 font-mono text-xs">
+            <ol v-if="r.screens.length" class="mt-2 space-y-1 font-mono text-xs">
               <li v-for="(s, j) in r.screens" :key="j" class="flex gap-3">
                 <span class="w-20 shrink-0 text-muted">{{ s.step }}</span>
                 <span class="whitespace-pre">{{ s.lines[0] }} / {{ s.lines[1] }}</span>
@@ -357,17 +408,31 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
       <template #body>
         <form v-if="choosing" class="space-y-3" @submit.prevent="startTest">
           <UAlert
-            v-if="choosing.outside"
+            v-if="choosing.outside || choosing.outputs"
             color="warning"
             variant="subtle"
-            icon="i-lucide-megaphone"
+            :icon="choosing.outside ? 'i-lucide-megaphone' : 'i-lucide-zap'"
             :description="choosing.help"
           />
+          <UFormField v-if="choosing.outputs" label="Outputs to switch on">
+            <div class="space-y-1">
+              <UCheckbox
+                v-for="o in choosing.outputs"
+                :key="o.number"
+                :model-value="outputs.includes(o.number)"
+                :label="`${o.label}: ${o.function || 'not known'}`"
+                @update:model-value="v => toggleOutput(o.number, v)"
+              />
+            </div>
+          </UFormField>
+          <UFormField v-if="choosing.volume" :label="`Volume: ${volume}`" :hint="choosing.default_volume ? `The panel's advisory volume is ${choosing.default_volume}` : undefined">
+            <USlider v-model="volume" :min="1" :max="8" :step="1" />
+          </UFormField>
           <UFormField label="Run for">
             <USelect v-model="seconds" :items="durations(choosing)" class="w-full" />
           </UFormField>
           <CodeInput v-model="code" autofocus />
-          <UCheckbox v-if="choosing.outside" v-model="here" label="I'm at home, and it's a sensible time to make this noise." />
+          <UCheckbox v-if="outsideNow" v-model="here" label="I know this is heard outside, by the neighbours too." />
           <UAlert
             v-if="startError"
             color="error"
@@ -381,6 +446,9 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
               <span class="whitespace-pre">{{ s.lines[0] }} / {{ s.lines[1] }}</span>
             </li>
           </ol>
+          <p v-if="choosing.volume" class="text-xs text-muted">
+            The panel's advisory tones go back to their own volume when the test stops.
+          </p>
           <p class="text-xs text-muted">
             The alarm service checks the code against the panel's users and never sends it anywhere else. Three wrong codes lock this out for a while.
           </p>
@@ -394,7 +462,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
             icon="i-lucide-play"
             label="Start"
             :loading="busy"
-            :disabled="code.length < 4 || lockout.left.value > 0 || (choosing?.outside && !here)"
+            :disabled="code.length < 4 || lockout.left.value > 0 || (outsideNow && !here) || (!!choosing?.outputs && !outputs.length)"
             @click="startTest"
           />
         </div>

@@ -172,30 +172,39 @@ export interface Outputs {
 
 /** One of the panel's own tests (GET /v1/tests). */
 export interface SystemTest {
-  key: 'bell' | 'strobe' | 'speaker' | 'walk'
+  key: 'bell' | 'strobe' | 'speaker' | 'panel_outputs' | 'digi_outputs' | 'walk'
   label: string
   help: string
   /** Heard or seen from outside (bell, strobe). */
   outside: boolean
   /** Heard (bell, speaker). */
   loud: boolean
-  /** Refused in the quiet hours: the bell (the speakers are indoors). */
-  quiet_hours: boolean
   default_seconds: number
   max_seconds: number
+  /** How it runs here: "panel", the panel's own test command; "keypad", the user menu. */
+  methods: Array<'panel' | 'keypad'>
+  /** It takes a volume, 1-8 (the speaker), and the panel's advisory volume. */
+  volume: boolean
+  default_volume?: number
+  /** An output test's outputs, with what each is programmed to do. */
+  outputs?: Array<{ number: number, label: string, function?: string }>
 }
 
-/** A run of a test from the app: what each keypad screen showed, never the keys. */
+/** A run of a test from the app: with the keypad, what each screen showed, never the keys. */
 export interface TestRun {
   test: string
   label: string
+  /** "panel" for the panel's test command; absent, the keypad. */
+  method?: string
+  volume?: number
+  outputs?: number[]
   by?: string
   user?: string
   started: string
   ends?: string
   ended?: string
   running: boolean
-  /** stopped, timed_out, area_set, not_started, stop_failed */
+  /** stopped, timed_out, area_set, not_started, stop_failed, interrupted */
   result?: string
   message?: string
   stopped_by?: string
@@ -209,8 +218,6 @@ export interface Tests {
   tests: SystemTest[]
   running: TestRun | null
   runs: TestRun[]
-  quiet_hours: { from: number, to: number }
-  quiet_now: boolean
   soak: {
     error?: { error: string }
     /** Zones with the On test attribute. */
