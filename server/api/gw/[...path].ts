@@ -10,8 +10,17 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'No such endpoint' })
   const { route, match } = found
 
-  let body: string | undefined
-  if (route.body) {
+  let body: string | ArrayBuffer | undefined
+  let contentType = 'application/json'
+  if (route.file) {
+    const raw = await readRawBody(event, false)
+    body = new Uint8Array(raw ?? []).buffer // a copy, as fetch takes it
+    if (body.byteLength > MAX_FILE)
+      throw createError({ statusCode: 413, statusMessage: 'That file is too big for a panel backup' })
+    contentType = 'application/octet-stream'
+    console.info(`[gateway] ${route.file.log(event.context.user?.name ?? 'the app', match)}`) // eslint-disable-line no-console
+  }
+  else if (route.body) {
     const sent = parseBody(await readRawBody(event))
     const by = event.context.user?.name ?? 'the app'
     body = JSON.stringify(route.body(sent, by, match))
@@ -26,7 +35,7 @@ export default defineEventHandler(async (event) => {
     res = await fetch(`${gatewayUrl.replace(/\/$/, '')}/v1/${path}${getRequestURL(event).search}`, {
       method: event.method,
       body,
-      headers: { 'Authorization': `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
+      headers: { 'Authorization': `Bearer ${gatewayToken}`, 'Content-Type': contentType },
       signal: AbortSignal.timeout(120_000), // the whole event log or a full read can take a while
     })
   }
@@ -38,6 +47,13 @@ export default defineEventHandler(async (event) => {
   if (res.status === 401)
     throw createError({ statusCode: 502, statusMessage: 'texecom-service doesn\'t accept the app\'s gateway token (NUXT_GATEWAY_TOKEN)' })
   setResponseStatus(event, res.status)
+  const type = res.headers.get('Content-Type') ?? ''
+  if (res.ok && FILE_TYPES.includes(type)) {
+    setHeader(event, 'Content-Type', type)
+    setHeader(event, 'Content-Disposition', res.headers.get('Content-Disposition') ?? 'attachment')
+    setHeader(event, 'Cache-Control', 'no-store')
+    return new Uint8Array(await res.arrayBuffer())
+  }
   setHeader(event, 'Content-Type', 'application/json')
   setHeader(event, 'Cache-Control', 'no-store')
   return res.text()

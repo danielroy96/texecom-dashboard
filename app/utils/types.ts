@@ -305,6 +305,41 @@ export interface SnapshotDiff {
   unmapped: Array<{ address: number, old: string, new: string }>
 }
 
+/** One item's settings a restore would put back: a PATCH's values and expect. */
+export interface PlanItem {
+  resource: string
+  number: number
+  item?: string
+  /** The backup's values. */
+  values: Record<string, FieldValue>
+  /** The panel's, as the latest snapshot has them: the restore stops if they've changed. */
+  expect: Record<string, FieldValue>
+  /** What changing a risky field risks, by field. */
+  risks?: Record<string, string>
+}
+
+/** A backup compared with the panel (POST backups/compare): old is the panel's, new the backup's. */
+export interface BackupCompare {
+  file: {
+    kind: 'def' | 'tdf' | 'account' | 'snapshot'
+    name?: string
+    /** The model and firmware the file says it's for, when it says. */
+    model?: string
+    version?: string
+    /** Wintex's own labels in the file: kept by Wintex, never sent to the panel. */
+    records?: number
+    snapshot?: number
+  }
+  /** The snapshot the panel's side comes from. */
+  panel: Snapshot
+  changes: SnapshotDiff['changes']
+  /** How many changed memory ranges no setting covers: not put back. */
+  unmapped: number
+  plan: PlanItem[]
+  /** Differences a restore won't put back, and why. */
+  held: Array<SnapshotDiff['changes'][number] & { reason: string }>
+}
+
 /** A panel-wide condition (one of 64 system flags, named as the system output types). */
 export interface SystemFlag {
   flag: number

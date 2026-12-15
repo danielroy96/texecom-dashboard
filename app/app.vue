@@ -41,6 +41,7 @@ const nav = computed(() => {
       { label: 'Logs', type: 'label' as const },
       { label: 'Event logs', icon: 'i-lucide-scroll-text', to: '/log' },
       { label: 'Settings history', icon: 'i-lucide-history', to: '/history' },
+      { label: 'Backup and restore', icon: 'i-lucide-archive-restore', to: '/backups' },
     ],
   ]
 })

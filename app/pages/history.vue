@@ -208,6 +208,44 @@ const groups = computed(() => {
 })
 
 const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
+
+// The selected snapshot as a Wintex account (a zip of its .cif and .tdf), after a warning: it has
+// no codes, so sending all of it from Wintex would clear them.
+const exporting = ref(false)
+const exportOpen = ref(false)
+const { token } = useAuth()
+
+async function exportWintex() {
+  const id = selected.value
+  if (id === null)
+    return
+  exportOpen.value = false
+  exporting.value = true
+  try {
+    const res = await fetch(`/api/gw/snapshots/${id}/wintex`, {
+      headers: { Authorization: `Bearer ${await token()}` },
+    })
+    if (!res.ok)
+      throw new Error((await res.json().catch(() => ({}))).error ?? `The alarm service answered ${res.status}`)
+    const url = URL.createObjectURL(await res.blob())
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `Snapshot${id}.zip`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+  catch (err) {
+    toast.add({
+      title: 'Not downloaded',
+      description: (err as Error).message,
+      color: 'error',
+      icon: 'i-lucide-triangle-alert',
+    })
+  }
+  finally {
+    exporting.value = false
+  }
+}
 </script>
 
 <template>
@@ -273,14 +311,36 @@ const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
       <div class="space-y-4 lg:col-span-2">
         <UCard v-if="selected !== null">
           <template #header>
-            <h2 class="font-semibold text-highlighted">
-              <template v-if="previous">
-                What changed since {{ when(previous.taken) }}
-              </template>
-              <template v-else>
-                The first snapshot
-              </template>
-            </h2>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-semibold text-highlighted">
+                <template v-if="previous">
+                  What changed since {{ when(previous.taken) }}
+                </template>
+                <template v-else>
+                  The first snapshot
+                </template>
+              </h2>
+              <div class="flex gap-1">
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-archive-restore"
+                  label="Put back…"
+                  title="Compare this snapshot with the panel, and choose what to put back"
+                  :to="`/backups?snapshot=${selected}`"
+                />
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-download"
+                  label="Download for Wintex"
+                  :loading="exporting"
+                  @click="exportOpen = true"
+                />
+              </div>
+            </div>
           </template>
           <p v-if="!previous" class="text-sm text-muted">
             Nothing to compare it with yet. Later snapshots show what changed from the one before.
@@ -372,6 +432,29 @@ const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
         </li>
       </ul>
     </UCard>
+
+    <UModal v-model:open="exportOpen" title="Download for Wintex" description="This snapshot as a Wintex account: a zip of its .cif and .tdf.">
+      <template #body>
+        <div class="space-y-2 text-sm">
+          <p>
+            User codes, tags, keyfobs and the UDL password aren't in it: they never leave the alarm service, so the file has blanks there.
+          </p>
+          <p class="font-medium text-warning">
+            Sending the whole account to the panel from Wintex would clear every user code, the engineer's and master's too, and the UDL password.
+            Look at it in Wintex, or send single pages, never User Codes or UDL options.
+          </p>
+          <p class="text-muted">
+            To open it: unzip it, then in Wintex, Accounts, Restore Account Data, and choose that folder.
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="ghost" label="Cancel" @click="exportOpen = false" />
+          <UButton icon="i-lucide-download" label="Download" @click="exportWintex" />
+        </div>
+      </template>
+    </UModal>
 
     <UModal
       :open="confirming !== null"

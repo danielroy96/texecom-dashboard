@@ -19,7 +19,18 @@ export interface Route {
   body?: (sent: Body, by: string, match: RegExpMatchArray) => Body
   /** What the container log says about it, if anything: an audit trail of who did what. */
   log?: (sent: Body, by: string, match: RegExpMatchArray) => string
+  /**
+   * The body is a file, sent on as it is (at most MAX_FILE bytes) rather than JSON. The service
+   * reads it as a backup and never writes it to the panel itself: a restore is a separate request.
+   */
+  file?: { log: (by: string, match: RegExpMatchArray) => string }
 }
+
+/** The largest file the app sends on: a panel backup (texecom-service takes up to 1 MB). */
+export const MAX_FILE = 1 << 20
+
+/** The service's answers that aren't JSON: a backup to download, sent on as they are. */
+export const FILE_TYPES = ['application/zip']
 
 function bad(statusMessage: string): never {
   throw createError({ statusCode: 400, statusMessage })
@@ -35,6 +46,33 @@ export const ROUTES: Route[] = [
   { method: 'GET', path: /^(?:panel|state|schema|log|display\/screens|alerts|clock|snapshots|chime|outputs|tests|writes)$/ },
   { method: 'GET', path: /^config\/[a-z_]+(?:\/\d+)?$/ },
   { method: 'GET', path: /^snapshots\/\d+\/diff\/\d+$/ },
+  // A snapshot as a Wintex account (a zip, no codes in it).
+  { method: 'GET', path: /^snapshots\/\d+\/wintex$/ },
+  {
+    // A Wintex file or a snapshot, compared with the panel: nothing is written.
+    method: 'POST',
+    path: /^backups\/compare$/,
+    file: {
+      log: by => `${by} compares a backup with the panel`,
+    },
+  },
+  {
+    // Settings put back from a backup: the compare's plan, or the items of it the user ticked.
+    method: 'POST',
+    path: /^backups\/restore$/,
+    body: (s, by) => ({
+      plan: Array.isArray(s.plan)
+        ? s.plan
+        : bad('What to put back?'),
+      by,
+      confirm_risk: s.confirm_risk === true,
+    }),
+    log: (s, by) => `${by} puts back ${(s.plan as unknown[]).length === 1
+      ? '1 item'
+      : `${(s.plan as unknown[]).length} items`} from a backup${s.confirm_risk === true
+      ? ' (risk confirmed)'
+      : ''}`,
+  },
   { method: 'GET', path: /^diagnostics\/(?:devices|zones|wireless)$/ },
   {
     method: 'PATCH',

@@ -91,6 +91,32 @@ describe('the gateway route table', () => {
   })
 })
 
+describe('backups', () => {
+  it('sends a backup file on to compare, and nothing else as a file', () => {
+    const cmp = findRoute('POST', 'backups/compare')!
+    expect(cmp.route.file?.log('Dan', cmp.match)).toBe('Dan compares a backup with the panel')
+    expect(cmp.route.body).toBeUndefined()
+    expect(findRoute('GET', 'snapshots/3/wintex')).toBeDefined()
+    expect(findRoute('GET', 'snapshots/x/wintex')).toBeUndefined()
+    expect(findRoute('POST', 'backups/compare/x')).toBeUndefined()
+  })
+
+  it('puts back only the plan, as the signed-in user', () => {
+    const { route, match } = findRoute('POST', 'backups/restore')!
+    const plan = [
+      {
+        resource: 'zones',
+        number: 9,
+        values: { name: 'Hall' },
+        expect: { name: 'Front' },
+      },
+    ]
+    expect(route.body!({ plan, by: 'x', confirm_risk: 'yes' }, 'Dan', match)).toEqual({ plan, by: 'Dan', confirm_risk: false })
+    expect(route.log!({ plan, confirm_risk: true }, 'Dan', match)).toBe('Dan puts back 1 item from a backup (risk confirmed)')
+    expect(() => route.body!({ plan: 'all' }, 'Dan', match)).toThrow()
+  })
+})
+
 describe('parseBody', () => {
   it('takes a JSON object', () => {
     expect(parseBody('{"a":1}')).toEqual({ a: 1 })
