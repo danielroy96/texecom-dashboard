@@ -39,8 +39,16 @@ export const ROUTES: Route[] = [
   {
     method: 'PATCH',
     path: /^config\/([a-z_]+)\/(\d+)$/,
-    body: (s, by) => ({ values: s.values, expect: s.expect, by }),
-    log: (s, by, m) => `${by} changes ${m[1]} ${m[2]}: ${JSON.stringify(s.values)}`,
+    // confirm_risk: the user ticked that they understand a risky setting's change.
+    body: (s, by) => ({
+      values: s.values,
+      expect: s.expect,
+      by,
+      confirm_risk: s.confirm_risk === true,
+    }),
+    log: (s, by, m) => `${by} changes ${m[1]} ${m[2]}: ${JSON.stringify(s.values)}${s.confirm_risk === true
+      ? ' (risk confirmed)'
+      : ''}`,
   },
   {
     method: 'POST',

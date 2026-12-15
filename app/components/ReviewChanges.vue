@@ -4,11 +4,17 @@ import type { SendResult } from '~/composables/useChanges'
 // Every staged change, before and after, then one button to send them all to the panel.
 
 const open = defineModel<boolean>('open', { default: false })
-const { changes, discard, send } = useChanges()
+const { changes, discard, send, risky } = useChanges()
 const { info } = usePanel()
 const toast = useToast()
 const sending = ref(false)
 const failures = ref<SendResult[]>([])
+// Risky settings (engineer access, tampers, remote arming...) need a tick before sending.
+const riskAccepted = ref(false)
+watch(risky, (r) => {
+  if (!r)
+    riskAccepted.value = false
+})
 
 const writesOff = computed(() => info.value && !info.value.writes)
 
@@ -18,7 +24,7 @@ function fieldOf(resourceKey: string, key: string) {
 
 async function sendAll() {
   sending.value = true
-  const results = await send()
+  const results = await send(riskAccepted.value)
   sending.value = false
   failures.value = results.filter(r => !r.ok)
   const saved = results.length - failures.value.length
@@ -31,8 +37,10 @@ async function sendAll() {
       icon: 'i-lucide-check',
     })
   }
-  if (!failures.value.length)
+  if (!failures.value.length) {
     open.value = false
+    riskAccepted.value = false
+  }
 }
 </script>
 
@@ -67,12 +75,22 @@ async function sendAll() {
               <dd class="font-medium text-highlighted">
                 {{ formatValue(fieldOf(change.resource.key, String(key))!, value) }}
               </dd>
+              <p v-if="fieldOf(change.resource.key, String(key))?.risk" class="col-span-3 flex items-start gap-1.5 text-xs text-warning">
+                <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-3.5 shrink-0" />
+                {{ fieldOf(change.resource.key, String(key))?.risk }}
+              </p>
             </div>
           </dl>
           <p v-for="f in failures.filter(r => r.change === change)" :key="f.message" class="border-t border-default px-4 py-2 text-sm text-error">
             {{ f.message }}
           </p>
         </div>
+        <UAlert v-if="risky && !writesOff" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Some of these are risky settings">
+          <template #description>
+            <p>They were kept out of reach until now. Each says above what a change could do.</p>
+            <UCheckbox v-model="riskAccepted" class="mt-2" label="I understand, send them anyway" />
+          </template>
+        </UAlert>
       </div>
     </template>
     <template #footer>
@@ -84,6 +102,7 @@ async function sendAll() {
           icon="i-lucide-send"
           label="Send to panel"
           :loading="sending"
+          :disabled="risky && !riskAccepted"
           @click="sendAll"
         />
       </div>

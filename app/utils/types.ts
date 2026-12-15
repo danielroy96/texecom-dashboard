@@ -19,6 +19,8 @@ export interface Field {
   unit?: string
   status: 'verified' | 'inferred'
   writable: boolean
+  /** What a change could do that's hard to see or undo. Sending one needs confirming. */
+  risk?: string
   /** Where the manual and the keypad menu describe it: "Area options 05". */
   ref?: string
   /** Groups fields in the editor. */

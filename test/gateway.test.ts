@@ -22,6 +22,21 @@ describe('the gateway route table', () => {
   it('sends on only what the service takes, with who from the sign-in', () => {
     const { route, match } = findRoute('POST', 'areas/2/disarm')!
     expect(route.body!({ code: '1234', by: 'someone else', extra: 1 }, 'Dan', match)).toEqual({ code: '1234', by: 'Dan' })
+    const patch = findRoute('PATCH', 'config/system_config/1')!
+    expect(patch.route.body!({
+      values: { nvm: 1 },
+      confirm_risk: true,
+    }, 'Dan', patch.match))
+      .toEqual({
+        values: { nvm: 1 },
+        expect: undefined,
+        by: 'Dan',
+        confirm_risk: true,
+      })
+    expect(patch.route.body!({
+      values: { nvm: 1 },
+      confirm_risk: 'yes',
+    }, 'Dan', patch.match).confirm_risk).toBe(false)
     const key = findRoute('POST', 'keypad')!
     expect(key.route.body!({ key: '1', via: 'udl', keypad: 3 }, 'Dan', key.match)).toEqual({ key: '1' })
   })

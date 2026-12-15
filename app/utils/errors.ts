@@ -39,6 +39,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   running: 'A test is already running. Stop it first.',
   not_running: 'No test is running.',
   not_started: 'The keypad didn\'t show what was expected, so the test wasn\'t started.',
+  confirm_risk: 'This includes a risky setting. Tick that you understand the risk, then send again.',
 }
 
 /** The gateway's code for an error ("wrong_code", say), if it has one. */

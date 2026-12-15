@@ -77,14 +77,21 @@ export function useChanges() {
       : []
   }
 
-  /** Send every staged change. Those that succeed are dropped; the rest stay, with why. */
-  async function send(): Promise<SendResult[]> {
+  /** Whether a staged change touches a risky field: sending it needs confirmRisk. */
+  const risky = computed(() => changes.value.some(c => Object.keys(c.after)
+    .some(k => c.resource.fields.find(f => f.key === k)?.risk)))
+
+  /**
+   * Send every staged change. Those that succeed are dropped; the rest stay, with why.
+   * confirmRisk accepts the risk of any risky setting among them (the service refuses otherwise).
+   */
+  async function send(confirmRisk = false): Promise<SendResult[]> {
     const results: SendResult[] = []
     for (const change of [...changes.value]) {
       try {
         await api(`config/${change.resource.key}/${change.number}`, {
           method: 'PATCH',
-          body: { values: change.after, expect: change.before },
+          body: { values: change.after, expect: change.before, confirm_risk: confirmRisk },
         })
         results.push({ change, ok: true, message: 'Saved' })
         discard(change)
@@ -109,6 +116,7 @@ export function useChanges() {
   return {
     changes,
     count,
+    risky,
     stage,
     current,
     discard,
