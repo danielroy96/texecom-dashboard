@@ -177,8 +177,10 @@ export interface SystemTest {
   help: string
   /** Heard or seen from outside (bell, strobe). */
   outside: boolean
-  /** Loud: refused in the quiet hours. */
+  /** Heard (bell, speaker). */
   loud: boolean
+  /** Refused in the quiet hours: the bell (the speakers are indoors). */
+  quiet_hours: boolean
   default_seconds: number
   max_seconds: number
 }

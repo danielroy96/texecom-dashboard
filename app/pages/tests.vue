@@ -66,7 +66,7 @@ function explain(err: unknown): string {
     failedRun.value = (err.data.run as TestRun) ?? null
   return explainError(err, {
     wrong_code: 'That code can\'t run tests (the user needs System Tests in their config).',
-    quiet_hours: `Not between ${pad(data.value?.quiet_hours.from)}:00 and ${pad(data.value?.quiet_hours.to)}:00: it's loud.`,
+    quiet_hours: `Not between ${pad(data.value?.quiet_hours.from)}:00 and ${pad(data.value?.quiet_hours.to)}:00: it's heard outside.`,
     not_unset: 'Tests only run while every area is unset.',
     not_started: 'The keypad didn\'t show what was expected, so the test wasn\'t started and the keypad was taken back to its idle screen. Its screens are below.',
   })
@@ -269,13 +269,13 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
             variant="outline"
             icon="i-lucide-play"
             label="Start"
-            :disabled="!enabled || !!running || (t.loud && data.quiet_now)"
+            :disabled="!enabled || !!running || (t.quiet_hours && data.quiet_now)"
             @click="choose(t)"
           />
         </li>
       </ul>
-      <p v-if="data.quiet_now" class="mt-3 text-xs text-muted">
-        Loud tests are off between {{ pad(data.quiet_hours.from) }}:00 and {{ pad(data.quiet_hours.to) }}:00.
+      <p v-if="data.quiet_now && data.tests.some(t => t.quiet_hours)" class="mt-3 text-xs text-muted">
+        The bell test is off between {{ pad(data.quiet_hours.from) }}:00 and {{ pad(data.quiet_hours.to) }}:00.
       </p>
     </UCard>
 
