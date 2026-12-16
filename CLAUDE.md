@@ -1,0 +1,72 @@
+# CLAUDE.md
+
+Context for Claude (and humans) working in this repo. The README covers features, sign-in and
+deployment in full; this is what you need before changing anything.
+
+## What this is
+
+A Nuxt 4 + Nuxt UI single-page app (`ssr: false`) for a Texecom Premier Elite alarm: live state,
+set and unset, the panel's settings, logs, diagnostics and tests. It's a thin client of
+[texecom-service](https://github.com/danielroy96/texecom-service)'s gateway API, which does every
+real check. The Nitro server in `server/` only checks the Home Assistant sign-in and passes allowed
+requests through with the gateway token.
+
+## Layout
+
+| Where | What |
+|---|---|
+| `app/pages/index.vue` | Overview: areas, keypad, zones, alerts, live events |
+| `app/pages/settings/[resource].vue` | **Every settings page**, built from the service's `/v1/schema`: a table of items and the `ItemEditor` slide-over |
+| `app/utils/format.ts` | `VIEWS`: each settings resource's nav group, icon, description, table columns and "in use" filter. `NAV_GROUPS` orders the sidebar |
+| `app/components/FieldControl.vue` | One field as the control its kind needs (text, enum, int, bool, bitmask, secret) |
+| `app/composables/useChanges.ts` | Staged edits: nothing goes to the panel until "Review and send". Each PATCH carries `expect` |
+| `app/utils/errors.ts` | A message for every service error `code` (`internal/api/errors.go` in the service) |
+| `server/utils/gateway.ts` | **The only requests that reach the gateway**: method, path pattern, the body cut down to what the service takes, and the audit log line |
+| `server/middleware/auth.ts`, `server/utils/ha.ts` | Home Assistant sign-in check (admins only, optional allowlist) |
+| `server/plugins/csp.ts` | The Content Security Policy |
+| `app/worklets/`, `app/utils/sounds.ts` | The keypad sounder, from the panel firmware's own sound routine |
+
+## Commands
+
+```bash
+npm run lint        # antfu's config; npm run lint:fix to fix
+npm run typecheck
+npm test            # vitest
+npm run build
+```
+
+CI runs all four; a push to `main` then builds and deploys the image (Komodo, within about 11
+minutes). Commit when asked; push only when Dan says so.
+
+## Running it
+
+Against texecom-service's simulated panel: see texecom-service's `local-stack` skill.
+`NUXT_DEV_SKIP_AUTH=true` skips the Home Assistant check in `npm run dev` only.
+
+**Careful with port 8710.** `.claude/launch.json` and `nuxt.config.ts` default the gateway to
+`127.0.0.1:8710`. On Dan's Mac that's usually an SSH tunnel to the **live** alarm service, not a
+dev server. With dev auth skipped, anything on this machine could then drive the real alarm
+through the app. Point `NUXT_GATEWAY_URL` at a fake-panel service on another port.
+
+## Rules
+
+- **The service decides; the app explains.** Don't duplicate panel rules in the app (what's
+  writable, who may disarm). Read them from the schema and the service's answers.
+- **Settings pages are schema-driven.** A new field in the service's memory map appears with no
+  change here. Change `VIEWS` only for a resource's columns, grouping or in-use filter.
+- **A new gateway request** goes in `server/utils/gateway.ts`'s `ROUTES` (with a test in
+  `test/gateway.test.ts`), never as a wider pattern. Bodies are rebuilt field by field; `by` comes
+  from the sign-in, never the browser.
+- **Codes:** only through `CodeInput`; never log, store or echo one. The server never logs a body
+  that could hold a code or a keypress.
+- **Every service error `code` needs a message** in `app/utils/errors.ts`. `test/errors.test.ts`
+  checks it when texecom-service is checked out alongside (`../texecom-service`).
+- **Words on screen are for people at home:** plain English, the panel's own names for things,
+  no config file paths or internal names. Installer detail goes in help text or tooltips.
+- Shared pieces: `PageHeader` on every page, `CodeInput` + `useCodeLockout` for codes,
+  `PanelBusyAlert` + `usePanelBusy` for "the panel isn't taking UDL", `useNow` for clocks.
+
+## Checking the UI
+
+Use the browser pane against the fake panel, at desktop and tablet widths (it's meant for laptops
+and a wall tablet). After a UI change, look at the page, not just the tests.
