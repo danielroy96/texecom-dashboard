@@ -55,6 +55,11 @@ export interface ResourceView {
   columns: Array<[string, string]>
   inUse?: (v: Values) => boolean
   inUseLabel?: string
+  /**
+   * Items are free to take (users, not zones, whose numbers are wiring): "Add a user" picks the
+   *  first one not in use.
+   */
+  add?: string
   title: (n: number, v: Values) => string
 }
 
@@ -267,6 +272,7 @@ export const VIEWS: Record<string, ResourceView> = {
     ],
     inUse: v => !!v.name,
     inUseLabel: 'Named',
+    add: 'Add a suite',
     title: named('Arm suite'),
   },
   users: {
@@ -282,6 +288,7 @@ export const VIEWS: Record<string, ResourceView> = {
       ['keyfob', 'Keyfob'],
     ],
     inUse: v => !!v.name,
+    add: 'Add a user',
     inUseLabel: 'Named',
     title: named('User'),
   },
@@ -377,6 +384,7 @@ export const VIEWS: Record<string, ResourceView> = {
       ['year', 'Year'],
     ],
     inUse: v => v.day !== 0,
+    add: 'Add a holiday',
     inUseLabel: 'Set',
     title: (n, v) => v.day
       ? `Holiday ${n} · ${String(v.day).padStart(2, '0')}/${String(v.month).padStart(2, '0')}/${String(v.year).padStart(2, '0')}`

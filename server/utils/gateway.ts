@@ -72,6 +72,10 @@ export const ROUTES: Route[] = [
         : bad('What to put back?'),
       by,
       confirm_risk: s.confirm_risk === true,
+      // The first part's group, for a long plan sent in parts (the service checks its form).
+      ...(typeof s.group === 'string' && /^restore-\d+$/.test(s.group)
+        ? { group: s.group }
+        : {}),
     }),
     log: (s, by) => `${by} puts back ${(s.plan as unknown[]).length === 1
       ? '1 item'
@@ -93,6 +97,18 @@ export const ROUTES: Route[] = [
     log: (s, by, m) => `${by} changes ${m[1]} ${m[2]}: ${JSON.stringify(s.values)}${s.confirm_risk === true
       ? ' (risk confirmed)'
       : ''}`,
+  },
+  {
+    // Undo every write of one restore.
+    method: 'POST',
+    path: /^writes\/undo-group$/,
+    body: (s, by) => ({
+      group: typeof s.group === 'string' && /^restore-\d+$/.test(s.group)
+        ? s.group
+        : bad('Which restore?'),
+      by,
+    }),
+    log: (s, by) => `${by} undoes restore ${s.group}`,
   },
   {
     method: 'POST',

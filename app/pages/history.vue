@@ -47,6 +47,59 @@ onMounted(loadWrites)
 
 const undone = computed(() => new Set(writes.value.map(w => w.undo_of).filter(Boolean)))
 
+// A restore's writes share a group and can be undone together, from its newest write.
+const groupSize = computed(() => {
+  const n: Record<string, number> = {}
+  for (const w of writes.value) {
+    if (w.group && canUndo(w) && !undone.value.has(w.id))
+      n[w.group] = (n[w.group] ?? 0) + 1
+  }
+  return n
+})
+const groupHead = computed(() => {
+  const seen = new Set<string>()
+  const heads = new Set<number>()
+  for (const w of writes.value) {
+    if (w.group && !seen.has(w.group)) {
+      seen.add(w.group)
+      heads.add(w.id)
+    }
+  }
+  return heads
+})
+const confirmingGroup = ref<string | null>(null)
+const undoingGroup = ref<string | null>(null)
+
+async function undoGroup() {
+  const group = confirmingGroup.value
+  if (!group)
+    return
+  confirmingGroup.value = null
+  undoingGroup.value = group
+  try {
+    const res = await api<{ undone: unknown[] }>('writes/undo-group', {
+      method: 'POST',
+      body: { group },
+    })
+    toast.add({ title: `Restore undone: ${res.undone.length} put back`, color: 'success', icon: 'i-lucide-undo-2' })
+  }
+  catch (err) {
+    toast.add({
+      title: 'Not all undone',
+      description: err instanceof ApiError && err.status === 423
+        ? 'The alarm is set. Unset it, then try again.'
+        : `${explainError(err)} What's left can be undone one by one.`,
+      color: 'error',
+      icon: 'i-lucide-triangle-alert',
+    })
+  }
+  finally {
+    undoingGroup.value = null
+    savedAt.value = Date.now()
+    await loadWrites()
+  }
+}
+
 function writeTitle(w: WriteEntry) {
   const res = schema.value?.resources.find(r => r.key === w.resource)
   const name = res?.names?.[w.number - res.first]
@@ -408,7 +461,18 @@ async function exportWintex() {
             <span class="block text-xs text-muted">
               {{ when(w.time) }} · {{ w.by ?? 'the app' }}
               <template v-if="w.undo_of"> · undid change {{ w.undo_of }}</template>
+              <template v-if="w.group"> · from a backup</template>
             </span>
+            <UButton
+              v-if="groupHead.has(w.id) && (groupSize[w.group!] ?? 0) > 1"
+              size="xs"
+              variant="link"
+              icon="i-lucide-undo-2"
+              class="mt-1 p-0"
+              :label="`Undo the whole restore (${groupSize[w.group!]} changes)`"
+              :loading="undoingGroup === w.group"
+              @click="confirmingGroup = w.group!"
+            />
             <span v-if="w.secret" class="block text-xs text-muted">A user code: never shown or kept.</span>
             <span v-else class="block break-all font-mono text-xs">
               <span class="text-muted line-through">{{ bytes(w.old) }}</span> → {{ bytes(w.new) }}
@@ -452,6 +516,25 @@ async function exportWintex() {
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="exportOpen = false" />
           <UButton icon="i-lucide-download" label="Download" @click="exportWintex" />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      :open="confirmingGroup !== null"
+      title="Undo the whole restore?"
+      description="Every change it made, newest first."
+      @update:open="v => { if (!v) confirmingGroup = null }"
+    >
+      <template #body>
+        <p class="text-sm">
+          Each setting goes back to what the panel held before the restore, but only while nothing has changed it since. It stops at the first that can't be undone; the undos are recorded too.
+        </p>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton color="neutral" variant="ghost" label="Cancel" @click="confirmingGroup = null" />
+          <UButton color="warning" icon="i-lucide-undo-2" label="Undo the restore" @click="undoGroup" />
         </div>
       </template>
     </UModal>

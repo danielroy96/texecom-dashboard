@@ -25,6 +25,9 @@ const confirming = ref(false)
 const restoring = ref(false)
 const progress = ref({ done: 0, of: 0 })
 const stopped = ref<string | null>(null)
+// The last restore's journal group, while it can be undone as a whole.
+const lastRestore = ref<{ group: string, count: number } | null>(null)
+const undoingRestore = ref(false)
 
 onMounted(async () => {
   try {
@@ -154,15 +157,18 @@ async function restore() {
   const items = chosen.value
   restoring.value = true
   stopped.value = null
+  lastRestore.value = null
   progress.value = { done: 0, of: items.length }
+  let group: string | undefined
   try {
     for (let i = 0; i < items.length; i += 5) {
       const chunk = items.slice(i, i + 5).map(({ resource, number, values, expect }) => ({ resource, number, values, expect }))
       try {
-        await api('backups/restore', {
+        const res = await api<{ group?: string }>('backups/restore', {
           method: 'POST',
-          body: { plan: chunk, confirm_risk: riskAccepted.value },
+          body: { plan: chunk, confirm_risk: riskAccepted.value, group },
         })
+        group = res.group ?? group
         progress.value.done += chunk.length
       }
       catch (err) {
@@ -170,6 +176,8 @@ async function restore() {
           ? err.data.done.length
           : 0
         progress.value.done += done
+        if (err instanceof ApiError && typeof err.data.group === 'string')
+          group = err.data.group
         throw err
       }
     }
@@ -193,6 +201,44 @@ async function restore() {
   }
   finally {
     restoring.value = false
+    savedAt.value = Date.now()
+    if (group && progress.value.done)
+      lastRestore.value = { group, count: progress.value.done }
+  }
+}
+
+/** Puts back what the panel held before the last restore, newest change first. */
+async function undoRestore() {
+  if (!lastRestore.value)
+    return
+  undoingRestore.value = true
+  try {
+    const res = await api<{ undone: unknown[] }>('writes/undo-group', {
+      method: 'POST',
+      body: { group: lastRestore.value.group },
+    })
+    toast.add({ title: `Restore undone: ${res.undone.length} ${res.undone.length === 1
+      ? 'item'
+      : 'items'} put back as they were`, color: 'success', icon: 'i-lucide-undo-2' })
+    lastRestore.value = null
+  }
+  catch (err) {
+    // A stopped undo reports what it had undone as done: [{ undone: [...] }].
+    const first = err instanceof ApiError && Array.isArray(err.data.done)
+      ? err.data.done[0] as { undone?: unknown[] } | undefined
+      : undefined
+    const done = first?.undone?.length ?? 0
+    toast.add({
+      title: done
+        ? `Undo stopped after ${done}`
+        : 'Not undone',
+      description: `${explainError(err)} The rest can be undone one by one in Settings history.`,
+      color: 'error',
+      icon: 'i-lucide-circle-x',
+    })
+  }
+  finally {
+    undoingRestore.value = false
     savedAt.value = Date.now()
   }
 }
@@ -257,6 +303,15 @@ async function restore() {
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't compare" :description="error" />
     <UAlert v-if="stopped" color="error" variant="subtle" icon="i-lucide-circle-x" title="Not all put back" :description="stopped" />
+    <UAlert
+      v-if="lastRestore"
+      color="neutral"
+      variant="subtle"
+      icon="i-lucide-undo-2"
+      :title="`${lastRestore.count} ${lastRestore.count === 1 ? 'item' : 'items'} put back from the backup`"
+      description="Undo puts every one back as the panel had it, as long as nothing has changed them since."
+      :actions="[{ label: 'Undo this restore', color: 'neutral', variant: 'outline', loading: undoingRestore, onClick: undoRestore }]"
+    />
 
     <UCard v-if="result">
       <template #header>

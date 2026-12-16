@@ -8,6 +8,7 @@ import type { Item, Resource } from '~/utils/types'
 const route = useRoute()
 const { schema, state } = usePanel()
 const UBadge = resolveComponent('UBadge')
+const UCheckbox = resolveComponent('UCheckbox')
 const { api } = useApi()
 const { current, find, savedAt } = useChanges()
 
@@ -18,6 +19,26 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const onlyInUse = ref(true)
 const selected = ref<Item | null>(null)
+// Items ticked for editing together.
+const ticked = ref(new Set<number>())
+const bulkOpen = ref(false)
+const tickedItems = computed(() => items.value.filter(i => ticked.value.has(i.number)))
+function tick(n: number, on: boolean) {
+  const next = new Set(ticked.value)
+  if (on)
+    next.add(n)
+  else
+    next.delete(n)
+  ticked.value = next
+}
+const canEdit = computed(() => !!resource.value?.fields.some(f => f.writable && f.kind !== 'text' && f.kind !== 'secret'))
+// "Add a user": the first one not in use, opened for editing.
+const free = computed(() => {
+  const inUse = view.value.inUse
+  return view.value.add && inUse && resource.value?.fields.some(f => f.writable)
+    ? items.value.find(i => !inUse(i.values) && !(resource.value?.key === 'users' && i.number <= 1))
+    : undefined
+})
 const filter = ref('')
 // When nothing on the page has been checked against the panel, say so once (it's read-only).
 const unconfirmed = computed(() => !!resource.value && resource.value.fields.every(f => f.status === 'inferred'))
@@ -54,6 +75,7 @@ async function load(fresh = false) {
 watch(resource, () => {
   items.value = []
   selected.value = null
+  ticked.value = new Set()
   filter.value = String(route.query.find ?? '')
   void load()
 }, { immediate: true })
@@ -76,6 +98,26 @@ const columns = computed<TableColumn<Item>[]>(() => {
   if (!r)
     return []
   return [
+    ...(canEdit.value
+      ? [
+          {
+            id: 'pick',
+            header: '',
+            meta: {
+              class: { td: 'w-8' },
+            },
+            cell: ({ row }: { row: { original: Item } }) => h('span', {
+              onClick: (e: Event) => e.stopPropagation(),
+            }, [
+              h(UCheckbox, {
+                'modelValue': ticked.value.has(row.original.number),
+                'aria-label': `Choose ${itemTitle(r, row.original.number, row.original.values)}`,
+                'onUpdate:modelValue': (v: boolean | 'indeterminate') => tick(row.original.number, v === true),
+              }),
+            ]),
+          },
+        ]
+      : []),
     r.names
       ? {
           id: 'name',
@@ -145,6 +187,9 @@ const editorOpen = computed({
       <template #actions>
         <UInput v-if="single || filter" v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-48" aria-label="Find a setting" />
         <USwitch v-if="view.inUse && !single" v-model="onlyInUse" :label="view.inUseLabel" />
+        <UButton v-if="ticked.size > 1" icon="i-lucide-pencil" :label="`Edit ${ticked.size} together`" @click="bulkOpen = true" />
+        <UButton v-if="ticked.size" color="neutral" variant="ghost" label="Clear" @click="ticked = new Set()" />
+        <UButton v-if="free && !ticked.size" icon="i-lucide-plus" :label="view.add" @click="selected = free" />
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
       </template>
     </PageHeader>
@@ -197,6 +242,16 @@ const editorOpen = computed({
         @select="(_e: Event, row: { original: Item }) => (selected = row.original)"
       />
     </UCard>
+
+    <USlideover
+      v-model:open="bulkOpen"
+      :title="`${tickedItems.length} ${resource.label.toLowerCase()} together`"
+      description="Changes are staged until you review and send them."
+    >
+      <template #body>
+        <BulkEditor v-if="bulkOpen" :resource="resource" :items="tickedItems" />
+      </template>
+    </USlideover>
 
     <USlideover
       v-model:open="editorOpen"

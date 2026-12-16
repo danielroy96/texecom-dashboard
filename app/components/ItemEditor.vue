@@ -144,6 +144,10 @@ function applyPreset(p: Preset) {
         </div>
       </template>
     </UCollapsible>
+    <p v-if="anyWritable && !filter" class="text-xs text-muted">
+      Back to factory settings: compare with Wintex's default file in
+      <NuxtLink to="/backups" class="text-primary">Backup and restore</NuxtLink>, then put back just what you choose.
+    </p>
     <p v-if="!groups.length && !details.length" class="py-8 text-center text-sm text-muted">
       No settings match “{{ filter }}”.
     </p>

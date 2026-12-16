@@ -135,6 +135,19 @@ describe('backups', () => {
     expect(route.body!({ plan, by: 'x', confirm_risk: 'yes' }, 'Dan', match)).toEqual({ plan, by: 'Dan', confirm_risk: false })
     expect(route.log!({ plan, confirm_risk: true }, 'Dan', match)).toBe('Dan puts back 1 item from a backup (risk confirmed)')
     expect(() => route.body!({ plan: 'all' }, 'Dan', match)).toThrow()
+    // A later part of a long restore keeps the first part's group, and only a restore group.
+    expect(route.body!({ plan, group: 'restore-17' }, 'Dan', match)).toEqual({
+      plan,
+      by: 'Dan',
+      confirm_risk: false,
+      group: 'restore-17',
+    })
+    expect(route.body!({ plan, group: 'other' }, 'Dan', match)).toEqual({ plan, by: 'Dan', confirm_risk: false })
+  })
+  it('undoes a whole restore by its group only', () => {
+    const { route, match } = findRoute('POST', 'writes/undo-group')!
+    expect(route.body!({ group: 'restore-17', extra: 1 }, 'Dan', match)).toEqual({ group: 'restore-17', by: 'Dan' })
+    expect(() => route.body!({ group: '../x' }, 'Dan', match)).toThrow()
   })
 })
 

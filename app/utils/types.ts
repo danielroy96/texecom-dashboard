@@ -322,6 +322,8 @@ export interface WriteEntry {
   by?: string
   /** This write put another one back. */
   undo_of?: number
+  /** Writes made together (a restore's), undone together. */
+  group?: string
   /** A user code: no bytes are kept, and it can't be undone. */
   secret?: boolean
   /** How it went: "sent", or "failed" (with `error`), so never made. Missing on older entries. */
