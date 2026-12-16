@@ -15,13 +15,22 @@ const { info } = usePanel()
 const data = ref<Tests | null>(null)
 const error = ref<string | null>(null)
 
+// Starting or stopping a test moves `epoch` on. A load that went out before then answers with
+// the test as it was (on the real panel a load can take seconds while a test stops), so its
+// answer is dropped instead of bringing back a test that's over.
+let epoch = 0
 async function load() {
+  const asked = epoch
   try {
-    data.value = await api<Tests>('tests')
+    const got = await api<Tests>('tests')
+    if (asked !== epoch)
+      return
+    data.value = got
     error.value = null
   }
   catch (err) {
-    error.value = (err as Error).message
+    if (asked === epoch)
+      error.value = (err as Error).message
   }
 }
 
@@ -83,6 +92,7 @@ async function startTest() {
       },
     })
     // Show it running at once, from the start's own answer; the next poll catches up.
+    epoch++
     if (data.value)
       data.value = { ...data.value, running: res.run }
     choosing.value = null
@@ -105,6 +115,15 @@ async function stopTest() {
   stopping.value = true
   try {
     const res = await api<{ ok: boolean, run: TestRun }>('tests/stop', { method: 'POST', body: {} })
+    // Over, from the stop's own answer.
+    epoch++
+    if (data.value) {
+      data.value = {
+        ...data.value,
+        running: null,
+        runs: [res.run, ...data.value.runs],
+      }
+    }
     if (!res.ok) {
       toast.add({
         color: 'error',
