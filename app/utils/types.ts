@@ -181,17 +181,17 @@ export interface SystemTest {
   loud: boolean
   default_seconds: number
   max_seconds: number
-  /** How it runs here: "panel", the panel's own test command; "keypad", the user menu. */
-  methods: Array<'panel' | 'keypad'>
   /** An output test's outputs, with what each is programmed to do. */
   outputs?: Array<{ number: number, label: string, function?: string }>
 }
 
-/** A run of a test from the app: with the keypad, what each screen showed, never the keys. */
+/**
+ * A run of a test from the app. Runs from before the tests used the panel's test command alone
+ * may have a method, the user whose code it was, and the keypad screens they saw.
+ */
 export interface TestRun {
   test: string
   label: string
-  /** "panel" for the panel's test command; absent, the keypad. */
   method?: string
   outputs?: number[]
   by?: string
@@ -204,7 +204,7 @@ export interface TestRun {
   result?: string
   message?: string
   stopped_by?: string
-  screens: Array<{ step: string, lines: [string, string], at: string }>
+  screens?: Array<{ step: string, lines: [string, string], at: string }>
 }
 
 /** GET /v1/tests. */

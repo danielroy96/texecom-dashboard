@@ -203,12 +203,11 @@ export const ROUTES: Route[] = [
       : 'reinstates'} zone ${m[1]}`,
   },
   {
-    // The panel's own tests: the service picks the panel's test command where it has one. The
-    // output tests take the outputs to switch on.
+    // The panel's own tests, with the panel's test command: no code. The output tests take the
+    // outputs to switch on.
     method: 'POST',
     path: /^tests\/([a-z_]+)\/start$/,
     body: (s, by) => ({
-      code: text(s.code, 'Enter a code'),
       seconds: typeof s.seconds === 'number'
         ? s.seconds
         : undefined,

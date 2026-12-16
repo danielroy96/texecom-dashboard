@@ -55,11 +55,6 @@ describe('the gateway route table', () => {
       ],
       [
         'POST',
-        'tests/bell/start',
-        { code: '9876', seconds: 30 },
-      ],
-      [
-        'POST',
         'users/5/code',
         { code: '9876', authority: '9876' },
       ],
@@ -69,11 +64,10 @@ describe('the gateway route table', () => {
     }
   })
 
-  it('starts the panel\'s tests with outputs, and says which', () => {
+  it('starts the panel\'s tests with outputs, and no code, and says which', () => {
     const speaker = findRoute('POST', 'tests/speaker/start')!
     expect(speaker.route.body!({ code: '9876', volume: 3, method: 'keypad' }, 'Dan', speaker.match))
       .toEqual({
-        code: '9876',
         seconds: undefined,
         outputs: undefined,
         by: 'Dan',
@@ -81,11 +75,9 @@ describe('the gateway route table', () => {
     expect(speaker.route.log!({ code: '9876', volume: 3 }, 'Dan', speaker.match)).toBe('Dan starts the speaker test')
     const digi = findRoute('POST', 'tests/digi_outputs/start')!
     expect(digi.route.body!({
-      code: '9876',
       outputs: [2, 8],
     }, 'Dan', digi.match).outputs).toEqual([2, 8])
     expect(digi.route.log!({
-      code: '9876',
       outputs: [2, 8],
     }, 'Dan', digi.match)).toBe('Dan starts the digi outputs test (outputs 2, 8)')
     for (const outputs of [
@@ -95,7 +87,7 @@ describe('the gateway route table', () => {
       ['1'],
       'all',
     ])
-      expect(() => digi.route.body!({ code: '9876', outputs }, 'Dan', digi.match)).toThrow('Which outputs?')
+      expect(() => digi.route.body!({ outputs }, 'Dan', digi.match)).toThrow('Which outputs?')
   })
 
   it('refuses a body of the wrong shape', () => {

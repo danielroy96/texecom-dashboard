@@ -2,12 +2,12 @@
 import type { SystemTest, TestRun, Tests } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
 
-// The panel's own tests (alarm roadmap 16), with a user's code (one with System Tests). The bell,
-// strobe, speaker, panel outputs and digi outputs tests use the panel's own test command, which
-// sets what the keypad's System Tests sets, so no key is pressed; the walk test still goes through
-// the user menu at the panel's virtual keypad, shown live as it goes. A test stops when you stop
-// it, when its time is up, or if an area is set. Soak test is shown read-only: which zones go on
-// test, for how long, and any failures; it's started at a keypad (Engineer Utils).
+// The panel's own tests (alarm roadmap 16): the bell, strobe, speaker, panel outputs and digi
+// outputs tests, which the alarm service runs with the panel's own test command (it sets what the
+// keypad's System Tests sets; no code, no keys). A test stops when you stop it, when its time is
+// up, or if an area is set. Soak test is shown read-only: which zones go on test, for how long,
+// and any failures; it's started at a keypad (Engineer Utils). The walk test is the Walk test
+// page.
 
 const { api } = useApi()
 const { info } = usePanel()
@@ -39,59 +39,53 @@ const enabled = computed(() => data.value?.enabled ?? info.value?.controls?.test
 // ------------------------------------------------------------------ starting
 
 const choosing = ref<SystemTest | null>(null)
-const code = ref('')
 const seconds = ref(30)
 const outputs = ref<number[]>([])
 const here = ref(false)
 const busy = ref(false)
 const startError = ref<string | null>(null)
-const failedRun = ref<TestRun | null>(null)
-const lockout = useCodeLockout()
 const now = useNow()
 
 function choose(t: SystemTest) {
   choosing.value = t
-  code.value = ''
   seconds.value = t.default_seconds
   outputs.value = []
   here.value = false
   startError.value = null
-  failedRun.value = null
 }
 
 function explain(err: unknown): string {
-  lockout.note(err)
-  if (errorCode(err) === 'not_started' && err instanceof ApiError)
-    failedRun.value = (err.data.run as TestRun) ?? null
+  const run = errorCode(err) === 'not_started' && err instanceof ApiError
+    ? err.data.run as TestRun | undefined
+    : undefined
   return explainError(err, {
-    wrong_code: 'That code can\'t run tests (the user needs System Tests in their config).',
     not_unset: 'Tests only run while every area is unset.',
-    not_started: choosing.value?.methods[0] === 'panel'
-      ? 'The panel didn\'t show the test running, so it was stopped again.'
-      : 'The keypad didn\'t show what was expected, so the test wasn\'t started and the keypad was taken back to its idle screen. Its screens are below.',
+    not_started: `The panel didn't show the test running, so it was stopped again.${run?.message
+      ? ` (${run.message})`
+      : ''}`,
   })
 }
 
 async function startTest() {
   const t = choosing.value
-  if (!t || !/^\d{4,6}$/.test(code.value) || (t.outputs && !outputs.value.length))
+  if (!t || (t.outputs && !outputs.value.length))
     return
   busy.value = true
   startError.value = null
-  failedRun.value = null
   try {
-    await api(`tests/${t.key}/start`, {
+    const res = await api<{ ok: boolean, run: TestRun }>(`tests/${t.key}/start`, {
       method: 'POST',
       body: {
-        code: code.value,
         seconds: seconds.value,
         outputs: t.outputs
           ? [...outputs.value].sort((a, b) => a - b)
           : undefined,
       },
     })
+    // Show it running at once, from the start's own answer; the next poll catches up.
+    if (data.value)
+      data.value = { ...data.value, running: res.run }
     choosing.value = null
-    await load()
     clearTimeout(timer)
     timer = setTimeout(poll, 2000)
   }
@@ -99,7 +93,6 @@ async function startTest() {
     startError.value = explain(err)
   }
   finally {
-    code.value = ''
     busy.value = false
   }
 }
@@ -116,9 +109,7 @@ async function stopTest() {
       toast.add({
         color: 'error',
         icon: 'i-lucide-triangle-alert',
-        title: res.run.method === 'panel'
-          ? 'Check the panel'
-          : 'Check the keypad',
+        title: 'Check the panel',
         description: res.run.message,
       })
     }
@@ -141,16 +132,8 @@ const startedText = computed(() => {
   const r = running.value
   if (!r)
     return ''
-  const parts = [`Started ${when(r.started)}`]
-  if (r.method === 'panel')
-    parts.push('with the panel\'s test command')
-  if (r.user) {
-    parts.push(`${r.method === 'panel'
-      ? 'and'
-      : 'with'} ${r.user}'s code`)
-  }
-  return `${parts.join(' ')}${r.by
-    ? `, by ${r.by}`
+  return `Started ${when(r.started)}${r.by
+    ? ` by ${r.by}`
     : ''}.`
 })
 
@@ -244,7 +227,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
     <PageHeader
       title="System tests"
       icon="i-lucide-bell-ring"
-      description="The panel's own tests, as in the keypad's user menu (System Tests and Walk Test), with a user's code. The alarm service starts and stops them with the panel's own test command; the walk test it steps through on the panel's keypad, checking the screen before each key. Each test stops when you stop it, when its time is up, or if an area is set."
+      description="The panel's own tests, as in a keypad's System Tests menu. The alarm service starts and stops them with the panel's test command. Each test stops when you stop it, when its time is up, or if an area is set. For a walk test, use the Walk test page."
     />
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't load the tests" :description="error" />
@@ -254,10 +237,8 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
       variant="subtle"
       icon="i-lucide-lock"
       title="Tests from the app are turned off"
-      description="Running tests from this app is turned off in the alarm service's settings. Until it's on, use a keypad: code, Menu, Yes, then 4 (System Tests) or 5 (Walk Test)."
+      description="Running tests from this app is turned off in the alarm service's settings. Until it's on, use a keypad: code, Menu, Yes, then 4 (System Tests)."
     />
-
-    <KeypadCard />
 
     <UCard v-if="running" :ui="{ root: 'ring-2 ring-warning' }">
       <template #header>
@@ -276,12 +257,6 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
           <UButton color="error" size="lg" icon="i-lucide-square" label="Stop" :loading="stopping" @click="stopTest" />
         </div>
       </template>
-      <ol v-if="running.screens.length" class="space-y-1 font-mono text-xs">
-        <li v-for="(s, i) in running.screens" :key="i" class="flex gap-3">
-          <span class="w-20 shrink-0 text-muted">{{ s.step }}</span>
-          <span class="whitespace-pre">{{ s.lines[0] }} / {{ s.lines[1] }}</span>
-        </li>
-      </ol>
     </UCard>
 
     <UCard v-if="data">
@@ -306,9 +281,6 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
                 {{ o.number }}: {{ o.function || 'not known' }}
               </li>
             </ul>
-            <p v-if="!t.methods.includes('panel')" class="mt-1 text-xs text-muted">
-              Runs through the keypad's menu.
-            </p>
           </div>
           <UButton
             color="neutral"
@@ -380,7 +352,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
             <p v-if="r.message" class="mt-1 text-sm text-warning">
               {{ r.message }}
             </p>
-            <ol v-if="r.screens.length" class="mt-2 space-y-1 font-mono text-xs">
+            <ol v-if="r.screens?.length" class="mt-2 space-y-1 font-mono text-xs">
               <li v-for="(s, j) in r.screens" :key="j" class="flex gap-3">
                 <span class="w-20 shrink-0 text-muted">{{ s.step }}</span>
                 <span class="whitespace-pre">{{ s.lines[0] }} / {{ s.lines[1] }}</span>
@@ -394,7 +366,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
     <UModal
       :open="choosing !== null"
       :title="choosing ? `Start the ${choosing.label.toLowerCase()}` : ''"
-      description="Enter a user's code with System Tests, as at a keypad."
+      description="The alarm service starts it with the panel's test command."
       @update:open="v => { if (!v) choosing = null }"
     >
       <template #body>
@@ -420,7 +392,6 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
           <UFormField label="Run for">
             <USelect v-model="seconds" :items="durations(choosing)" class="w-full" />
           </UFormField>
-          <CodeInput v-model="code" autofocus />
           <UCheckbox v-if="outsideNow" v-model="here" label="I know this is heard outside, by the neighbours too." />
           <UAlert
             v-if="startError"
@@ -429,15 +400,6 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
             icon="i-lucide-circle-x"
             :description="startError"
           />
-          <ol v-if="failedRun?.screens.length" class="space-y-1 font-mono text-xs">
-            <li v-for="(s, j) in failedRun.screens" :key="j" class="flex gap-3">
-              <span class="w-20 shrink-0 text-muted">{{ s.step }}</span>
-              <span class="whitespace-pre">{{ s.lines[0] }} / {{ s.lines[1] }}</span>
-            </li>
-          </ol>
-          <p class="text-xs text-muted">
-            The alarm service checks the code against the panel's users and never sends it anywhere else. Three wrong codes lock this out for a while.
-          </p>
         </form>
       </template>
       <template #footer>
@@ -448,7 +410,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
             icon="i-lucide-play"
             label="Start"
             :loading="busy"
-            :disabled="code.length < 4 || lockout.left.value > 0 || (outsideNow && !here) || (!!choosing?.outputs && !outputs.length)"
+            :disabled="(outsideNow && !here) || (!!choosing?.outputs && !outputs.length)"
             @click="startTest"
           />
         </div>
