@@ -65,7 +65,7 @@ const unused = computed(() => {
 const showAllHelp = ref(false)
 const shortHelp = computed(() => {
   const h = props.field.help ?? ''
-  const cut = h.search(/[.:]\s/)
+  const cut = h.search(/\.\s/) // the end of the first sentence
   return h.length > 160 && cut > 0 && cut < h.length - 2
     ? h.slice(0, cut + 1)
     : null

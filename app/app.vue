@@ -13,11 +13,14 @@ watch(() => auth.status.value, (s) => {
     void panel.start()
   }
   else {
-    // Signed out (or the sign-in ended): nothing of the panel stays on screen or in memory.
+    // Not signed in (yet, or any more): nothing of the panel stays on screen or in memory.
     panel.stop()
     fitted.reset()
-    discard()
     reviewing.value = false
+    // Staged changes survive a reload (the sign-in is checked again first), but not a sign-out
+    // or a refused sign-in.
+    if (s === 'signed-out' || s === 'forbidden')
+      discard()
   }
 })
 

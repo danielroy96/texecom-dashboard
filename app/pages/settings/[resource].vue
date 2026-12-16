@@ -141,8 +141,11 @@ const columns = computed<TableColumn<Item>[]>(() => {
       id: f!.key,
       header,
       cell: ({ row }: { row: { original: Item } }) => {
-        if (!applies(f!, row.original.values))
-          return '—'
+        if (!applies(f!, row.original.values)) {
+          return f!.key === 'wiring' && row.original.values.wireless === true
+            ? 'Wireless'
+            : '—'
+        }
         const shownValue = formatValue(f!, current(r.key, row.original, f!.key))
         const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
         return staged

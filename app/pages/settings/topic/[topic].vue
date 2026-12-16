@@ -18,6 +18,10 @@ const parts = computed(() => (topic.value?.parts ?? [])
   }))
   .filter((p): p is { resource: Resource, sections: string[] } => !!p.resource
     && p.resource.fields.some(f => p.sections.includes(f.section ?? ''))))
+// While finding a setting, only the parts that have it.
+const shownParts = computed(() => filter.value
+  ? parts.value.filter(p => p.resource.fields.some(f => p.sections.includes(f.section ?? '') && matches(f, filter.value)))
+  : parts.value)
 const items = ref<Record<string, Item>>({})
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -68,7 +72,7 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
 
-    <UCard v-for="part in parts" :key="part.resource.key">
+    <UCard v-for="part in shownParts" :key="part.resource.key">
       <template #header>
         <div class="flex items-baseline justify-between gap-2">
           <span class="text-xs text-muted">From {{ part.resource.label }}</span>
