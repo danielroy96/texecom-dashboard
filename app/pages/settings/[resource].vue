@@ -60,6 +60,8 @@ watch(resource, () => {
 watch(savedAt, () => load(true)) // show what the panel now holds
 
 const single = computed(() => resource.value?.count === 1)
+// An area's options (kept per option, as lists of areas) get a tab on the area's own page.
+const hasAreaOptions = computed(() => !!schema.value?.resources.some(r => r.key === 'area_options'))
 const shown = computed(() => {
   const inUse = view.value.inUse
   return onlyInUse.value && inUse
@@ -184,7 +186,19 @@ const editorOpen = computed({
       description="Changes are staged until you review and send them."
     >
       <template #body>
-        <ItemEditor v-if="selected" :resource="resource" :item="selected" />
+        <UTabs
+          v-if="selected && resource.key === 'areas' && hasAreaOptions"
+          :items="[{ label: 'Area', slot: 'area' as const }, { label: 'Options', slot: 'options' as const }]"
+          variant="link"
+        >
+          <template #area>
+            <ItemEditor :resource="resource" :item="selected" class="pt-4" />
+          </template>
+          <template #options>
+            <AreaOptions :area="selected.number" class="pt-4" />
+          </template>
+        </UTabs>
+        <ItemEditor v-else-if="selected" :resource="resource" :item="selected" />
       </template>
     </USlideover>
   </div>

@@ -41,7 +41,9 @@ export function applies(field: Field, values: Values) {
 }
 
 export function areaLetter(n: number) {
-  return String.fromCharCode(64 + n)
+  return n <= 26
+    ? String.fromCharCode(64 + n)
+    : String(n) // the Elite 640's areas past Z
 }
 
 /** Per resource: where it sits in the navigation, the table's columns, what counts as in use. */
@@ -56,13 +58,159 @@ export interface ResourceView {
   title: (n: number, v: Values) => string
 }
 
-export type NavGroup = 'Detection' | 'People' | 'Devices' | 'System'
+// The sidebar's sections, by task rather than by the panel's menus: what someone wants to do
+// ("make the bell quieter") finds its section without knowing the keypad's menu numbers. The
+// panel-wide lists (System timers, config and options) are split across them by topic (TOPICS),
+// and kept whole, in the manual's order, under Panel.
+export type NavGroup = 'Zones' | 'Areas' | 'People' | 'Devices' | 'Bells and sounds'
+  | 'Detection and arming' | 'Schedules' | 'Communications' | 'Panel'
 export const NAV_GROUPS: NavGroup[] = [
-  'Detection',
+  'Zones',
+  'Areas',
   'People',
   'Devices',
-  'System',
+  'Bells and sounds',
+  'Detection and arming',
+  'Schedules',
+  'Communications',
+  'Panel',
 ]
+
+/** A page gathering one topic's settings from the panel-wide lists, by their sections. */
+export interface Topic {
+  label: string
+  group: NavGroup
+  icon: string
+  description: string
+  parts: Array<{ resource: string, sections: string[] }>
+}
+
+export const TOPICS: Record<string, Topic> = {
+  bells: {
+    label: 'Bells and sounders',
+    group: 'Bells and sounds',
+    icon: 'i-lucide-bell',
+    description: 'How long the bell rings and when, the panel\'s speaker and volumes, and how many alarms before a zone stops sounding. Each area\'s own bell delay and duration are on its page under Areas.',
+    parts: [
+      {
+        resource: 'system_timers',
+        sections: ['Bells and alarms'],
+      },
+      {
+        resource: 'system_config',
+        sections: ['Bells and sounders'],
+      },
+      {
+        resource: 'system_options',
+        sections: ['Panel speaker', 'Alarms'],
+      },
+    ],
+  },
+  zone_rules: {
+    label: 'Zone behaviour',
+    group: 'Detection and arming',
+    icon: 'i-lucide-radar',
+    description: 'Panel-wide rules for zones: double knock and beam pair windows, soak test, response times, and what counts as a fault.',
+    parts: [
+      {
+        resource: 'system_timers',
+        sections: ['Zones'],
+      },
+      {
+        resource: 'system_config',
+        sections: ['Zones'],
+      },
+    ],
+  },
+  arming: {
+    label: 'Arming and omitting',
+    group: 'Detection and arming',
+    icon: 'i-lucide-shield-check',
+    description: 'How arming finishes, what can be omitted, and the code and lockout rules.',
+    parts: [
+      {
+        resource: 'system_timers',
+        sections: ['Arming'],
+      },
+      {
+        resource: 'system_config',
+        sections: ['Omitting and arming', 'Security'],
+      },
+    ],
+  },
+  clock: {
+    label: 'Clock',
+    group: 'Schedules',
+    icon: 'i-lucide-clock',
+    description: 'Summer time and the clock\'s adjustment.',
+    parts: [
+      {
+        resource: 'system_config',
+        sections: ['Clock'],
+      },
+      {
+        resource: 'system_options',
+        sections: ['Clock'],
+      },
+    ],
+  },
+  reporting: {
+    label: 'Reporting',
+    group: 'Communications',
+    icon: 'i-lucide-send',
+    description: 'What the panel reports and when, panel-wide.',
+    parts: [
+      {
+        resource: 'system_timers',
+        sections: ['Communications'],
+      },
+      {
+        resource: 'system_config',
+        sections: ['Reporting'],
+      },
+      {
+        resource: 'system_options',
+        sections: ['Communications'],
+      },
+    ],
+  },
+  device_rules: {
+    label: 'Output and wireless timers',
+    group: 'Devices',
+    icon: 'i-lucide-timer',
+    description: 'Panel-wide timings for outputs and wireless devices.',
+    parts: [
+      {
+        resource: 'system_timers',
+        sections: ['Outputs', 'Wireless'],
+      },
+      {
+        resource: 'system_config',
+        sections: ['Wireless'],
+      },
+    ],
+  },
+  keypads_power: {
+    label: 'Keypads and power',
+    group: 'Panel',
+    icon: 'i-lucide-battery-medium',
+    description: 'Panel-wide keypad behaviour, mains and battery, the service reminder and the rest.',
+    parts: [
+      {
+        resource: 'system_timers',
+        sections: ['Keypads', 'Power and service'],
+      },
+      {
+        resource: 'system_config',
+        sections: ['Keypads', 'Power', 'Other'],
+      },
+      {
+        resource: 'system_options',
+        sections: ['Monitor hardware'],
+      },
+    ],
+  },
+}
 
 function named(noun: string) {
   return (n: number, v: Values) => v.name
@@ -72,7 +220,7 @@ function named(noun: string) {
 
 export const VIEWS: Record<string, ResourceView> = {
   zones: {
-    group: 'Detection',
+    group: 'Zones',
     icon: 'i-lucide-door-open',
     description: 'Detectors and contacts: what each one is, which areas it guards, and how it behaves.',
     columns: [
@@ -87,7 +235,7 @@ export const VIEWS: Record<string, ResourceView> = {
     title: named('Zone'),
   },
   areas: {
-    group: 'Detection',
+    group: 'Areas',
     icon: 'i-lucide-map',
     description: 'The parts of the building that arm and disarm together: how they arm, and their delays and bells.',
     columns: [
@@ -102,14 +250,14 @@ export const VIEWS: Record<string, ResourceView> = {
       : `Area ${areaLetter(n)}`,
   },
   area_options: {
-    group: 'Detection',
+    group: 'Areas',
     icon: 'i-lucide-sliders-horizontal',
     description: 'Which areas each option applies to, as on the keypad\'s Area options menu.',
     columns: [],
     title: () => 'Area options',
   },
   suites: {
-    group: 'Detection',
+    group: 'Areas',
     icon: 'i-lucide-layers',
     description: 'Groups of areas that arm together with one choice, such as everything but the bedrooms at night.',
     columns: [
@@ -184,28 +332,28 @@ export const VIEWS: Record<string, ResourceView> = {
     title: n => `Output ${n}`,
   },
   system_timers: {
-    group: 'System',
+    group: 'Panel',
     icon: 'i-lucide-timer',
     description: 'Delays and durations for the whole panel, numbered as on the keypad\'s System timers menu.',
     columns: [],
     title: () => 'System timers',
   },
   system_config: {
-    group: 'System',
+    group: 'Panel',
     icon: 'i-lucide-toggle-right',
     description: 'Two-way choices for how the whole panel behaves, numbered as on the keypad\'s System config menu.',
     columns: [],
     title: () => 'System config',
   },
   system_options: {
-    group: 'System',
+    group: 'Panel',
     icon: 'i-lucide-settings-2',
     description: 'Volumes, alarm limits, the clock and the panel\'s speaker.',
     columns: [],
     title: () => 'System options',
   },
   control_timers: {
-    group: 'System',
+    group: 'Schedules',
     icon: 'i-lucide-alarm-clock',
     description: 'Two on and off times a day for each timer, which can arm and disarm areas, lock users out and switch outputs.',
     columns: [
@@ -219,7 +367,7 @@ export const VIEWS: Record<string, ResourceView> = {
     title: n => `Control timer ${n}`,
   },
   holidays: {
-    group: 'System',
+    group: 'Schedules',
     icon: 'i-lucide-calendar-off',
     description: 'Days the control timers don\'t run, such as bank holidays.',
     columns: [
@@ -234,21 +382,21 @@ export const VIEWS: Record<string, ResourceView> = {
       : `Holiday ${n}`,
   },
   messages: {
-    group: 'System',
+    group: 'Panel',
     icon: 'i-lucide-message-square-text',
     description: 'The text the keypads show.',
     columns: [],
     title: () => 'Text',
   },
   comms: {
-    group: 'System',
+    group: 'Communications',
     icon: 'i-lucide-phone',
     description: 'How the panel reports to an alarm receiving centre or sends texts. Only used with a communicator fitted.',
     columns: [],
     title: () => 'Communications',
   },
   arcs: {
-    group: 'System',
+    group: 'Communications',
     icon: 'i-lucide-radio-tower',
     description: 'The alarm receiving centres the panel reports to: numbers, protocol and what each is sent. Only used with a communicator fitted.',
     columns: [
@@ -263,7 +411,9 @@ export const VIEWS: Record<string, ResourceView> = {
 
 export function viewFor(key: string): ResourceView {
   return VIEWS[key] ?? {
-    group: 'System',
+    group: key.endsWith('_reports')
+      ? 'Communications'
+      : 'Panel',
     icon: 'i-lucide-settings',
     description: '',
     columns: [],

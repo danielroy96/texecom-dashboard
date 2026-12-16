@@ -4,13 +4,19 @@ import type { Item, Resource, Values } from '~/utils/types'
 // Every field of one item (a zone, a user...), in the manual's sections, editable where the
 // service allows. Edits go to the staged changes, not the panel.
 
-const props = defineProps<{ resource: Resource, item: Item, filter?: string }>()
+const props = defineProps<{
+  resource: Resource
+  item: Item
+  filter?: string
+  /** Only these sections (a topic page's part of a panel-wide list). */
+  only?: string[]
+}>()
 const { stage, current } = useChanges()
 const { clipboard, copy, canPaste, paste } = useCopy()
 const toast = useToast()
 const title = computed(() => itemTitle(props.resource, props.item.number, props.item.values))
 // Copying only helps when there's another one to paste onto.
-const anyWritable = computed(() => props.resource.count > 1 && props.resource.fields.some(f => f.writable && f.kind !== 'text'))
+const anyWritable = computed(() => !props.only && props.resource.count > 1 && props.resource.fields.some(f => f.writable && f.kind !== 'text'))
 
 function doCopy() {
   copy(props.resource, props.item, title.value)
@@ -44,6 +50,7 @@ const staged = computed(() => Object.fromEntries(props.resource.fields
 // A user's code has its own section (UserCode), which stays current after a change.
 const groups = computed(() => sections(props.resource.fields
   .filter(f => !(props.resource.key === 'users' && f.key === 'code'))
+  .filter(f => !props.only || props.only.includes(f.section ?? ''))
   .filter(f => applies(f, staged.value) && matches(f, props.filter ?? ''))))
 </script>
 
@@ -72,7 +79,7 @@ const groups = computed(() => sections(props.resource.fields
     </div>
     <UserCode v-if="resource.key === 'users'" :item="item" />
     <section v-for="group in groups" :key="group.name" class="space-y-5">
-      <h3 v-if="group.name && groups.length > 1" class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
+      <h3 v-if="group.name && (groups.length > 1 || only)" class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}
       </h3>
       <FieldControl

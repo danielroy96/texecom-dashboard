@@ -19,7 +19,8 @@ watch(() => auth.status.value, (s) => {
   }
 })
 
-// The settings in the manual's order, grouped: Detection, People, Devices, System, then logs.
+// The settings by task (NAV_GROUPS): each section's own settings, then its topic pages, which
+// gather the matching parts of the panel-wide lists. Then logs.
 const nav = computed(() => {
   const resources = panel.schema.value?.resources ?? []
   return [
@@ -36,6 +37,9 @@ const nav = computed(() => {
         icon: viewFor(r.key).icon,
         to: `/settings/${r.key}`,
       })),
+      ...Object.entries(TOPICS)
+        .filter(([, t]) => t.group === group && t.parts.some(p => resources.some(r => r.key === p.resource)))
+        .map(([slug, t]) => ({ label: t.label, icon: t.icon, to: `/settings/topic/${slug}` })),
     ]).filter(items => items.length > 1),
     [
       { label: 'Logs', type: 'label' as const },
