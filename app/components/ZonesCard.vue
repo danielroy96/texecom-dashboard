@@ -19,29 +19,6 @@ const zones = computed(() => Object.entries(state.value?.zones ?? {}).map(([n, z
 })))
 type Zone = (typeof zones.value)[number]
 
-function zoneBadge(z: Zone) {
-  if (z.condition === 'tamper' || z.condition === 'short')
-    return { label: 'Tamper', color: 'error' as const }
-  if (z.fault || z.masked || z.failed_test)
-    return { label: 'Fault', color: 'warning' as const }
-  if (z.bypassed)
-    return { label: 'Omitted', color: 'neutral' as const }
-  if (z.active) {
-    return {
-      label: z.type_name?.startsWith('Entry')
-        ? 'Open'
-        : 'Movement',
-      color: 'warning' as const,
-    }
-  }
-  return {
-    label: z.type_name?.startsWith('Entry')
-      ? 'Closed'
-      : 'Clear',
-    color: 'success' as const,
-  }
-}
-
 /** Whether every area the zone is in is unset. */
 function unset(z: Zone) {
   return Object.entries(state.value?.areas ?? {})
@@ -129,7 +106,7 @@ async function submit() {
               @click="start(z)"
             />
           </UTooltip>
-          <UBadge :color="zoneBadge(z).color" variant="subtle" :label="zoneBadge(z).label" />
+          <UBadge :color="zoneLiveBadge(z).color" variant="subtle" :label="zoneLiveBadge(z).label" />
         </div>
       </div>
     </div>

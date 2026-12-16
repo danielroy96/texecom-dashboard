@@ -25,12 +25,39 @@ const changes = ref<Change[]>([])
 // Bumped after a send saves anything, so pages showing settings read them again.
 const savedAt = ref(0)
 
+// Staged changes survive a reload of the tab (sessionStorage: this tab only, gone when it
+// closes; they hold settings, never codes). Closing the tab or leaving the app with changes
+// unsent asks first. Signing out discards them.
+const STORE = 'texecom-dashboard-changes'
+let kept = false
+function keep() {
+  if (kept || !import.meta.client)
+    return
+  kept = true
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STORE) ?? '[]')
+    if (Array.isArray(saved))
+      changes.value = saved
+  }
+  catch {
+    sessionStorage.removeItem(STORE)
+  }
+  watch(changes, c => c.length
+    ? sessionStorage.setItem(STORE, JSON.stringify(c))
+    : sessionStorage.removeItem(STORE), { deep: true })
+  window.addEventListener('beforeunload', (e) => {
+    if (changes.value.length)
+      e.preventDefault()
+  })
+}
+
 function keyOf(resource: string, number: number) {
   return `${resource}/${number}`
 }
 
 export function useChanges() {
   const { api } = useApi()
+  keep()
 
   const count = computed(() => changes.value.reduce((n, c) => n + Object.keys(c.after).length, 0))
 

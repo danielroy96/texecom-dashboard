@@ -56,6 +56,14 @@ export interface Resource {
   /** Item names, when items aren't simply numbered (output banks). */
   names?: string[]
   fields: Field[]
+  /** Named sets of values an item can be given in one go (the keypad's user types). */
+  presets?: Preset[]
+}
+
+export interface Preset {
+  name: string
+  help: string
+  values: Values
 }
 
 export interface LogInfo {

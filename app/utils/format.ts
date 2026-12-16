@@ -1,4 +1,4 @@
-import type { Field, FieldValue, Resource, StateSnapshot, SystemFlag, Values } from './types'
+import type { Field, FieldValue, Resource, StateSnapshot, SystemFlag, Values, ZoneState } from './types'
 
 /** A field's value in words, for tables and the review list. */
 export function formatValue(field: Field, value: FieldValue | undefined): string {
@@ -227,6 +227,7 @@ export const VIEWS: Record<string, ResourceView> = {
       ['name', 'Text'],
       ['type', 'Type'],
       ['areas', 'Areas'],
+      ['wiring', 'Wiring'],
       ['chime', 'Chime'],
       ['attributes_1', 'Attributes'],
     ],
@@ -687,4 +688,28 @@ export function sameValue(a: FieldValue | undefined, b: FieldValue | undefined) 
     return sa.every((v, i) => v === sb[i])
   }
   return a === b
+}
+
+/** A zone's live state as a badge: tamper, fault, omitted, open or clear. */
+export function zoneLiveBadge(z: ZoneState) {
+  if (z.condition === 'tamper' || z.condition === 'short')
+    return { label: 'Tamper', color: 'error' as const }
+  if (z.fault || z.masked || z.failed_test)
+    return { label: 'Fault', color: 'warning' as const }
+  if (z.bypassed)
+    return { label: 'Omitted', color: 'neutral' as const }
+  if (z.active) {
+    return {
+      label: z.type_name?.startsWith('Entry')
+        ? 'Open'
+        : 'Movement',
+      color: 'warning' as const,
+    }
+  }
+  return {
+    label: z.type_name?.startsWith('Entry')
+      ? 'Closed'
+      : 'Clear',
+    color: 'success' as const,
+  }
 }

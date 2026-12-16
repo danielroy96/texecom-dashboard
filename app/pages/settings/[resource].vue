@@ -6,7 +6,8 @@ import type { Item, Resource } from '~/utils/types'
 // item, and an editor for the one you pick.
 
 const route = useRoute()
-const { schema } = usePanel()
+const { schema, state } = usePanel()
+const UBadge = resolveComponent('UBadge')
 const { api } = useApi()
 const { current, find, savedAt } = useChanges()
 
@@ -107,6 +108,22 @@ const columns = computed<TableColumn<Item>[]>(() => {
           : shownValue
       },
     })),
+    // Zones: what each sees right now, as on the overview.
+    ...(r.key === 'zones'
+      ? [
+          {
+            id: 'live',
+            header: 'Now',
+            cell: ({ row }: { row: { original: Item } }) => {
+              const z = state.value?.zones[String(row.original.number)]
+              if (!z)
+                return '—'
+              const b = zoneLiveBadge(z)
+              return h(UBadge, { color: b.color, variant: 'subtle', label: b.label })
+            },
+          },
+        ]
+      : []),
   ]
 })
 

@@ -15,19 +15,75 @@ const props = defineProps<{
 const emit = defineEmits<{ change: [value: FieldValue] }>()
 
 const changed = computed(() => !sameValue(props.value, props.original))
-const options = computed(() => props.field.options?.map(o => ({ label: o.label, value: o.value })) ?? [])
+const { schema } = usePanel()
+const linked = useLinked()
+
+// An option's label with the name the panel gives it elsewhere: "A · Downstairs".
+function optionLabel(o: { value: number, label: string }) {
+  const link = props.field.option_names?.[String(o.value)]
+  const name = link
+    ? linked.value(link)
+    : undefined
+  return typeof name === 'string' && name.trim()
+    ? `${o.label} · ${name.trim()}`
+    : o.label
+}
+const options = computed(() => props.field.options?.map(o => ({
+  label: optionLabel(o),
+  value: o.value,
+})) ?? [])
 // UCheckboxGroup works in strings; the gateway in numbers.
 const bitmaskItems = computed(() => props.field.options?.map(o => ({
-  label: o.label,
+  label: optionLabel(o),
   value: String(o.value),
+  description: props.field.option_help?.[String(o.value)],
 })) ?? [])
+// What the chosen option does, for a list of choices.
+const chosenHelp = computed(() => props.field.kind === 'enum'
+  ? props.field.option_help?.[String(props.value)]
+  : undefined)
+
+// Whether a setting elsewhere leaves this one unused just now (an area's bell times while the
+// panel uses global ones), and where that setting is.
+const unused = computed(() => {
+  const u = props.field.used_if
+  if (!u)
+    return null
+  const now = linked.value(u)
+  if (now === undefined || sameValue(now, u.equals))
+    return null
+  const res = schema.value?.resources.find(r => r.key === u.resource)
+  const other = res?.fields.find(f => f.key === u.field)
+  if (!res || !other)
+    return null
+  return `Not used now: ${other.label}${other.ref
+    ? ` (${other.ref})`
+    : ''}, in ${res.label}, is ${formatValue(other, now)}.`
+})
+
+// Long help shows its first sentence, with More for the rest.
+const showAllHelp = ref(false)
+const shortHelp = computed(() => {
+  const h = props.field.help ?? ''
+  const cut = h.search(/[.:]\s/)
+  return h.length > 160 && cut > 0 && cut < h.length - 2
+    ? h.slice(0, cut + 1)
+    : null
+})
+
+// Common times, one click each, for timers.
+const CHIPS: Record<string, number[]> = {
+  s: [10, 20, 30, 45, 60, 120],
+  min: [1, 2, 3, 5, 10, 15, 20],
+}
+const chips = computed(() => (CHIPS[props.field.unit ?? ''] ?? [])
+  .filter(v => (props.field.min ?? 0) <= v && v <= (props.field.max ?? Infinity)))
 const bitmaskValue = computed(() => ((props.value as number[] | undefined) ?? []).map(String))
 </script>
 
 <template>
   <UFormField
     :label="field.label"
-    :description="field.help"
     :hint="field.kind === 'text' && field.writable ? `${field.size} characters` : undefined"
   >
     <template #label>
@@ -48,6 +104,22 @@ const bitmaskValue = computed(() => ((props.value as number[] | undefined) ?? []
         </UTooltip>
       </span>
     </template>
+    <template v-if="field.help" #description>
+      <span>{{ shortHelp && !showAllHelp ? shortHelp : field.help }}</span>
+      <UButton
+        v-if="shortHelp"
+        variant="link"
+        size="xs"
+        class="ml-1 p-0 align-baseline"
+        :label="showAllHelp ? 'Less' : 'More'"
+        @click="showAllHelp = !showAllHelp"
+      />
+    </template>
+
+    <p v-if="unused" class="mb-2 flex items-center gap-1.5 text-xs text-muted">
+      <UIcon name="i-lucide-info" class="size-3.5 shrink-0" />
+      {{ unused }}
+    </p>
 
     <div v-if="!field.writable" class="text-sm text-default">
       <UBadge v-if="field.kind === 'secret'" :color="value ? 'success' : 'neutral'" variant="subtle" :label="formatValue(field, value)" />
@@ -67,7 +139,7 @@ const bitmaskValue = computed(() => ((props.value as number[] | undefined) ?? []
       class="w-full"
       @update:model-value="v => emit('change', v as number)"
     />
-    <div v-else-if="field.kind === 'int'" class="flex items-center gap-2">
+    <div v-else-if="field.kind === 'int'" class="flex flex-wrap items-center gap-2">
       <UInputNumber
         :model-value="value as number"
         :min="field.min"
@@ -76,6 +148,18 @@ const bitmaskValue = computed(() => ((props.value as number[] | undefined) ?? []
         @update:model-value="v => emit('change', v ?? 0)"
       />
       <span v-if="field.unit" class="text-sm text-muted">{{ field.unit }}</span>
+      <div v-if="chips.length" class="flex flex-wrap gap-1">
+        <UButton
+          v-for="c in chips"
+          :key="c"
+          size="xs"
+          :color="value === c ? 'primary' : 'neutral'"
+          :variant="value === c ? 'soft' : 'ghost'"
+          :label="String(c)"
+          :aria-label="`${c} ${field.unit}`"
+          @click="emit('change', c)"
+        />
+      </div>
     </div>
     <USwitch
       v-else-if="field.kind === 'bool'"
@@ -89,6 +173,9 @@ const bitmaskValue = computed(() => ((props.value as number[] | undefined) ?? []
       orientation="horizontal"
       @update:model-value="v => emit('change', (v as string[]).map(Number))"
     />
+    <p v-if="chosenHelp" class="mt-1.5 text-xs text-muted">
+      {{ chosenHelp }}
+    </p>
     <UAlert
       v-if="changed && field.writable && field.risk"
       class="mt-2"
