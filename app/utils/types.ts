@@ -17,7 +17,11 @@ export interface Field {
   min?: number
   max?: number
   unit?: string
-  status: 'verified' | 'inferred'
+  /**
+   * verified: checked on a panel; derived: placed on this model from Wintex's tables, not checked
+   *  on one; inferred: decoded against the manual, not checked.
+   */
+  status: 'verified' | 'derived' | 'inferred'
   writable: boolean
   /** What a change could do that's hard to see or undo. Sending one needs confirming. */
   risk?: string
@@ -27,6 +31,21 @@ export interface Field {
   section?: string
   /** Only applies to items where another field has this value (wiring: wired zones only). */
   when?: { field: string, equals: FieldValue }
+  /** What each option means, by value (JSON keys are strings). */
+  option_help?: Record<string, string>
+  /** The setting that names each option, by value: area A's text for option A. */
+  option_names?: Record<string, FieldLink>
+  /** A setting elsewhere that decides whether this one is used at all. */
+  used_if?: FieldLink & { equals: FieldValue }
+  /** Few people need it: kept out of the way. */
+  detail?: boolean
+}
+
+/** A field of one item of another resource: areas/1/name. */
+export interface FieldLink {
+  resource: string
+  number: number
+  field: string
 }
 
 export interface Resource {
@@ -49,6 +68,13 @@ export interface Schema {
   panel: string
   firmware: string
   writes: boolean
+  /**
+   * exact: the map was made for this model and firmware; compatible: another firmware, so
+   *  nothing is writable.
+   */
+  match?: 'exact' | 'compatible'
+  /** Settings not checked on this model (derived) can be changed. */
+  writes_unverified?: boolean
   resources: Resource[]
   logs: LogInfo[]
 }

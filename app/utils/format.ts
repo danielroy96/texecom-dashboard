@@ -111,7 +111,7 @@ export const VIEWS: Record<string, ResourceView> = {
   suites: {
     group: 'Detection',
     icon: 'i-lucide-layers',
-    description: 'Groups of areas that arm together with one choice, such as everything but the bedrooms at night. Which areas each suite arms isn\'t mapped yet.',
+    description: 'Groups of areas that arm together with one choice, such as everything but the bedrooms at night.',
     columns: [
       ['name', 'Name'],
       ['arming_mode', 'Arms by'],

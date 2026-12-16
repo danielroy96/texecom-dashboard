@@ -15,6 +15,11 @@ describe('explainError', () => {
     expect(explainError(wrong(2))).toContain('2 more wrong codes lock')
     expect(explainError(wrong(0))).toBe(ERROR_MESSAGES.wrong_code)
   })
+  it('says what the app is busy with', () => {
+    expect(explainError(new ApiError(409, '', { code: 'busy', busy_with: 'changing a setting' })))
+      .toBe('The app is busy changing a setting just now. Try again in a moment.')
+    expect(explainError(new ApiError(409, '', { code: 'busy' }))).toBe(ERROR_MESSAGES.busy)
+  })
   it('reads the code', () => {
     expect(errorCode(new ApiError(409, '', { code: 'busy' }))).toBe('busy')
     expect(errorCode(new Error('x'))).toBeUndefined()

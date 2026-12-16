@@ -37,6 +37,9 @@ const bitmaskValue = computed(() => ((props.value as number[] | undefined) ?? []
         <UTooltip v-if="showStatus && field.status === 'inferred'" text="Where this lives in the panel's memory hasn't been checked yet, so it's read-only">
           <UBadge color="neutral" variant="subtle" size="sm" icon="i-lucide-flask-conical" label="Unconfirmed" />
         </UTooltip>
+        <UTooltip v-if="showStatus && field.status === 'derived'" text="Placed on this model from Wintex's own tables, but not yet checked on one by changing it at the keypad">
+          <UBadge color="neutral" variant="subtle" size="sm" icon="i-lucide-flask-conical" label="Not checked on this model" />
+        </UTooltip>
         <UTooltip v-if="field.writable && field.risk" :text="field.risk">
           <UBadge color="warning" variant="outline" size="sm" icon="i-lucide-triangle-alert" label="Risky" />
         </UTooltip>

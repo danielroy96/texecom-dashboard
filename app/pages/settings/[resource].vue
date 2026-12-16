@@ -20,6 +20,11 @@ const selected = ref<Item | null>(null)
 const filter = ref('')
 // When nothing on the page has been checked against the panel, say so once (it's read-only).
 const unconfirmed = computed(() => !!resource.value && resource.value.fields.every(f => f.status === 'inferred'))
+// On firmware the map wasn't made for, nothing can be changed; on a model it was placed on from
+// Wintex's tables, only with the service's writes_unverified.
+const otherFirmware = computed(() => schema.value?.match === 'compatible')
+const unchecked = computed(() => !otherFirmware.value && !schema.value?.writes_unverified
+  && !!resource.value?.fields.some(f => f.status === 'derived'))
 
 const panelBusy = usePanelBusy(() => load())
 
@@ -131,6 +136,23 @@ const editorOpen = computed({
       icon="i-lucide-flask-conical"
       title="Read only for now"
       description="These settings were decoded from the panel's memory against the installation manual, but haven't been checked by changing them at the keypad, so they can't be changed here yet."
+    />
+
+    <UAlert
+      v-if="otherFirmware"
+      color="neutral"
+      variant="subtle"
+      icon="i-lucide-lock"
+      title="Read only on this firmware"
+      :description="`Where these settings live was checked on other firmware than this panel's (${schema?.firmware}). They're shown as read, but can't be changed here until they're checked on it.`"
+    />
+    <UAlert
+      v-else-if="unchecked"
+      color="neutral"
+      variant="subtle"
+      icon="i-lucide-flask-conical"
+      title="Not checked on this model"
+      description="Settings marked so were placed on this model from Wintex's own tables, not checked on one by changing them at the keypad. They're read-only unless the alarm service's gateway.writes_unverified is on."
     />
 
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />

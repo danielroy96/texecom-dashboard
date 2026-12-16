@@ -39,6 +39,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   not_running: 'No test is running.',
   not_started: 'The keypad didn\'t show what was expected, so the test wasn\'t started.',
   confirm_risk: 'This includes a risky setting. Tick that you understand the risk, then send again.',
+  snapshot_due: 'Someone changed settings at a keypad, and the app hasn\'t read them yet. Try again in a minute.',
 }
 
 /** The gateway's code for an error ("wrong_code", say), if it has one. */
@@ -52,6 +53,11 @@ export function errorCode(err: unknown): string | undefined {
 export function explainError(err: unknown, own: Record<string, string> = {}): string {
   const code = errorCode(err)
   let message = (code && (own[code] ?? ERROR_MESSAGES[code])) || (err as Error)?.message || String(err)
+  const busyWith = err instanceof ApiError
+    ? err.data.busy_with
+    : undefined
+  if (code === 'busy' && !own.busy && typeof busyWith === 'string' && busyWith)
+    message = `The app is busy ${busyWith} just now. Try again in a moment.`
   const left = err instanceof ApiError
     ? err.data.tries_left
     : undefined

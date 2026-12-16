@@ -16,10 +16,8 @@ FROM node:24.23.0-alpine
 WORKDIR /app
 COPY --from=build /app/.output ./.output
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080
-# Home Assistant as the browser sees it, for signing in; must be HTTPS when the app is. Nuxt
-# reads NUXT_PUBLIC_* when the server starts (not at build, unlike the static dashboard), so it
-# goes here, and a compose file can override it.
-ENV NUXT_PUBLIC_HA_URL=https://ha.lab.danroy.uk
+# Set NUXT_PUBLIC_HA_URL (Home Assistant as the browser sees it; HTTPS when the app is) where the
+# container runs: Nuxt reads NUXT_PUBLIC_* when the server starts, not at build.
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

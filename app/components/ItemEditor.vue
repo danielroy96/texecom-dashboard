@@ -9,7 +9,8 @@ const { stage, current } = useChanges()
 const { clipboard, copy, canPaste, paste } = useCopy()
 const toast = useToast()
 const title = computed(() => itemTitle(props.resource, props.item.number, props.item.values))
-const anyWritable = computed(() => props.resource.fields.some(f => f.writable && f.kind !== 'text'))
+// Copying only helps when there's another one to paste onto.
+const anyWritable = computed(() => props.resource.count > 1 && props.resource.fields.some(f => f.writable && f.kind !== 'text'))
 
 function doCopy() {
   copy(props.resource, props.item, title.value)
@@ -32,7 +33,7 @@ function doPaste() {
 // Badges only help when a page mixes confirmed and unconfirmed settings; when none are
 // confirmed, the page says so once.
 const mixed = computed(() => props.resource.fields.some(f => f.status === 'verified')
-  && props.resource.fields.some(f => f.status === 'inferred'))
+  && props.resource.fields.some(f => f.status !== 'verified'))
 // The values with this item's staged changes, so a field that depends on another (an output's
 // type on its group) follows the change before it's sent.
 const staged = computed(() => Object.fromEntries(props.resource.fields

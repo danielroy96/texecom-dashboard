@@ -48,7 +48,7 @@ export default defineNuxtConfig({
     // Server only. Set at runtime with NUXT_GATEWAY_URL, NUXT_GATEWAY_TOKEN, NUXT_HA_INTERNAL_URL.
     gatewayUrl: 'http://127.0.0.1:8710', // texecom-service's gateway API
     gatewayToken: '',
-    haInternalUrl: 'http://192.168.0.11', // Home Assistant as the server reaches it, to check sign-ins
+    haInternalUrl: 'http://homeassistant.local:8123', // Home Assistant as the server reaches it, to check sign-ins
     // Development only (ignored in production builds): skip the Home Assistant check, for
     // running against cmd/fake-panel with no Home Assistant around.
     devSkipAuth: false,
@@ -57,7 +57,7 @@ export default defineNuxtConfig({
     allowedUsers: '',
     public: {
       // Home Assistant as the browser sees it, for signing in. Must be HTTPS when the app is.
-      haUrl: 'http://192.168.0.11',
+      haUrl: 'http://homeassistant.local:8123',
     },
   },
 

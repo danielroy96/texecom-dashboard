@@ -43,10 +43,10 @@ minutes). Commit when asked; push only when Dan says so.
 Against texecom-service's simulated panel: see texecom-service's `local-stack` skill.
 `NUXT_DEV_SKIP_AUTH=true` skips the Home Assistant check in `npm run dev` only.
 
-**Careful with port 8710.** `.claude/launch.json` and `nuxt.config.ts` default the gateway to
-`127.0.0.1:8710`. On Dan's Mac that's usually an SSH tunnel to the **live** alarm service, not a
-dev server. With dev auth skipped, anything on this machine could then drive the real alarm
-through the app. Point `NUXT_GATEWAY_URL` at a fake-panel service on another port.
+**Careful with port 8710.** It's the service's default, and on Dan's Mac usually an SSH tunnel
+to the **live** alarm service. `.claude/launch.json` points the dev server (port 3010) at 8721,
+the `local-stack` skill's fake-panel service, and dev auth is skipped there: never point it at
+8710, or anything on this machine could drive the real alarm through the app.
 
 ## Rules
 

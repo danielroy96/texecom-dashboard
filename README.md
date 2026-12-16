@@ -47,8 +47,8 @@ Nothing you edit goes to the panel straight away.
 
 Two things on the Home Assistant side:
 
-1. **CORS:** in Settings → System → Network, add the app's origin (`https://texecom-dashboard.lab.danroy.uk`, and `http://localhost:3000` for development), then click **Confirm**.
-2. **Reachability:** the app's server must reach HA (`NUXT_HA_INTERNAL_URL`) to check sign-ins. On the apps VM that needs a firewall rule (lab repo: `infra/tofu/proxmox/apps.tf`).
+1. **CORS:** in Settings → System → Network, add the app's origin (`https://alarm.example.com`, say, and `http://localhost:3000` for development), then click **Confirm**.
+2. **Reachability:** the app's server must reach HA (`NUXT_HA_INTERNAL_URL`) to check sign-ins: allow it through any firewall between them.
 
 ## Develop
 
@@ -56,13 +56,15 @@ You don't need the real alarm. Run texecom-service's simulated panel and the ser
 
 ```bash
 # in texecom-service
-go run ./cmd/fake-panel -listen 127.0.0.1:10001 -password devpw -activity 10s
-CONFIG=config.yml UDL_PASSWORD=devpw MQTT_PASSWORD=x GATEWAY_TOKEN=dev go run ./cmd/texecom-service
+go run ./cmd/fake-panel -listen 127.0.0.1:10011 -password devpw -activity 10s
+# a config.yml with bridge 127.0.0.1:10011 and gateway.port 8721 (texecom-service's local-stack skill)
+CONFIG=config.yml UDL_PASSWORD=devpw MQTT_PASSWORD=x GATEWAY_TOKEN=devdevdevdevdevdevdevdevdevdevdev go run ./cmd/texecom-service
 
 # here
 mise install
 npm install
-NUXT_GATEWAY_TOKEN=dev NUXT_DEV_SKIP_AUTH=true npm run dev   # http://localhost:3000
+NUXT_GATEWAY_URL=http://127.0.0.1:8721 NUXT_GATEWAY_TOKEN=devdevdevdevdevdevdevdevdevdevdev \
+  NUXT_DEV_SKIP_AUTH=true npm run dev   # http://localhost:3000
 ```
 
 `NUXT_DEV_SKIP_AUTH=true` skips the Home Assistant check, so you don't need HA running. It only works in `npm run dev`: production builds ignore it and always check. To try sending changes, set `gateway.writes: true` in the service's local `config.yml`. It's the simulator, so nothing real changes.
@@ -75,17 +77,12 @@ NUXT_GATEWAY_TOKEN=dev NUXT_DEV_SKIP_AUTH=true npm run dev   # http://localhost:
 |---|---|---|
 | `NUXT_GATEWAY_URL` | texecom-service's gateway | `http://127.0.0.1:8710` |
 | `NUXT_GATEWAY_TOKEN` | its `GATEWAY_TOKEN` (secret) | |
-| `NUXT_HA_INTERNAL_URL` | Home Assistant, as the server reaches it | `http://192.168.0.11` |
+| `NUXT_HA_INTERNAL_URL` | Home Assistant, as the server reaches it | `http://homeassistant.local:8123` |
 | `NUXT_ALLOWED_USERS` | Home Assistant users (names or user IDs, comma-separated) allowed in; empty lets in every HA admin | |
-| `NUXT_PUBLIC_HA_URL` | Home Assistant, as the browser reaches it; the image sets it (read when the server starts, not at build) | `https://ha.lab.danroy.uk` |
+| `NUXT_PUBLIC_HA_URL` | Home Assistant, as the browser reaches it; HTTPS when the app is (read when the server starts, not at build) | `http://homeassistant.local:8123` |
 
 ## Build and deploy
 
-`npm run build` gives a Node server in `.output`. The container runs it as an unprivileged user on plain HTTP port 8080, with `/healthz`. Caddy on the lab VM terminates TLS.
+`npm run build` gives a Node server in `.output`. The container runs it as an unprivileged user on plain HTTP port 8080, with `/healthz`; put a TLS proxy in front. A push to `main` runs lint, typecheck, the tests, gitleaks and a build (`.github/workflows/ci.yml`); only when they pass does it build the `Dockerfile` on GitHub's runners and push `ghcr.io/danielroy96/texecom-dashboard:main` and `:sha-<commit>`. Pin a `:sha-` tag to stay on a version.
 
-Every push to `main` deploys it (lab repo: ADR 0003 and `docs/apps.md`):
-
-1. **Build:** `.github/workflows/ci.yml` runs lint, typecheck, the tests and a build; only when they pass does it build the `Dockerfile` (the lab's template) on GitHub's runners and push `ghcr.io/danielroy96/texecom-dashboard:main` and `:sha-<commit>`.
-2. **Deploy:** Komodo notices the new `:main` and redeploys on the apps VM within about 11 minutes.
-
-The app is served at <https://texecom-dashboard.lab.danroy.uk>, on the LAN and over Tailscale only.
+Keep it off the internet: on your LAN, or behind a VPN. (The author's runs on the LAN and Tailscale only, redeployed from `:main` by Komodo.)
