@@ -18,6 +18,7 @@ const parts = computed(() => (topic.value?.parts ?? [])
   }))
   .filter((p): p is { resource: Resource, sections: string[] } => !!p.resource
     && p.resource.fields.some(f => p.sections.includes(f.section ?? ''))))
+const filter = ref('')
 // While finding a setting, only the parts that have it.
 const shownParts = computed(() => filter.value
   ? parts.value.filter(p => p.resource.fields.some(f => p.sections.includes(f.section ?? '') && matches(f, filter.value)))
@@ -25,7 +26,6 @@ const shownParts = computed(() => filter.value
 const items = ref<Record<string, Item>>({})
 const loading = ref(false)
 const error = ref<string | null>(null)
-const filter = ref('')
 const panelBusy = usePanelBusy(() => load())
 
 async function load(fresh = false) {
