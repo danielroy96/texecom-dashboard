@@ -183,9 +183,6 @@ export interface SystemTest {
   max_seconds: number
   /** How it runs here: "panel", the panel's own test command; "keypad", the user menu. */
   methods: Array<'panel' | 'keypad'>
-  /** It takes a volume, 1-8 (the speaker), and the panel's advisory volume. */
-  volume: boolean
-  default_volume?: number
   /** An output test's outputs, with what each is programmed to do. */
   outputs?: Array<{ number: number, label: string, function?: string }>
 }
@@ -196,7 +193,6 @@ export interface TestRun {
   label: string
   /** "panel" for the panel's test command; absent, the keypad. */
   method?: string
-  volume?: number
   outputs?: number[]
   by?: string
   user?: string

@@ -41,7 +41,6 @@ const enabled = computed(() => data.value?.enabled ?? info.value?.controls?.test
 const choosing = ref<SystemTest | null>(null)
 const code = ref('')
 const seconds = ref(30)
-const volume = ref(6)
 const outputs = ref<number[]>([])
 const here = ref(false)
 const busy = ref(false)
@@ -54,7 +53,6 @@ function choose(t: SystemTest) {
   choosing.value = t
   code.value = ''
   seconds.value = t.default_seconds
-  volume.value = t.default_volume ?? 8
   outputs.value = []
   here.value = false
   startError.value = null
@@ -87,9 +85,6 @@ async function startTest() {
       body: {
         code: code.value,
         seconds: seconds.value,
-        volume: t.volume
-          ? volume.value
-          : undefined,
         outputs: t.outputs
           ? [...outputs.value].sort((a, b) => a - b)
           : undefined,
@@ -190,16 +185,13 @@ function duration(r: TestRun) {
     ? `${s} s`
     : `${Math.round(s / 60)} min`
 }
-// What a run did: its volume or outputs.
+// What a run did: an output test's outputs.
 function detail(r: TestRun) {
-  if (r.outputs?.length) {
-    return `${r.outputs.length === 1
-      ? 'Output'
-      : 'Outputs'} ${r.outputs.join(', ')}`
-  }
-  return r.volume
-    ? `Volume ${r.volume}`
-    : ''
+  if (!r.outputs?.length)
+    return ''
+  return `${r.outputs.length === 1
+    ? 'Output'
+    : 'Outputs'} ${r.outputs.join(', ')}`
 }
 
 function toggleOutput(n: number, on: boolean | 'indeterminate') {
@@ -425,9 +417,6 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
               />
             </div>
           </UFormField>
-          <UFormField v-if="choosing.volume" :label="`Volume: ${volume}`" :hint="choosing.default_volume ? `The panel's advisory volume is ${choosing.default_volume}` : undefined">
-            <USlider v-model="volume" :min="1" :max="8" :step="1" />
-          </UFormField>
           <UFormField label="Run for">
             <USelect v-model="seconds" :items="durations(choosing)" class="w-full" />
           </UFormField>
@@ -446,9 +435,6 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
               <span class="whitespace-pre">{{ s.lines[0] }} / {{ s.lines[1] }}</span>
             </li>
           </ol>
-          <p v-if="choosing.volume" class="text-xs text-muted">
-            The panel's advisory tones go back to their own volume when the test stops.
-          </p>
           <p class="text-xs text-muted">
             The alarm service checks the code against the panel's users and never sends it anywhere else. Three wrong codes lock this out for a while.
           </p>

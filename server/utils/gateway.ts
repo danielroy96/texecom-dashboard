@@ -204,16 +204,13 @@ export const ROUTES: Route[] = [
   },
   {
     // The panel's own tests: the service picks the panel's test command where it has one. The
-    // speaker test takes a volume (1-8), and the output tests the outputs to switch on.
+    // output tests take the outputs to switch on.
     method: 'POST',
     path: /^tests\/([a-z_]+)\/start$/,
     body: (s, by) => ({
       code: text(s.code, 'Enter a code'),
       seconds: typeof s.seconds === 'number'
         ? s.seconds
-        : undefined,
-      volume: typeof s.volume === 'number'
-        ? s.volume
         : undefined,
       outputs: s.outputs === undefined
         ? undefined
@@ -227,8 +224,6 @@ export const ROUTES: Route[] = [
           ? 'output'
           : 'outputs'} ${s.outputs.join(', ')})`
       }
-      if (typeof s.volume === 'number')
-        return `${by} starts the ${what} test at volume ${s.volume}`
       return `${by} starts the ${what} test`
     },
   },
