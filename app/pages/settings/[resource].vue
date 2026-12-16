@@ -53,11 +53,12 @@ async function load(fresh = false) {
 watch(resource, () => {
   items.value = []
   selected.value = null
-  filter.value = ''
+  filter.value = String(route.query.find ?? '')
   void load()
 }, { immediate: true })
 
 watch(savedAt, () => load(true)) // show what the panel now holds
+watch(() => route.query.find, f => (filter.value = String(f ?? '')))
 
 const single = computed(() => resource.value?.count === 1)
 // An area's options (kept per option, as lists of areas) get a tab on the area's own page.
@@ -125,7 +126,7 @@ const editorOpen = computed({
   <div v-else class="space-y-4">
     <PageHeader :title="resource.label" :icon="view.icon" :description="view.description">
       <template #actions>
-        <UInput v-if="single" v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-48" aria-label="Find a setting" />
+        <UInput v-if="single || filter" v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-48" aria-label="Find a setting" />
         <USwitch v-if="view.inUse && !single" v-model="onlyInUse" :label="view.inUseLabel" />
         <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
       </template>
@@ -192,13 +193,13 @@ const editorOpen = computed({
           variant="link"
         >
           <template #area>
-            <ItemEditor :resource="resource" :item="selected" class="pt-4" />
+            <ItemEditor :resource="resource" :item="selected" :filter="filter" class="pt-4" />
           </template>
           <template #options>
             <AreaOptions :area="selected.number" class="pt-4" />
           </template>
         </UTabs>
-        <ItemEditor v-else-if="selected" :resource="resource" :item="selected" />
+        <ItemEditor v-else-if="selected" :resource="resource" :item="selected" :filter="filter" />
       </template>
     </USlideover>
   </div>

@@ -2,6 +2,7 @@
 const auth = useAuth()
 const panel = usePanel()
 const { count, discard } = useChanges()
+const fitted = useFitted()
 const reviewing = ref(false)
 
 onMounted(() => {
@@ -14,10 +15,13 @@ watch(() => auth.status.value, (s) => {
   else {
     // Signed out (or the sign-in ended): nothing of the panel stays on screen or in memory.
     panel.stop()
+    fitted.reset()
     discard()
     reviewing.value = false
   }
 })
+
+watch(() => panel.schema.value, s => s && void fitted.check(), { immediate: true })
 
 // The settings by task (NAV_GROUPS): each section's own settings, then its topic pages, which
 // gather the matching parts of the panel-wide lists. Then logs.
@@ -32,13 +36,14 @@ const nav = computed(() => {
     ],
     ...NAV_GROUPS.map(group => [
       { label: group, type: 'label' as const },
-      ...resources.filter(r => viewFor(r.key).group === group).map(r => ({
+      ...resources.filter(r => viewFor(r.key).group === group && !fitted.isHidden(r.key)).map(r => ({
         label: r.label,
         icon: viewFor(r.key).icon,
         to: `/settings/${r.key}`,
       })),
       ...Object.entries(TOPICS)
-        .filter(([, t]) => t.group === group && t.parts.some(p => resources.some(r => r.key === p.resource)))
+        .filter(([slug, t]) => t.group === group && !(slug === 'reporting' && fitted.isHidden('arcs'))
+          && t.parts.some(p => resources.some(r => r.key === p.resource)))
         .map(([slug, t]) => ({ label: t.label, icon: t.icon, to: `/settings/topic/${slug}` })),
     ]).filter(items => items.length > 1),
     [
@@ -47,6 +52,44 @@ const nav = computed(() => {
       { label: 'Settings history', icon: 'i-lucide-history', to: '/history' },
       { label: 'Backup and restore', icon: 'i-lucide-archive-restore', to: '/backups' },
     ],
+  ]
+})
+
+// ⌘K: every page, and every setting by its name, manual reference or section, opening where it's
+// shown (a topic page for the panel-wide lists) with the setting's name in the page's filter.
+const searchGroups = computed(() => {
+  const resources = panel.schema.value?.resources ?? []
+  const pages = nav.value.flat().filter(i => 'to' in i && i.to) as Array<{ label: string, icon: string, to: string }>
+  const topicFor = (resource: string, section?: string) => Object.entries(TOPICS)
+    .find(([, t]) => t.parts.some(p => p.resource === resource && p.sections.includes(section ?? '')))?.[0]
+  return [
+    {
+      id: 'pages',
+      label: 'Pages',
+      items: pages.map(p => ({ label: p.label, icon: p.icon, to: p.to })),
+    },
+    {
+      id: 'settings',
+      label: 'Settings',
+      items: resources.flatMap(r => r.fields.filter(f => !f.detail).map((f) => {
+        const topic = topicFor(r.key, f.section)
+        const place = topic
+          ? TOPICS[topic]!.label
+          : r.label
+        const path = topic
+          ? `/settings/topic/${topic}`
+          : `/settings/${r.key}`
+        return {
+          label: f.label,
+          suffix: [place, f.ref].filter(Boolean).join(' · '),
+          icon: viewFor(r.key).icon,
+          to: {
+            path,
+            query: { find: f.label },
+          },
+        }
+      })),
+    },
   ]
 })
 
@@ -128,12 +171,21 @@ const menu = computed(() => [
           </div>
         </template>
         <template #default="{ collapsed }">
+          <UDashboardSearchButton :collapsed="collapsed" label="Find a setting" class="mb-2" />
           <UNavigationMenu
             v-for="(group, i) in nav"
             :key="i"
             :items="group"
             orientation="vertical"
             :collapsed="collapsed"
+          />
+          <USwitch
+            v-if="!collapsed && fitted.hidden.value.size"
+            v-model="fitted.showAll.value"
+            size="xs"
+            class="mt-2 px-2.5"
+            label="Show settings for things not fitted"
+            :description="fitted.showAll.value ? undefined : `${fitted.hidden.value.size} hidden: no wireless, ARC or expander found`"
           />
         </template>
         <template #footer="{ collapsed }">
@@ -145,6 +197,8 @@ const menu = computed(() => [
           </div>
         </template>
       </UDashboardSidebar>
+
+      <UDashboardSearch :groups="searchGroups" placeholder="Find a setting or page" :color-mode="false" />
 
       <UDashboardPanel>
         <template #header>

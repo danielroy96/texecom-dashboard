@@ -46,10 +46,11 @@ async function load(fresh = false) {
 }
 watch(() => parts.value.map(p => p.resource.key).join(), () => {
   items.value = {}
-  filter.value = ''
+  filter.value = String(route.query.find ?? '')
   void load()
 }, { immediate: true })
 watch(savedAt, () => load(true))
+watch(() => route.query.find, f => (filter.value = String(f ?? '')))
 </script>
 
 <template>
