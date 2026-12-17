@@ -54,12 +54,10 @@ function toggle(f: Field, value: boolean) {
 </script>
 
 <template>
-  <div v-if="!resource" class="py-8 text-center text-sm text-muted">
-    The panel's area options aren't known for this model.
-  </div>
+  <UEmpty v-if="!resource" icon="i-lucide-sliders-horizontal" title="The panel's Area options aren't known for this model" variant="naked" />
   <UAlert v-else-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the area options" :description="error" />
-  <div v-else-if="!item" class="flex justify-center py-8">
-    <UIcon name="i-lucide-loader" class="size-6 animate-spin text-dimmed" />
+  <div v-else-if="!item" class="space-y-4">
+    <USkeleton v-for="n in 5" :key="n" class="h-10" />
   </div>
   <div v-else class="space-y-8">
     <section v-for="group in groups" :key="group.name" class="space-y-4">

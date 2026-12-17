@@ -1,6 +1,6 @@
 /**
  * The app's lockout after too many wrong codes. texecom-service counts wrong codes for the whole
- * app, not per screen, so a lockout from unsetting also stops omitting and tests: this is
+ * app, not per screen, so a lockout from disarming also stops omitting and tests: this is
  * shared. `note` takes any error and starts the countdown if it's a lockout.
  */
 const lockedUntil = ref(0)

@@ -58,35 +58,53 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
 </script>
 
 <template>
-  <div v-if="!topic" class="py-24 text-center text-muted">
-    No such setting.
-  </div>
-  <div v-else class="space-y-4">
-    <PageHeader :title="topic.label" :description="topic.description" :icon="topic.icon">
-      <template #actions>
-        <UInput v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-48" aria-label="Find a setting" />
-        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
-      </template>
-    </PageHeader>
+  <PagePanel
+    :id="`topic-${String(route.params.topic)}`"
+    :title="topic?.label ?? 'Settings'"
+    :icon="topic?.icon"
+    :description="topic?.description"
+  >
+    <template v-if="topic" #filters>
+      <UInput v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-56" aria-label="Find a setting" />
+    </template>
+    <template v-if="topic" #actions>
+      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
+    </template>
 
-    <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
-    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
+    <UEmpty v-if="!topic" icon="i-lucide-settings" title="No such setting" />
+    <template v-else>
+      <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
+      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
 
-    <UCard v-for="part in shownParts" :key="part.resource.key">
-      <template #header>
-        <div class="flex items-baseline justify-between gap-2">
-          <span class="text-xs text-muted">From {{ part.resource.label }}</span>
-          <NuxtLink :to="`/settings/${part.resource.key}`" class="text-xs text-primary">
-            All of {{ part.resource.label }}
-          </NuxtLink>
+      <UEmpty
+        v-if="filter && !shownParts.length"
+        icon="i-lucide-search-x"
+        :title="`No settings match “${filter}”`"
+        :actions="[{ label: 'Show every setting', color: 'neutral', variant: 'outline', onClick: () => { filter = '' } }]"
+      />
+
+      <UCard v-for="part in shownParts" :key="part.resource.key">
+        <template #header>
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="text-xs text-muted">From {{ part.resource.label }}, as on the keypad</span>
+            <ULink :to="`/settings/${part.resource.key}`" class="text-xs text-primary">
+              All of {{ part.resource.label }}
+            </ULink>
+          </div>
+        </template>
+        <div v-if="!items[part.resource.key]">
+          <div v-if="loading" class="space-y-6">
+            <USkeleton v-for="n in 3" :key="n" class="h-16" />
+          </div>
+          <UEmpty
+            v-else
+            icon="i-lucide-hourglass"
+            :description="panelBusy.busy.value ? 'Waiting for the panel…' : 'Nothing to show until the panel can be read.'"
+            variant="naked"
+          />
         </div>
-      </template>
-      <div v-if="!items[part.resource.key]" class="flex justify-center py-8 text-sm text-muted">
-        <UIcon v-if="loading" name="i-lucide-loader" class="size-6 animate-spin text-dimmed" />
-        <span v-else-if="panelBusy.busy.value">Waiting for the panel…</span>
-        <span v-else-if="error">Nothing to show until the panel can be read.</span>
-      </div>
-      <ItemEditor v-else :resource="part.resource" :item="items[part.resource.key]!" :filter="filter" :only="part.sections" />
-    </UCard>
-  </div>
+        <ItemEditor v-else :resource="part.resource" :item="items[part.resource.key]!" :filter="filter" :only="part.sections" />
+      </UCard>
+    </template>
+  </PagePanel>
 </template>

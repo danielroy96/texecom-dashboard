@@ -28,7 +28,8 @@ const { savedAt } = useChanges()
 
 async function loadWrites() {
   try {
-    writes.value = (await api<{ writes: WriteEntry[] }>('writes')).writes
+    // An older service sends null for an empty journal.
+    writes.value = (await api<{ writes: WriteEntry[] | null }>('writes')).writes ?? []
     writesError.value = null
   }
   catch (err) {
@@ -87,7 +88,7 @@ async function undoGroup() {
     toast.add({
       title: 'Not all undone',
       description: err instanceof ApiError && err.status === 423
-        ? 'The alarm is set. Unset it, then try again.'
+        ? 'The alarm is armed. Disarm it, then try again.'
         : `${explainError(err)} What's left can be undone one by one.`,
       color: 'error',
       icon: 'i-lucide-triangle-alert',
@@ -109,6 +110,37 @@ function writeTitle(w: WriteEntry) {
 function writeFields(w: WriteEntry) {
   return w.fields.map(k => field(w.resource, k)?.label ?? k).join(', ')
 }
+
+/** What a write changed, in the settings' own words: "Global bell duration: 15 min → 10 min". */
+function writeChanges(w: WriteEntry) {
+  if (!w.values)
+    return null
+  return Object.entries(w.values).map(([k, v]) => {
+    const f = field(w.resource, k)
+    return {
+      label: f?.label ?? k,
+      old: f
+        ? formatValue(f, v.old)
+        : String(v.old),
+      new: f
+        ? formatValue(f, v.new)
+        : String(v.new),
+    }
+  })
+}
+
+/** The writes, newest first, as a timeline. */
+const timeline = computed(() => writes.value.map(w => ({
+  value: w.id,
+  date: `${formatTime(w.time)} · ${w.by ?? 'the app'}`,
+  title: `${writeTitle(w)} · ${writeFields(w)}`,
+  icon: w.result === 'failed'
+    ? 'i-lucide-circle-x'
+    : w.undo_of
+      ? 'i-lucide-undo-2'
+      : w.secret ? 'i-lucide-key-round' : 'i-lucide-pencil',
+  write: w,
+})))
 
 /** The bytes as text when they're printable (names, messages), otherwise hex. */
 function bytes(h: string) {
@@ -139,7 +171,7 @@ async function undo() {
     toast.add({
       title: 'Not undone',
       description: err instanceof ApiError && err.status === 423
-        ? 'The alarm is set. Unset it, then try again.'
+        ? 'The alarm is armed. Disarm it, then try again.'
         : explainError(err, { changed_since: 'The panel has changed since that write, so putting it back would overwrite something newer.' }),
       color: 'error',
       icon: 'i-lucide-triangle-alert',
@@ -219,9 +251,13 @@ const REASONS: Record<string, string> = {
   'taken by hand': 'Taken from this page',
 }
 
-function when(t: string) {
-  return new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
-}
+const when = (t: string) => formatTime(t)
+
+const snapshotItems = computed(() => snapshots.value.map(s => ({
+  value: s.id,
+  label: when(s.taken),
+  description: REASONS[s.reason] ?? s.reason,
+})))
 
 function field(resource: string, key: string): Field | undefined {
   return schema.value?.resources.find(r => r.key === resource)?.fields.find(f => f.key === key)
@@ -229,7 +265,7 @@ function field(resource: string, key: string): Field | undefined {
 
 /** The changes, one group per item: "Zone 9 · Front Door". */
 const groups = computed(() => {
-  const out: Array<{ key: string, title: string, to: string, changes: Array<{ label: string, old: string, new: string }> }> = []
+  const out: Array<{ key: string, title: string, to: string, rows: Array<{ label: string, ref?: string, before: string, after: string }> }> = []
   for (const c of diff.value?.changes ?? []) {
     const key = `${c.resource}/${c.number}`
     let g = out.find(x => x.key === key)
@@ -242,17 +278,18 @@ const groups = computed(() => {
           ? { name: c.item }
           : {}),
         to: `/settings/${c.resource}`,
-        changes: [],
+        rows: [],
       }
       out.push(g)
     }
     const f = field(c.resource, c.field)
-    g.changes.push({
+    g.rows.push({
       label: f?.label ?? c.field,
-      old: f
+      ref: f?.ref,
+      before: f
         ? formatValue(f, c.old)
         : String(c.old),
-      new: f
+      after: f
         ? formatValue(f, c.new)
         : String(c.new),
     })
@@ -302,25 +339,25 @@ async function exportWintex() {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <PageHeader
-      title="Settings history"
-      icon="i-lucide-history"
-      description="The alarm service copies the panel's settings when it starts, every day, and after a change at the keypad, and keeps a copy whenever something differs. Codes are never kept."
-    >
-      <template #actions>
+  <PagePanel
+    id="history"
+    title="Settings history"
+    icon="i-lucide-history"
+    description="The alarm service copies the panel's settings when it starts, every day, and after a change at the keypad, and keeps a copy whenever something differs. Codes are never kept."
+  >
+    <template #actions>
+      <UTooltip text="Read every setting from the panel (about a minute), and keep a copy if anything changed">
         <UButton
           color="neutral"
           variant="outline"
-          icon="i-lucide-camera"
-          label="Check now"
+          icon="i-lucide-refresh-cw"
+          label="Read again"
           :loading="taking"
           :disabled="info?.history === false"
-          title="Read every setting from the panel (about a minute) and keep a copy if anything changed"
           @click="takeNow"
         />
-      </template>
-    </PageHeader>
+      </UTooltip>
+    </template>
 
     <UAlert
       v-if="info?.history === false"
@@ -328,37 +365,37 @@ async function exportWintex() {
       variant="subtle"
       icon="i-lucide-archive-x"
       title="The alarm service keeps no history"
-      description="The alarm service isn't keeping history (it has no data folder set), so there's no event log archive, settings snapshots or record of changes."
+      description="The alarm service isn't set up to keep history, so there's no event log archive, settings snapshots or record of changes."
     />
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the history" :description="error" />
 
     <div v-if="info?.history !== false" class="grid gap-4 lg:grid-cols-3">
-      <UCard :ui="{ body: 'p-0 sm:p-0' }">
+      <UCard :ui="{ body: 'p-2 sm:p-2' }">
         <template #header>
           <h2 class="font-semibold text-highlighted">
             Snapshots
           </h2>
         </template>
-        <p v-if="loading && !snapshots.length" class="p-4 text-sm text-muted">
-          Loading…
-        </p>
-        <p v-else-if="!snapshots.length" class="p-4 text-sm text-muted">
-          None yet. The first is taken once the service can read the panel.
-        </p>
-        <ul v-else class="divide-y divide-default">
-          <li v-for="s in snapshots" :key="s.id">
-            <button
-              type="button"
-              class="w-full px-4 py-2 text-left hover:bg-elevated/50"
-              :class="s.id === selected ? 'bg-elevated' : ''"
-              @click="selected = s.id"
-            >
-              <span class="block text-sm font-medium text-highlighted">{{ when(s.taken) }}</span>
-              <span class="block text-xs text-muted">{{ REASONS[s.reason] ?? s.reason }}</span>
-            </button>
-          </li>
-        </ul>
+        <div v-if="loading && !snapshots.length" class="space-y-2 p-2">
+          <USkeleton v-for="n in 3" :key="n" class="h-10" />
+        </div>
+        <UEmpty
+          v-else-if="!snapshots.length"
+          icon="i-lucide-camera"
+          description="None yet. The first is taken once the service can read the panel."
+          variant="naked"
+          size="sm"
+        />
+        <UListbox
+          v-else
+          :model-value="selected ?? undefined"
+          :items="snapshotItems"
+          value-key="value"
+          class="w-full"
+          :ui="{ root: 'ring-0', content: 'max-h-96' }"
+          @update:model-value="(v: unknown) => (selected = v as number)"
+        />
       </UCard>
 
       <div class="space-y-4 lg:col-span-2">
@@ -374,15 +411,16 @@ async function exportWintex() {
                 </template>
               </h2>
               <div class="flex gap-1">
-                <UButton
-                  size="xs"
-                  color="neutral"
-                  variant="outline"
-                  icon="i-lucide-archive-restore"
-                  label="Put back…"
-                  title="Compare this snapshot with the panel, and choose what to put back"
-                  :to="`/backups?snapshot=${selected}`"
-                />
+                <UTooltip text="Compare this snapshot with the panel, and choose what to put back">
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    icon="i-lucide-archive-restore"
+                    label="Put back…"
+                    :to="`/backups?snapshot=${selected}`"
+                  />
+                </UTooltip>
                 <UButton
                   size="xs"
                   color="neutral"
@@ -395,35 +433,25 @@ async function exportWintex() {
               </div>
             </div>
           </template>
-          <p v-if="!previous" class="text-sm text-muted">
-            Nothing to compare it with yet. Later snapshots show what changed from the one before.
-          </p>
-          <div v-else-if="diffing" class="flex justify-center py-8">
-            <UIcon name="i-lucide-loader" class="size-6 animate-spin text-dimmed" />
+          <UEmpty
+            v-if="!previous"
+            icon="i-lucide-git-compare"
+            description="Nothing to compare it with yet. Later snapshots show what changed from the one before."
+            variant="naked"
+            size="sm"
+          />
+          <div v-else-if="diffing" class="space-y-2">
+            <USkeleton v-for="n in 2" :key="n" class="h-20" />
           </div>
           <div v-else-if="diff" class="space-y-4">
             <p v-if="!groups.length" class="text-sm text-muted">
               No setting the app knows about changed<span v-if="diff.unmapped.length">, only memory it can't name yet (below)</span>.
             </p>
-            <div v-for="g in groups" :key="g.key" class="rounded-lg border border-default">
-              <div class="flex items-center justify-between gap-2 border-b border-default px-4 py-2">
-                <span class="font-medium text-highlighted">{{ g.title }}</span>
-                <UButton :to="g.to" size="xs" color="neutral" variant="ghost" trailing-icon="i-lucide-arrow-right" label="Settings" />
-              </div>
-              <dl class="divide-y divide-default">
-                <div v-for="c in g.changes" :key="c.label" class="grid grid-cols-3 gap-2 px-4 py-2 text-sm">
-                  <dt class="text-muted">
-                    {{ c.label }}
-                  </dt>
-                  <dd class="text-muted line-through">
-                    {{ c.old }}
-                  </dd>
-                  <dd class="font-medium text-highlighted">
-                    {{ c.new }}
-                  </dd>
-                </div>
-              </dl>
-            </div>
+            <DiffList :groups="groups">
+              <template #actions="{ group }">
+                <UButton :to="group.to" size="xs" color="neutral" variant="ghost" trailing-icon="i-lucide-arrow-right" label="Settings" />
+              </template>
+            </DiffList>
             <UCollapsible v-if="diff.unmapped.length">
               <UButton color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-chevron-down" :label="`${diff.unmapped.length} changed memory ${diff.unmapped.length === 1 ? 'range' : 'ranges'} no setting covers yet`" />
               <template #content>
@@ -444,69 +472,81 @@ async function exportWintex() {
 
     <UAlert v-if="writesError" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't load the changes sent from the app" :description="writesError" />
 
-    <UCard v-if="info?.history !== false && writes.length" :ui="{ body: 'p-0 sm:p-0' }">
+    <UCard v-if="info?.history !== false && writes.length">
       <template #header>
         <h2 class="font-semibold text-highlighted">
           Changes sent from the app
         </h2>
         <p class="mt-1 text-sm text-muted">
-          Every write, newest first, with what it replaced. Undo puts the old value back, but only if nothing has changed it since.
+          Every change, newest first, with what it replaced. Undo puts the old value back, but only if nothing has changed it since.
         </p>
       </template>
-      <ul class="divide-y divide-default">
-        <li v-for="w in writes" :key="w.id" class="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-          <div class="min-w-0 text-sm">
-            <span class="font-medium text-highlighted">{{ writeTitle(w) }}</span>
-            <span class="text-muted"> · {{ writeFields(w) }}</span>
-            <span class="block text-xs text-muted">
-              {{ when(w.time) }} · {{ w.by ?? 'the app' }}
-              <template v-if="w.undo_of"> · undid change {{ w.undo_of }}</template>
-              <template v-if="w.group"> · from a backup</template>
-            </span>
-            <UButton
-              v-if="groupHead.has(w.id) && (groupSize[w.group!] ?? 0) > 1"
-              size="xs"
-              variant="link"
-              icon="i-lucide-undo-2"
-              class="mt-1 p-0"
-              :label="`Undo the whole restore (${groupSize[w.group!]} changes)`"
-              :loading="undoingGroup === w.group"
-              @click="confirmingGroup = w.group!"
-            />
-            <span v-if="w.secret" class="block text-xs text-muted">A user code: never shown or kept.</span>
-            <span v-else class="block break-all font-mono text-xs">
-              <span class="text-muted line-through">{{ bytes(w.old) }}</span> → {{ bytes(w.new) }}
-            </span>
-            <span v-if="w.result === 'failed'" class="block text-xs text-error">
-              Didn't reach the panel{{ w.error ? `: ${w.error}` : '' }}. Nothing changed.
-            </span>
+      <UTimeline :items="timeline" size="xs" class="w-full" :ui="{ wrapper: 'min-w-0 flex-1 pb-4', title: 'text-sm' }">
+        <template #description="{ item }">
+          <div class="space-y-1 text-sm">
+            <p v-if="item.write.secret" class="text-xs text-muted">
+              A user code: never shown or kept.
+            </p>
+            <ul v-else-if="writeChanges(item.write)" class="text-xs">
+              <li v-for="c in writeChanges(item.write)" :key="c.label">
+                <span class="text-muted">{{ c.label }}: <span class="line-through">{{ c.old }}</span></span> → <span class="text-highlighted">{{ c.new }}</span>
+              </li>
+            </ul>
+            <p v-else class="break-all font-mono text-xs">
+              <span class="text-muted line-through">{{ bytes(item.write.old) }}</span> → {{ bytes(item.write.new) }}
+            </p>
+            <p v-if="item.write.result === 'failed'" class="text-xs text-error">
+              Didn't reach the panel{{ item.write.error ? `: ${item.write.error}` : '' }}. Nothing changed.
+            </p>
+            <p v-if="item.write.undo_of || item.write.group" class="text-xs text-muted">
+              <template v-if="item.write.undo_of">
+                Undid change {{ item.write.undo_of }}.
+              </template>
+              <template v-if="item.write.group">
+                From a backup.
+              </template>
+            </p>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <UBadge v-if="item.write.result === 'failed'" color="error" variant="subtle" size="sm" label="Not sent" />
+              <UBadge v-else-if="undone.has(item.write.id)" color="neutral" variant="subtle" size="sm" label="Undone" />
+              <UButton
+                v-else-if="canUndo(item.write)"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-undo-2"
+                label="Undo"
+                :loading="undoing === item.write.id"
+                @click="confirming = item.write"
+              />
+              <UButton
+                v-if="groupHead.has(item.write.id) && (groupSize[item.write.group!] ?? 0) > 1"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-undo-2"
+                :label="`Undo the whole restore (${groupSize[item.write.group!]} changes)`"
+                :loading="undoingGroup === item.write.group"
+                @click="confirmingGroup = item.write.group!"
+              />
+            </div>
           </div>
-          <UBadge v-if="w.result === 'failed'" color="error" variant="subtle" label="Not sent" />
-          <UBadge v-else-if="undone.has(w.id)" color="neutral" variant="subtle" label="Undone" />
-          <UButton
-            v-else-if="canUndo(w)"
-            size="xs"
-            color="neutral"
-            variant="outline"
-            icon="i-lucide-undo-2"
-            label="Undo"
-            :loading="undoing === w.id"
-            @click="confirming = w"
-          />
-        </li>
-      </ul>
+        </template>
+      </UTimeline>
     </UCard>
 
     <UModal v-model:open="exportOpen" title="Download for Wintex" description="This snapshot as a Wintex account: a zip of its .cif and .tdf.">
       <template #body>
-        <div class="space-y-2 text-sm">
+        <div class="space-y-3 text-sm">
           <p>
             User codes, tags, keyfobs and the UDL password aren't in it: they never leave the alarm service, so the file has blanks there.
           </p>
-          <p class="font-medium text-warning">
-            Sending the whole account to the panel from Wintex would clear every user code, the engineer's and master's too, and the UDL password.
-            Look at it in Wintex, or send single pages, never User Codes or UDL options.
-          </p>
+          <UAlert
+            color="warning"
+            variant="subtle"
+            icon="i-lucide-triangle-alert"
+            description="Sending the whole account to the panel from Wintex would clear every user code, the engineer's and master's too, and the UDL password. Look at it in Wintex, or send single pages, never User Codes or UDL options."
+          />
           <p class="text-muted">
             To open it: unzip it, then in Wintex, Accounts, Restore Account Data, and choose that folder.
           </p>
@@ -534,7 +574,7 @@ async function exportWintex() {
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirmingGroup = null" />
-          <UButton color="warning" icon="i-lucide-undo-2" label="Undo the restore" @click="undoGroup" />
+          <UButton color="primary" icon="i-lucide-undo-2" label="Undo the restore" @click="undoGroup" />
         </div>
       </template>
     </UModal>
@@ -546,19 +586,28 @@ async function exportWintex() {
       @update:open="v => { if (!v) confirming = null }"
     >
       <template #body>
-        <p v-if="confirming" class="text-sm">
-          The panel goes back to
-          <span class="font-mono">{{ bytes(confirming.old) }}</span>
-          from <span class="font-mono">{{ bytes(confirming.new) }}</span>.
-          It's only put back if nothing has changed it since, and the undo is recorded too.
-        </p>
+        <div v-if="confirming" class="space-y-2 text-sm">
+          <ul v-if="writeChanges(confirming)">
+            <li v-for="c in writeChanges(confirming)" :key="c.label">
+              {{ c.label }} goes back to <span class="font-medium text-highlighted">{{ c.old }}</span> from {{ c.new }}.
+            </li>
+          </ul>
+          <p v-else>
+            The panel goes back to
+            <span class="font-mono">{{ bytes(confirming.old) }}</span>
+            from <span class="font-mono">{{ bytes(confirming.new) }}</span>.
+          </p>
+          <p class="text-muted">
+            It's only put back if nothing has changed it since, and the undo is recorded too.
+          </p>
+        </div>
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = null" />
-          <UButton color="warning" icon="i-lucide-undo-2" label="Undo" @click="undo" />
+          <UButton color="primary" icon="i-lucide-undo-2" label="Undo" @click="undo" />
         </div>
       </template>
     </UModal>
-  </div>
+  </PagePanel>
 </template>

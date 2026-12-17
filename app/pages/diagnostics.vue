@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import type { DeviceDiagnostics, DeviceStatus, DiagError, WirelessDiagnostics, ZonesDiagnostics } from '~/utils/types'
 
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
@@ -175,19 +176,41 @@ function quiet(lastActive: string | null) {
 const countingFor = computed(() => zones.value?.since
   ? ago(zones.value.since).replace(' ago', '')
   : '')
+
+const wirelessColumns: TableColumn<WirelessZone>[] = [
+  { id: 'zone', header: 'Zone' },
+  { id: 'mode', header: 'Mode' },
+  { id: 'detection', header: 'Last detection' },
+  { id: 'message', header: 'Last message' },
+  { id: 'supervision', header: 'Supervision' },
+  { id: 'battery', header: 'Battery' },
+  { id: 'signal', header: 'Signal' },
+]
+const zoneColumns: TableColumn<ZonesDiagnostics['zones'][number]>[] = [
+  { id: 'zone', header: 'Zone' },
+  { id: 'now', header: 'Now' },
+  {
+    accessorKey: 'activations',
+    header: 'Activations',
+    meta: {
+      class: { th: 'text-right', td: 'text-right tabular-nums' },
+    },
+  },
+  { id: 'active', header: 'Last active' },
+  { id: 'alarm', header: 'Last alarm' },
+]
 </script>
 
 <template>
-  <div class="space-y-4">
-    <PageHeader
-      title="Diagnostics"
-      icon="i-lucide-activity"
-      description="The panel's power, the devices on its network and their live status, the wireless devices and how often each zone is active."
-    >
-      <template #actions>
-        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load" />
-      </template>
-    </PageHeader>
+  <PagePanel
+    id="diagnostics"
+    title="Diagnostics"
+    icon="i-lucide-activity"
+    description="The panel's power, the devices on its network and their live status, the wireless devices and how often each zone is active."
+  >
+    <template #actions>
+      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load" />
+    </template>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the diagnostics" :description="error" />
     <UAlert
@@ -197,7 +220,7 @@ const countingFor = computed(() => zones.value?.since
       icon="i-lucide-hourglass"
       title="Some of the panel's settings couldn't be read"
       :description="configError.code === 'udl_busy'
-        ? 'The panel ignores reads for about a minute after someone uses a keypad. Device settings will show when it answers; check again shortly.'
+        ? 'The panel ignores reads for about a minute after someone uses a keypad. Device settings will show when it answers; read again shortly.'
         : configError.error"
     />
 
@@ -209,9 +232,10 @@ const countingFor = computed(() => zones.value?.since
             Power
           </h2>
         </template>
-        <div v-if="!power" class="text-sm text-muted">
-          No reading yet.
+        <div v-if="!power && loading" class="space-y-2">
+          <USkeleton v-for="n in 5" :key="n" class="h-5" />
         </div>
+        <UEmpty v-else-if="!power" icon="i-lucide-plug-zap" description="No reading yet." variant="naked" size="sm" />
         <dl v-else class="space-y-2 text-sm">
           <div class="flex justify-between">
             <dt class="text-muted">
@@ -250,7 +274,10 @@ const countingFor = computed(() => zones.value?.since
         </dl>
         <template v-if="devices?.power" #footer>
           <p class="text-xs text-muted">
-            Read {{ ago(devices.power.read_at) }}, every minute. Currents come in 9 mA steps. Raw reply <span class="font-mono">{{ devices.power.raw.match(/../g)?.join(' ') }}</span>.
+            Read {{ ago(devices.power.read_at) }}, every minute. Currents come in 9 mA steps.
+            <UTooltip :text="`The panel's raw reply: ${devices.power.raw.match(/../g)?.join(' ')}`">
+              <UIcon name="i-lucide-binary" class="size-3.5 align-[-2px]" />
+            </UTooltip>
           </p>
         </template>
       </UCard>
@@ -265,7 +292,10 @@ const countingFor = computed(() => zones.value?.since
             <UBadge v-if="devices && !devices.status_mapped" color="neutral" variant="outline" :label="devices.status_error ? 'Live status unreadable' : 'Live status not mapped'" />
           </div>
         </template>
-        <div v-if="devices" class="space-y-3">
+        <div v-if="!devices && loading" class="grid gap-2 sm:grid-cols-2">
+          <USkeleton v-for="n in 4" :key="n" class="h-16" />
+        </div>
+        <div v-else-if="devices" class="space-y-3">
           <div class="grid gap-2 sm:grid-cols-2">
             <div v-for="k in knownKeypads" :key="`k${k.number}`" class="rounded-md bg-elevated/50 px-3 py-2">
               <div class="flex items-center justify-between gap-2">
@@ -314,7 +344,7 @@ const countingFor = computed(() => zones.value?.since
               Recent tampers and trouble
             </p>
             <p v-if="!devices.archive" class="text-sm text-muted">
-              Needs the service's log archive (data_dir).
+              Needs the alarm service to keep its log archive.
             </p>
             <p v-else-if="!devices.events?.length" class="text-sm text-muted">
               None in the event log.
@@ -322,7 +352,7 @@ const countingFor = computed(() => zones.value?.since
             <ul v-else class="mt-1 space-y-0.5 text-sm">
               <li v-for="e in devices.events" :key="e.id" class="flex justify-between gap-2">
                 <span>{{ e.name }} <span class="text-muted">· device {{ e.parameter }}</span></span>
-                <span class="shrink-0 text-xs text-muted tabular-nums">{{ e.panel_time.slice(0, 16) }}</span>
+                <span class="shrink-0 text-xs text-muted tabular-nums">{{ formatTime(e.panel_time) }}</span>
               </li>
             </ul>
           </div>
@@ -343,100 +373,76 @@ const countingFor = computed(() => zones.value?.since
           </div>
         </div>
       </template>
-      <div v-if="wireless" class="space-y-3">
-        <p v-if="!wireless.zones.length" class="text-sm text-muted">
-          No wireless zones.
-        </p>
-        <div v-else class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead class="text-left text-xs text-muted">
-              <tr>
-                <th class="py-1 pr-3 font-medium">
-                  Zone
-                </th>
-                <th class="py-1 pr-3 font-medium">
-                  Mode
-                </th>
-                <th class="py-1 pr-3 font-medium">
-                  Last detection
-                </th>
-                <th class="py-1 pr-3 font-medium">
-                  Last message
-                </th>
-                <th class="py-1 pr-3 font-medium">
-                  Supervision
-                </th>
-                <th class="py-1 pr-3 font-medium">
-                  Battery
-                </th>
-                <th class="py-1 font-medium">
-                  Signal
-                </th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-default">
-              <tr v-for="z in wireless.zones" :key="z.zone">
-                <td class="py-1.5 pr-3">
-                  <span class="font-medium">{{ z.name || `Zone ${z.zone}` }}</span>
-                  <span class="text-muted"> · {{ z.zone }}</span>
-                  <UBadge v-if="z.radio?.tamper" class="ml-1" color="error" variant="subtle" size="sm" label="Tamper" />
-                </td>
-                <td class="py-1.5 pr-3 text-muted whitespace-nowrap">
-                  {{ z.radio?.type_name ? `${z.radio.type_name} · ` : '' }}{{ deviceMode(z.device_mode) }}
-                </td>
-                <td class="py-1.5 pr-3 whitespace-nowrap" :class="quiet(z.last_active) ? 'text-warning' : ''">
-                  {{ z.last_active ? ago(z.last_active) : zones?.counting ? `Not since ${countingFor} ago` : '—' }}
-                </td>
-                <td class="py-1.5 pr-3 whitespace-nowrap" :class="z.radio?.over_an_hour ? 'text-warning' : ''">
-                  {{ lastMessage(z) }}
-                </td>
-                <td class="py-1.5 pr-3">
-                  <UBadge :color="z.supervision_fault ? 'error' : 'success'" variant="subtle" :label="z.supervision_fault ? 'Fault' : 'OK'" />
-                </td>
-                <td class="py-1.5 pr-3">
-                  <UBadge :color="lowBattery(z) ? 'warning' : 'success'" variant="subtle" :label="lowBattery(z) ? 'Low' : 'OK'" />
-                </td>
-                <td class="py-1.5 whitespace-nowrap" :title="signalTitle(z)">
-                  <span v-if="z.signal !== null" class="inline-flex items-center gap-1.5" :class="z.signal < WEAK_SIGNAL ? 'text-warning' : ''">
-                    <span class="inline-flex items-end gap-px" aria-hidden="true">
-                      <span
-                        v-for="b in 4"
-                        :key="b"
-                        class="w-1 rounded-sm"
-                        :class="b <= bars(z.signal) ? 'bg-current' : 'bg-accented'"
-                        :style="{ height: `${3 + b * 3}px` }"
-                      />
-                    </span>
-                    {{ z.signal }}%<template v-if="z.radio?.repeaters">
-                      <span class="text-muted"> · via {{ z.radio.repeaters }}</span>
-                    </template>
-                  </span>
-                  <span v-else class="text-muted">—</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+      <div v-if="!wireless && loading" class="space-y-2">
+        <USkeleton v-for="n in 3" :key="n" class="h-8" />
+      </div>
+      <div v-else-if="wireless" class="space-y-3">
+        <UTable :data="wireless.zones" :columns="wirelessColumns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
+          <template #empty>
+            <UEmpty icon="i-lucide-radio" title="No wireless zones" variant="naked" size="sm" />
+          </template>
+          <template #zone-cell="{ row: { original: z } }">
+            <span class="font-medium text-highlighted">{{ z.name || `Zone ${z.zone}` }}</span>
+            <span class="text-muted"> · {{ z.zone }}</span>
+            <UBadge v-if="z.radio?.tamper" class="ml-1" color="error" variant="subtle" size="sm" label="Tamper" />
+          </template>
+          <template #mode-cell="{ row: { original: z } }">
+            <span class="whitespace-nowrap text-muted">{{ z.radio?.type_name ? `${z.radio.type_name} · ` : '' }}{{ deviceMode(z.device_mode) }}</span>
+          </template>
+          <template #detection-cell="{ row: { original: z } }">
+            <span class="whitespace-nowrap" :class="quiet(z.last_active) ? 'text-warning' : ''">
+              {{ z.last_active ? ago(z.last_active) : zones?.counting ? `Not since ${countingFor} ago` : '—' }}
+            </span>
+          </template>
+          <template #message-cell="{ row: { original: z } }">
+            <span class="whitespace-nowrap" :class="z.radio?.over_an_hour ? 'text-warning' : ''">{{ lastMessage(z) }}</span>
+          </template>
+          <template #supervision-cell="{ row: { original: z } }">
+            <UBadge :color="z.supervision_fault ? 'error' : 'success'" variant="subtle" :label="z.supervision_fault ? 'Fault' : 'OK'" />
+          </template>
+          <template #battery-cell="{ row: { original: z } }">
+            <UBadge :color="lowBattery(z) ? 'warning' : 'success'" variant="subtle" :label="lowBattery(z) ? 'Low' : 'OK'" />
+          </template>
+          <template #signal-cell="{ row: { original: z } }">
+            <UTooltip v-if="z.signal !== null" :text="signalTitle(z)" :disabled="!signalTitle(z)">
+              <span class="inline-flex items-center gap-1.5 whitespace-nowrap" :class="z.signal < WEAK_SIGNAL ? 'text-warning' : ''">
+                <span class="inline-flex items-end gap-px" aria-hidden="true">
+                  <span
+                    v-for="b in 4"
+                    :key="b"
+                    class="w-1 rounded-sm"
+                    :class="b <= bars(z.signal) ? 'bg-current' : 'bg-accented'"
+                    :style="{ height: `${3 + b * 3}px` }"
+                  />
+                </span>
+                {{ z.signal }}%<template v-if="z.radio?.repeaters">
+                  <span class="text-muted"> · via {{ z.radio.repeaters }}</span>
+                </template>
+              </span>
+            </UTooltip>
+            <span v-else class="text-muted">—</span>
+          </template>
+        </UTable>
         <p class="text-xs text-muted">
-          "Last detection" is the last time the alarm service saw the zone go active. "Last message" is the last time the device sent the panel anything, check-ins included, as the panel counts it (to 15 seconds). Signal is the weakest link into the receiver on the keypad's own 0–100 scale (hover for each hop). Supervision comes from the panel's event log; battery is low if the log says so or the device's status says so<template v-if="!wireless.archive">
+          "Last detection" is the last time the alarm service saw the zone go active. "Last message" is the last time the device sent the panel anything, check-ins included, as the panel counts it (to 15 seconds). Signal is the weakest link into the receiver on the keypad's own 0–100 scale (point at it for each hop). Supervision comes from the panel's event log; battery is low if the log says so or the device's status says so<template v-if="!wireless.archive">
             (the log as the service last saw it; with its archive it would survive restarts)
           </template>.
         </p>
         <p v-if="wireless.live_error" class="text-xs text-warning">
           Couldn't read the devices' live state: {{ wireless.live_error }}
         </p>
-        <details v-if="wireless.devices.length" class="text-xs text-muted">
-          <summary class="cursor-pointer">
-            Learned devices, with the receiver's raw report for each (not decoded)
-          </summary>
-          <ul class="mt-2 space-y-0.5 font-mono">
-            <li v-for="d in wireless.devices" :key="d.number">
-              {{ String(d.number).padStart(2, ' ') }} · {{ d.device_id }}<template v-if="d.raw">
-                · {{ d.raw_address?.toString(16) }}: {{ d.raw.match(/../g)?.join(' ') }}
-              </template>
-            </li>
-          </ul>
-        </details>
+        <UCollapsible v-if="wireless.devices.length">
+          <UButton color="neutral" variant="link" size="xs" class="p-0" trailing-icon="i-lucide-chevron-down" label="Learned devices, with the receiver's raw report for each (not decoded)" />
+          <template #content>
+            <ul class="mt-2 space-y-0.5 font-mono text-xs text-muted">
+              <li v-for="d in wireless.devices" :key="d.number">
+                {{ String(d.number).padStart(2, ' ') }} · {{ d.device_id }}<template v-if="d.raw">
+                  · {{ d.raw_address?.toString(16) }}: {{ d.raw.match(/../g)?.join(' ') }}
+                </template>
+              </li>
+            </ul>
+          </template>
+        </UCollapsible>
       </div>
     </UCard>
 
@@ -450,55 +456,37 @@ const countingFor = computed(() => zones.value?.since
           <UButton to="/walk-test" color="neutral" variant="ghost" size="sm" icon="i-lucide-footprints" label="Walk test" />
         </div>
       </template>
-      <div v-if="zones" class="space-y-3">
-        <div class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead class="text-left text-xs text-muted">
-              <tr>
-                <th class="py-1 pr-3 font-medium">
-                  Zone
-                </th>
-                <th class="py-1 pr-3 font-medium">
-                  Now
-                </th>
-                <th class="py-1 pr-3 text-right font-medium">
-                  Activations
-                </th>
-                <th class="py-1 pr-3 font-medium">
-                  Last active
-                </th>
-                <th class="py-1 font-medium">
-                  Last alarm
-                </th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-default">
-              <tr v-for="z in zones.zones" :key="z.zone">
-                <td class="py-1.5 pr-3">
-                  <span class="font-medium">{{ z.name || `Zone ${z.zone}` }}</span>
-                  <span class="text-muted"> · {{ z.zone }} · {{ z.type_name }}{{ z.wireless ? ' · wireless' : '' }}</span>
-                </td>
-                <td class="py-1.5 pr-3">
-                  <UBadge
-                    :color="z.condition === 'tamper' || z.condition === 'short' ? 'error' : z.active ? 'warning' : 'success'"
-                    variant="subtle"
-                    :label="z.condition === 'tamper' || z.condition === 'short' ? 'Tamper' : z.active ? 'Active' : 'Clear'"
-                  />
-                </td>
-                <td class="py-1.5 pr-3 text-right tabular-nums">
-                  {{ z.activations ?? '—' }}
-                </td>
-                <td class="py-1.5 pr-3 whitespace-nowrap" :class="quiet(z.last_active) ? 'text-warning' : ''">
-                  {{ z.last_active ? ago(z.last_active) : zones.counting ? 'Not yet' : '—' }}
-                  <UIcon v-if="quiet(z.last_active)" name="i-lucide-triangle-alert" class="size-3.5 align-[-2px]" :title="`Not active for over ${QUIET_DAYS} days: check the detector`" />
-                </td>
-                <td class="py-1.5 whitespace-nowrap text-muted">
-                  {{ z.last_alarm ? `${z.last_alarm.name}, ${z.last_alarm.panel_time.slice(0, 16)}` : '—' }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+      <div v-if="!zones && loading" class="space-y-2">
+        <USkeleton v-for="n in 4" :key="n" class="h-8" />
+      </div>
+      <div v-else-if="zones" class="space-y-3">
+        <UTable :data="zones.zones" :columns="zoneColumns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
+          <template #zone-cell="{ row: { original: z } }">
+            <span class="font-medium text-highlighted">{{ z.name || `Zone ${z.zone}` }}</span>
+            <span class="text-muted"> · {{ z.zone }} · {{ z.type_name }}{{ z.wireless ? ' · wireless' : '' }}</span>
+          </template>
+          <template #now-cell="{ row: { original: z } }">
+            <UBadge
+              :color="z.condition === 'tamper' || z.condition === 'short' ? 'error' : z.active ? 'warning' : 'success'"
+              variant="subtle"
+              :label="z.condition === 'tamper' || z.condition === 'short' ? 'Tamper' : z.active ? 'Active' : 'Clear'"
+            />
+          </template>
+          <template #activations-cell="{ row: { original: z } }">
+            {{ z.activations ?? '—' }}
+          </template>
+          <template #active-cell="{ row: { original: z } }">
+            <span class="whitespace-nowrap" :class="quiet(z.last_active) ? 'text-warning' : ''">
+              {{ z.last_active ? ago(z.last_active) : zones.counting ? 'Not yet' : '—' }}
+              <UTooltip v-if="quiet(z.last_active)" :text="`Not active for over ${QUIET_DAYS} days: check the detector`">
+                <UIcon name="i-lucide-triangle-alert" class="size-3.5 align-[-2px]" />
+              </UTooltip>
+            </span>
+          </template>
+          <template #alarm-cell="{ row: { original: z } }">
+            <span class="whitespace-nowrap text-muted">{{ z.last_alarm ? `${z.last_alarm.name}, ${formatTime(z.last_alarm.panel_time)}` : '—' }}</span>
+          </template>
+        </UTable>
         <p class="text-xs text-muted">
           <template v-if="zones.counting">
             Counted by the alarm service from the panel's live zone events, for {{ countingFor }}{{ zones.persisted ? '' : ' (since it last started)' }}. A zone not active for over {{ QUIET_DAYS }} days is marked: a detector that never sees anything may be dead.
@@ -512,5 +500,5 @@ const countingFor = computed(() => zones.value?.since
     </UCard>
 
     <OutputsCard />
-  </div>
+  </PagePanel>
 </template>

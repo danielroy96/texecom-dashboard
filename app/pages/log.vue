@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
+import type { DateRange } from 'reka-ui'
 import type { Item, LogEntry, LogPage } from '~/utils/types'
+import { parseDate } from '@internationalized/date'
 
 // The panel's own stored logs (system, mandatory, alarm), newest first, searchable.
 
@@ -38,6 +40,22 @@ const search = ref('')
 const from = ref('')
 const to = ref('')
 const PAGE = 200
+
+// The date range as the date picker takes it; from and to stay plain YYYY-MM-DD for the service.
+const range = computed<DateRange>({
+  get: () => ({
+    start: from.value
+      ? parseDate(from.value)
+      : undefined,
+    end: to.value
+      ? parseDate(to.value)
+      : undefined,
+  }),
+  set: (r) => {
+    from.value = r?.start?.toString() ?? ''
+    to.value = r?.end?.toString() ?? ''
+  },
+})
 
 const panelBusy = usePanelBusy(() => load())
 
@@ -149,6 +167,7 @@ const columns: TableColumn<(typeof rows.value)[number]>[] = [
   {
     accessorKey: 'panel_time',
     header: 'When',
+    cell: ({ row }) => formatTime(row.original.panel_time, { seconds: true }),
     meta: {
       class: { td: 'whitespace-nowrap tabular-nums text-muted' },
     },
@@ -235,22 +254,27 @@ async function exportCsv() {
 }
 
 const readAtText = computed(() => readAt.value
-  ? new Date(readAt.value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+  ? formatTime(readAt.value)
   : null)
 </script>
 
 <template>
-  <div class="space-y-4">
-    <PageHeader title="Event logs" icon="i-lucide-scroll-text">
-      <template #description>
-        The panel's own records, in panel time<span v-if="archive">, kept by the alarm service after the panel overwrites them</span>.
+  <PagePanel id="log" title="Event logs" icon="i-lucide-scroll-text">
+    <template #description>
+      The panel's own records, in panel time<span v-if="archive">, kept by the alarm service after the panel overwrites them</span>.
+    </template>
+    <template #filters>
+      <UInput v-model="search" icon="i-lucide-search" placeholder="Search the log" class="w-56" aria-label="Search the log" />
+      <template v-if="archive">
+        <UInputDate v-model="range" range locale="en-GB" class="w-64" aria-label="Dates" />
+        <UButton v-if="from || to" color="neutral" variant="ghost" size="sm" icon="i-lucide-x" label="All dates" @click="from = ''; to = ''" />
       </template>
-      <template #actions>
-        <UInput v-model="search" icon="i-lucide-search" placeholder="Front door" class="w-48" aria-label="Search the log" />
-        <UButton color="neutral" variant="outline" icon="i-lucide-download" label="Export" :loading="exporting" :disabled="!filtered.length" @click="exportCsv" />
-        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
-      </template>
-    </PageHeader>
+    </template>
+    <template #actions>
+      <UButton color="neutral" variant="outline" icon="i-lucide-download" label="Export" :loading="exporting" :disabled="!filtered.length" @click="exportCsv" />
+      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
+    </template>
+
     <UTabs
       v-model="current"
       :items="logs.map(l => ({ label: l.label, value: l.key }))"
@@ -266,13 +290,6 @@ const readAtText = computed(() => readAt.value
       </template>
       <span v-else-if="currentLog">It holds the last {{ currentLog.capacity }}.</span>
     </p>
-    <div v-if="archive" class="flex flex-wrap items-center gap-2 text-sm">
-      <span class="text-muted">From</span>
-      <UInput v-model="from" type="date" :max="to || undefined" class="w-40" />
-      <span class="text-muted">to</span>
-      <UInput v-model="to" type="date" :min="from || undefined" class="w-40" />
-      <UButton v-if="from || to" color="neutral" variant="ghost" size="sm" icon="i-lucide-x" label="All dates" @click="from = ''; to = ''" />
-    </div>
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the log" :description="error" />
     <UCard :ui="{ body: 'p-0 sm:p-0' }">
@@ -280,12 +297,20 @@ const readAtText = computed(() => readAt.value
         :data="filtered"
         :columns="columns"
         :loading="loading && !entries.length"
-        :empty="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read.' : 'No events.'"
-      />
+        sticky
+      >
+        <template #empty>
+          <UEmpty
+            :icon="error ? 'i-lucide-circle-x' : 'i-lucide-scroll-text'"
+            :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : search ? `No events match “${search}”` : 'No events'"
+            variant="naked"
+          />
+        </template>
+      </UTable>
       <div v-if="next" class="flex items-center justify-center gap-3 border-t border-default p-3">
         <span v-if="search" class="text-xs text-muted">The search covers the {{ entries.length }} loaded so far.</span>
         <UButton color="neutral" variant="ghost" icon="i-lucide-chevrons-down" label="Load older" :loading="loadingOlder" @click="loadOlder" />
       </div>
     </UCard>
-  </div>
+  </PagePanel>
 </template>

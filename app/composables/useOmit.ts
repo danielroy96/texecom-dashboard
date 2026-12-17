@@ -35,7 +35,7 @@ export function useOmit() {
   function explain(err: unknown): string {
     return explainError(err, {
       wrong_code: 'That code can\'t omit this zone (the user needs Omitting and the zone\'s area).',
-      not_unset: 'Its area isn\'t unset.',
+      not_unset: 'Its area isn\'t disarmed.',
       not_confirmed: 'The panel took the request, but didn\'t show the zone changed. Check the keypad.',
     })
   }

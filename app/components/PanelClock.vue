@@ -4,7 +4,7 @@ import type { Clock } from '~/utils/types'
 // The panel's clock and how far it's drifted from the alarm service's. "Set" is always there
 // when the service allows it (gateway.clock); over a minute out, a warning offers it too. The
 // service sets the clock to its own time (never the browser's), and only while every area is
-// unset.
+// disarmed.
 
 const { api } = useApi()
 const toast = useToast()
@@ -60,8 +60,10 @@ async function setNow() {
   <div class="space-y-2">
     <div class="flex justify-between gap-2 text-sm">
       <span class="text-muted">Clock</span>
-      <span v-if="clock" class="flex items-center gap-2 whitespace-nowrap tabular-nums" :title="`Panel ${clock.panel_time}, server ${clock.server_time} (${clock.time_zone})`">
-        <span>{{ clock.panel_time.slice(11, 16) }} · <span :class="off ? 'text-warning' : 'text-muted'">{{ formatDrift(clock.drift_seconds) }}</span></span>
+      <span v-if="clock" class="flex items-center gap-2 whitespace-nowrap tabular-nums">
+        <UTooltip :text="`Panel ${formatTime(clock.panel_time, { seconds: true })}, alarm service ${formatTime(clock.server_time, { seconds: true })} (${clock.time_zone})`">
+          <span>{{ clock.panel_time.slice(11, 16) }} · <span :class="off ? 'text-warning' : 'text-muted'">{{ formatDrift(clock.drift_seconds) }}</span></span>
+        </UTooltip>
         <UButton
           v-if="clock.settable && !off"
           size="xs"
@@ -73,7 +75,9 @@ async function setNow() {
           @click="confirming = true; setError = null"
         />
       </span>
-      <span v-else-if="error" class="text-muted" :title="error">Couldn't read</span>
+      <UTooltip v-else-if="error" :text="error">
+        <span class="text-muted">Couldn't read</span>
+      </UTooltip>
       <span v-else class="text-muted">…</span>
     </div>
     <UAlert
@@ -91,14 +95,14 @@ async function setNow() {
     <UModal v-model:open="confirming" title="Set the panel's clock?" :description="`To the alarm service's time (${clock?.time_zone ?? ''}), to the second.`">
       <template #body>
         <div class="space-y-3 text-sm">
-          <p>It can only be set while every area is unset. The panel notes the change in its event log.</p>
+          <p>It can only be set while every area is disarmed. The panel notes the change in its event log.</p>
           <UAlert v-if="setError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="setError" />
         </div>
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = false" />
-          <UButton color="warning" icon="i-lucide-clock" label="Set to now" :loading="setting" @click="setNow" />
+          <UButton color="primary" icon="i-lucide-clock" label="Set to now" :loading="setting" @click="setNow" />
         </div>
       </template>
     </UModal>

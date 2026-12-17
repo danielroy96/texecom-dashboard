@@ -4,7 +4,7 @@ import type { Screen } from '~/utils/types'
 // Show a message on the keypad, as Wintex's "send messages to the panel" does (gateway.keypad):
 // two lines of 16 characters, previewed on the same LCD as the keypad above. Only plain ASCII,
 // since that's all the keypad's font is known to have. From the firmware: the keypads show it in
-// place of the banner and time while unset or fully set, until someone enters a code at a keypad
+// place of the banner and time while disarmed or fully armed, until someone enters a code at a keypad
 // or it's cleared from here.
 
 const { api } = useApi()
@@ -49,7 +49,7 @@ async function send(clear = false) {
   catch (err) {
     error.value = explainError(err, {
       refused: 'The panel refused it.',
-      not_unset: 'Messages only go to the keypad while the alarm is unset.',
+      not_unset: 'Messages only go to the keypad while the alarm is disarmed.',
     })
   }
   finally {

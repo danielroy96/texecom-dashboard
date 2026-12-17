@@ -52,7 +52,7 @@ export const TRIES = [
   },
   {
     id: 'entry-quiet',
-    label: 'Entry, part set',
+    label: 'Entry, part armed',
     message: {
       areas: { entry: 1, entryQuiet: 1 },
       ms: 3000,

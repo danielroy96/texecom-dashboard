@@ -5,7 +5,7 @@ import { ApiError } from '~/utils/errors'
 // The panel's own tests: the bell, strobe, speaker, panel outputs and digi
 // outputs tests, which the alarm service runs with the panel's own test command (it sets what the
 // keypad's System Tests sets; no code, no keys). A test stops when you stop it, when its time is
-// up, or if an area is set. Soak test is shown read-only: which zones go on test, for how long,
+// up, or if an area is armed. Soak test is shown read-only: which zones go on test, for how long,
 // and any failures; it's started at a keypad (Engineer Utils). The walk test is the Walk test
 // page.
 
@@ -68,7 +68,7 @@ function explain(err: unknown): string {
     ? err.data.run as TestRun | undefined
     : undefined
   return explainError(err, {
-    not_unset: 'Tests only run while every area is unset.',
+    not_unset: 'Tests only run while every area is disarmed.',
     not_started: `The panel didn't show the test running, so it was stopped again.${run?.message
       ? ` (${run.message})`
       : ''}`,
@@ -176,7 +176,7 @@ const RESULTS: Record<string, { label: string, color: 'success' | 'neutral' | 'w
 const resultOf = (r: TestRun) => RESULTS[r.result ?? ''] ?? { label: r.result ?? '', color: 'neutral' as const }
 function when(iso?: string) {
   return iso
-    ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'medium' })
+    ? formatTime(iso, { seconds: true })
     : ''
 }
 function duration(r: TestRun) {
@@ -239,16 +239,22 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
     area: areaLetter(Number(n)),
     ...a,
   })))
+
+const areaName = useAreaName()
+const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
+  value: String(i),
+  run: r,
+})))
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl space-y-4">
-    <PageHeader
-      title="System tests"
-      icon="i-lucide-bell-ring"
-      description="The panel's own tests, as in a keypad's System Tests menu. The alarm service starts and stops them with the panel's test command. Each test stops when you stop it, when its time is up, or if an area is set. For a walk test, use the Walk test page."
-    />
-
+  <PagePanel
+    id="tests"
+    title="System tests"
+    icon="i-lucide-bell-ring"
+    narrow
+    description="The panel's own tests, as in a keypad's System Tests menu. The alarm service starts and stops them with the panel's test command. Each test stops when you stop it, when its time is up, or if an area is armed. For a walk test, use the Walk test page."
+  >
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't load the tests" :description="error" />
     <UAlert
       v-else-if="data && !enabled"
@@ -278,6 +284,9 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
       </template>
     </UCard>
 
+    <div v-if="!data && !error" class="space-y-3">
+      <USkeleton v-for="n in 4" :key="n" class="h-16" />
+    </div>
     <UCard v-if="data">
       <template #header>
         <h2 class="font-semibold text-highlighted">
@@ -325,9 +334,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
         </p>
         <UAlert v-if="soak.error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="soak.error.error" />
         <template v-else>
-          <p v-if="!soak.zones?.length">
-            No zone has the On test attribute.
-          </p>
+          <UEmpty v-if="!soak.zones?.length" icon="i-lucide-flask-conical" description="No zone has the On test attribute." variant="naked" size="sm" />
           <ul v-else class="space-y-1">
             <li v-for="z in soak.zones" :key="z.number" class="flex items-center gap-2">
               <span class="w-8 text-muted tabular-nums">{{ z.number }}</span>
@@ -337,7 +344,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
           </ul>
           <ul v-if="soakAreas.length" class="space-y-1">
             <li v-for="a in soakAreas" :key="a.area">
-              Area {{ a.area }}: {{ a.test_fail ? 'a zone has failed its soak test' : 'zones on soak test' }}
+              {{ areaName(Number(a.area)) }}: {{ a.test_fail ? 'a zone has failed its soak test' : 'zones on soak test' }}
             </li>
           </ul>
           <div v-if="soak.events?.length">
@@ -346,7 +353,7 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
             </p>
             <ul class="mt-1 space-y-0.5 text-muted">
               <li v-for="e in soak.events" :key="e.id ?? `${e.panel_time}-${e.code}`">
-                {{ e.panel_time }} · {{ e.name }}{{ e.code === 71 ? ` · zone ${e.parameter}` : '' }}
+                {{ formatTime(e.panel_time) }} · {{ e.name }}{{ e.code === 71 ? ` · zone ${e.parameter}` : '' }}
               </li>
             </ul>
           </div>
@@ -360,26 +367,31 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
           Recent runs
         </h2>
       </template>
-      <ul class="divide-y divide-default">
-        <li v-for="(r, i) in data.runs" :key="i" class="py-2 first:pt-0 last:pb-0">
-          <details>
-            <summary class="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
-              <span class="font-medium text-highlighted">{{ r.label }}</span>
-              <UBadge :color="resultOf(r).color" variant="subtle" size="sm" :label="resultOf(r).label" />
-              <span class="text-muted">{{ when(r.started) }}<template v-if="detail(r)"> · {{ detail(r) }}</template><template v-if="duration(r)"> · {{ duration(r) }}</template><template v-if="r.user"> · {{ r.user }}</template></span>
-            </summary>
-            <p v-if="r.message" class="mt-1 text-sm text-warning">
-              {{ r.message }}
-            </p>
-            <ol v-if="r.screens?.length" class="mt-2 space-y-1 font-mono text-xs">
-              <li v-for="(s, j) in r.screens" :key="j" class="flex gap-3">
-                <span class="w-20 shrink-0 text-muted">{{ s.step }}</span>
-                <span class="whitespace-pre">{{ s.lines[0] }} / {{ s.lines[1] }}</span>
-              </li>
-            </ol>
-          </details>
-        </li>
-      </ul>
+      <UAccordion :items="runItems" type="multiple" :ui="{ trigger: 'text-sm py-2.5', body: 'pb-3' }">
+        <template #leading="{ item }">
+          <UBadge :color="resultOf(item.run).color" variant="subtle" size="sm" :label="resultOf(item.run).label" class="shrink-0" />
+        </template>
+        <template #default="{ item }">
+          <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-start">
+            <span class="font-medium text-highlighted">{{ item.run.label }}</span>
+            <span class="text-xs font-normal text-muted">{{ when(item.run.started) }}<template v-if="detail(item.run)"> · {{ detail(item.run) }}</template><template v-if="duration(item.run)"> · {{ duration(item.run) }}</template><template v-if="item.run.user"> · {{ item.run.user }}</template></span>
+          </span>
+        </template>
+        <template #body="{ item }">
+          <p v-if="item.run.message" class="text-sm text-warning">
+            {{ item.run.message }}
+          </p>
+          <p v-if="!item.run.screens?.length && !item.run.message" class="text-xs text-muted">
+            Nothing more was recorded.
+          </p>
+          <ol v-if="item.run.screens?.length" class="mt-1 space-y-1 font-mono text-xs">
+            <li v-for="(sc, j) in item.run.screens" :key="j" class="flex gap-3">
+              <span class="w-20 shrink-0 text-muted">{{ sc.step }}</span>
+              <span class="whitespace-pre">{{ sc.lines[0] }} / {{ sc.lines[1] }}</span>
+            </li>
+          </ol>
+        </template>
+      </UAccordion>
     </UCard>
 
     <UModal
@@ -435,5 +447,5 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
         </div>
       </template>
     </UModal>
-  </div>
+  </PagePanel>
 </template>

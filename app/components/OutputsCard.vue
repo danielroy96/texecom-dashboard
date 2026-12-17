@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import type { Outputs } from '~/utils/types'
 
 // The panel's outputs and which are on, as Wintex's "Zones & Outputs" status shows them. The
@@ -147,6 +148,19 @@ function outputsOn(s: number) {
     ? `${on.join(', ')} on`
     : 'all off'
 }
+
+const columns: TableColumn<(typeof rows.value)[number]>[] = [
+  {
+    accessorKey: 'name',
+    header: 'Output',
+    meta: {
+      class: { td: 'whitespace-nowrap font-medium text-highlighted' },
+    },
+  },
+  { id: 'function', header: 'Type' },
+  { id: 'now', header: 'Now' },
+  { id: 'at', header: 'Changed' },
+]
 </script>
 
 <template>
@@ -161,7 +175,10 @@ function outputsOn(s: number) {
       </div>
     </template>
     <UAlert v-if="error" color="warning" variant="subtle" icon="i-lucide-circle-alert" :description="error" class="mb-3" />
-    <div v-if="data" class="space-y-3">
+    <div v-if="!data && !error" class="space-y-2">
+      <USkeleton v-for="n in 4" :key="n" class="h-8" />
+    </div>
+    <div v-else-if="data" class="space-y-3">
       <UAlert
         v-if="data.config_error"
         color="neutral"
@@ -169,50 +186,25 @@ function outputsOn(s: number) {
         icon="i-lucide-info"
         :description="data.config_error.code === 'udl_busy' ? 'The panel isn\'t letting us read the output settings just now, so their types are missing. They come back by themselves.' : data.config_error.error"
       />
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-          <thead class="text-left text-xs text-muted">
-            <tr>
-              <th class="py-1 pr-3 font-medium">
-                Output
-              </th>
-              <th class="py-1 pr-3 font-medium">
-                Type
-              </th>
-              <th class="py-1 pr-3 font-medium">
-                Now
-              </th>
-              <th class="py-1 font-medium">
-                Changed
-              </th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-default">
-            <tr v-for="o in rows" :key="o.number">
-              <td class="py-1.5 pr-3 font-medium whitespace-nowrap">
-                {{ o.name }}
-              </td>
-              <td class="py-1.5 pr-3 text-muted">
-                {{ o.function ?? '—' }}
-              </td>
-              <td class="py-1.5 pr-3">
-                <UBadge
-                  v-if="o.on !== null"
-                  :color="o.on ? 'warning' : 'neutral'"
-                  variant="subtle"
-                  :label="o.on ? 'On' : 'Off'"
-                />
-                <span v-else class="text-xs text-muted" :title="o.location === null ? 'Where this output\'s state comes from isn\'t known yet' : 'The panel hasn\'t reported it since the alarm service started'">
-                  {{ o.location === null ? 'Not mapped' : 'Not reported' }}
-                </span>
-              </td>
-              <td class="py-1.5 whitespace-nowrap text-muted">
-                {{ o.at ? ago(o.at) : '—' }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <UTable :data="rows" :columns="columns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
+        <template #function-cell="{ row: { original: o } }">
+          <span class="text-muted">{{ o.function ?? '—' }}</span>
+        </template>
+        <template #now-cell="{ row: { original: o } }">
+          <UBadge
+            v-if="o.on !== null"
+            :color="o.on ? 'warning' : 'neutral'"
+            variant="subtle"
+            :label="o.on ? 'On' : 'Off'"
+          />
+          <UTooltip v-else :text="o.location === null ? 'Where this output\'s state comes from isn\'t known yet' : 'The panel hasn\'t reported it since the alarm service started'">
+            <span class="text-xs text-muted">{{ o.location === null ? 'Not mapped' : 'Not reported' }}</span>
+          </UTooltip>
+        </template>
+        <template #at-cell="{ row: { original: o } }">
+          <span class="whitespace-nowrap text-muted">{{ o.at ? ago(o.at) : '—' }}</span>
+        </template>
+      </UTable>
       <div v-if="data.pc_outputs.length" class="text-sm">
         <p class="text-xs font-medium text-muted">
           PC control outputs
@@ -278,7 +270,7 @@ function outputsOn(s: number) {
         </ul>
       </div>
       <p class="text-xs text-muted">
-        The alarm service reads the outputs when it connects to the panel, and the panel reports each change. Which bit is which output is inferred, not yet checked against the panel. PC control outputs and control timers switch only with the service's gateway.control on; to drive something with one, set an output's type to PC control or Control timer. A switched timer still changes at its next scheduled time.
+        The alarm service reads the outputs when it connects to the panel, and the panel reports each change. Which bit is which output is inferred, not yet checked against the panel. PC control outputs and control timers can be switched here only when the alarm service allows control from the app; to drive something with one, set an output's type to PC control or Control timer. A switched timer still changes at its next scheduled time.
       </p>
     </div>
   </UCard>

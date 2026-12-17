@@ -26,93 +26,123 @@ function describe(ev: PanelEvent) {
       : 'Home Assistant'}`
   }
 }
+
+const EVENT_ICONS: Record<PanelEvent['type'], string> = {
+  zone: 'i-lucide-door-open',
+  area: 'i-lucide-shield',
+  user: 'i-lucide-user',
+  log: 'i-lucide-scroll-text',
+  power: 'i-lucide-plug-zap',
+  output: 'i-lucide-toggle-right',
+  security: 'i-lucide-shield-alert',
+}
+const events = computed(() => recent.value.slice(0, 12).map((ev, i) => ({
+  value: i,
+  title: describe(ev),
+  date: formatTime(ev.at, { date: false, seconds: true }),
+  icon: EVENT_ICONS[ev.type],
+})))
+const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (conditions.value?.faults.length ?? 0))
 </script>
 
 <template>
-  <div v-if="!state" class="flex justify-center py-24">
-    <UIcon name="i-lucide-loader" class="size-8 animate-spin text-dimmed" />
-  </div>
-  <div v-else class="grid gap-4 lg:grid-cols-3">
-    <div class="space-y-4 lg:col-span-2">
-      <SystemAlerts />
-
-      <AreaControls />
-
-      <KeypadCard />
-
-      <ZonesCard />
+  <PagePanel id="overview" :title="info?.panel?.model ?? 'Overview'" icon="i-lucide-gauge">
+    <div v-if="!state" class="grid gap-4 lg:grid-cols-3">
+      <div class="space-y-4 lg:col-span-2">
+        <USkeleton class="h-24" />
+        <USkeleton class="h-80" />
+      </div>
+      <USkeleton class="h-64" />
     </div>
+    <div v-else class="grid gap-4 lg:grid-cols-3">
+      <div class="space-y-4 lg:col-span-2">
+        <SystemAlerts />
 
-    <div class="space-y-4">
-      <UCard>
-        <template #header>
-          <h2 class="font-semibold text-highlighted">
-            Panel
-          </h2>
-        </template>
-        <dl class="space-y-2 text-sm">
-          <div class="flex justify-between">
-            <dt class="text-muted">
-              Model
-            </dt><dd>{{ info?.panel?.model }}</dd>
-          </div>
-          <div class="flex justify-between">
-            <dt class="text-muted">
-              Firmware
-            </dt><dd>{{ info?.panel?.firmware }}</dd>
-          </div>
-          <div class="flex justify-between">
-            <dt class="text-muted">
-              Mains
-            </dt>
-            <dd>
-              <UBadge :color="conditions?.mains === false ? 'error' : 'success'" variant="subtle" :label="conditions?.mains === false ? 'On battery' : 'On'" />
-            </dd>
-          </div>
-          <div v-if="state.power" class="flex justify-between">
-            <dt class="text-muted">
-              Supply / battery
-            </dt><dd class="whitespace-nowrap">
-              {{ state.power.panel_voltage }} V / {{ state.power.battery_voltage }} V
-            </dd>
-          </div>
-          <div class="flex justify-between">
-            <dt class="text-muted">
-              Settings changes
-            </dt>
-            <dd>
-              <UBadge :color="info?.writes ? 'warning' : 'neutral'" variant="subtle" :label="info?.writes ? 'On' : 'Off'" />
-            </dd>
-          </div>
-        </dl>
-        <PanelClock class="mt-2" />
-        <p v-if="conditions && (conditions.tampers.length || conditions.faults.length)" class="mt-3 text-sm text-warning">
-          {{ conditions.tampers.length + conditions.faults.length === 1 ? 'One fault or tamper' : `${conditions.tampers.length + conditions.faults.length} faults or tampers` }}: see System alerts.
-        </p>
-      </UCard>
+        <AreaControls />
 
-      <UCard>
-        <template #header>
-          <div class="flex items-center justify-between">
+        <KeypadCard />
+
+        <ZonesCard />
+      </div>
+
+      <div class="space-y-4">
+        <UCard>
+          <template #header>
             <h2 class="font-semibold text-highlighted">
-              Live
+              Panel
             </h2>
-            <UBadge :color="streaming ? 'success' : 'neutral'" variant="subtle" :label="streaming ? 'Connected' : 'Reconnecting'" />
-          </div>
-        </template>
-        <p v-if="!recent.length" class="text-sm text-muted">
-          Events appear here as they happen.
-        </p>
-        <ul v-else class="space-y-1 text-sm">
-          <li v-for="(ev, i) in recent.slice(0, 12)" :key="i" class="flex justify-between gap-2" :class="ev.type === 'security' && 'text-error'">
-            <span class="truncate" :title="describe(ev)">{{ describe(ev) }}</span>
-            <span class="shrink-0 text-xs text-muted tabular-nums">{{ ev.at.toLocaleTimeString('en-GB') }}</span>
-          </li>
-        </ul>
-        <template #footer>
-          <UButton to="/log" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Full event log" />
-        </template>
-      </UCard>
+          </template>
+          <dl class="space-y-2 text-sm">
+            <div class="flex justify-between gap-2">
+              <dt class="text-muted">
+                Model
+              </dt><dd>{{ info?.panel?.model }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-muted">
+                Firmware
+              </dt><dd>{{ info?.panel?.firmware }}</dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-muted">
+                Mains
+              </dt>
+              <dd>
+                <UBadge :color="conditions?.mains === false ? 'error' : 'success'" variant="subtle" :label="conditions?.mains === false ? 'Off: on battery' : 'On'" />
+              </dd>
+            </div>
+            <div v-if="state.power" class="flex justify-between gap-2">
+              <dt class="text-muted">
+                Panel supply / battery
+              </dt><dd class="whitespace-nowrap tabular-nums">
+                {{ state.power.panel_voltage }} V / {{ state.power.battery_voltage }} V
+              </dd>
+            </div>
+            <div class="flex justify-between gap-2">
+              <dt class="text-muted">
+                Settings changes from this app
+              </dt>
+              <dd>
+                <UTooltip :text="info?.writes ? 'Changes reviewed here can be sent to the panel.' : 'Turned off in the alarm service\'s settings: settings can be read and staged, but not sent.'">
+                  <UBadge :color="info?.writes ? 'warning' : 'neutral'" variant="subtle" :label="info?.writes ? 'Allowed' : 'Off'" />
+                </UTooltip>
+              </dd>
+            </div>
+          </dl>
+          <PanelClock class="mt-2" />
+          <p v-if="faultCount" class="mt-3 text-sm text-warning">
+            {{ faultCount === 1 ? 'One fault or tamper' : `${faultCount} faults or tampers` }}: see System alerts.
+          </p>
+        </UCard>
+
+        <UCard>
+          <template #header>
+            <div class="flex items-center justify-between">
+              <h2 class="font-semibold text-highlighted">
+                Live
+              </h2>
+              <UBadge :color="streaming ? 'success' : 'neutral'" variant="subtle" :label="streaming ? 'Connected' : 'Reconnecting'" />
+            </div>
+          </template>
+          <UEmpty
+            v-if="!events.length"
+            icon="i-lucide-radio"
+            description="Events appear here as they happen."
+            variant="naked"
+            size="sm"
+          />
+          <UTimeline
+            v-else
+            :items="events"
+            size="2xs"
+            class="w-full"
+            :ui="{ title: 'truncate text-sm font-normal text-default', date: 'tabular-nums', wrapper: 'min-w-0 pb-2' }"
+          />
+          <template #footer>
+            <UButton to="/log" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Full event log" />
+          </template>
+        </UCard>
+      </div>
     </div>
-  </div>
+  </PagePanel>
 </template>

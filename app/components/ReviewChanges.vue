@@ -22,6 +22,42 @@ function fieldOf(resourceKey: string, key: string) {
   return changes.value.find(c => c.resource.key === resourceKey)?.resource.fields.find(f => f.key === key)
 }
 
+const keyOf = (c: { resource: { key: string }, number: number }) => `${c.resource.key}/${c.number}`
+
+/** The changes as before-and-after boxes, each with a link to where its setting is edited. */
+const groups = computed(() => changes.value.map((c) => {
+  const keys = Object.keys(c.after)
+  const first = c.resource.fields.find(f => f.key === keys[0])
+  return {
+    key: keyOf(c),
+    title: c.title,
+    to: first
+      ? settingPlace(c.resource, first).to
+      : undefined,
+    rows: keys.map((k) => {
+      const f = fieldOf(c.resource.key, k)
+      return {
+        label: f?.label ?? k,
+        ref: f?.ref,
+        before: f
+          ? formatValue(f, c.before[k])
+          : String(c.before[k]),
+        after: f
+          ? formatValue(f, c.after[k])
+          : String(c.after[k]),
+        risk: f?.risk,
+      }
+    }),
+  }
+}))
+const changeOf = (key: string) => changes.value.find(c => keyOf(c) === key)
+
+const confirmDiscard = ref(false)
+function discardAll() {
+  confirmDiscard.value = false
+  discard()
+}
+
 async function sendAll() {
   sending.value = true
   const results = await send(riskAccepted.value)
@@ -47,9 +83,7 @@ async function sendAll() {
 <template>
   <USlideover v-model:open="open" title="Review changes" description="Nothing reaches the panel until you send it." :ui="{ content: 'max-w-xl' }">
     <template #body>
-      <div v-if="!changes.length" class="py-12 text-center text-muted">
-        No changes waiting.
-      </div>
+      <UEmpty v-if="!changes.length" icon="i-lucide-check-check" title="No changes waiting" variant="naked" />
       <div v-else class="space-y-4">
         <UAlert
           v-if="writesOff"
@@ -59,32 +93,17 @@ async function sendAll() {
           title="Changes are turned off on the service"
           description="Sending changes is turned off in the alarm service's settings, so these can be reviewed but not sent yet."
         />
-        <div v-for="change in changes" :key="`${change.resource.key}/${change.number}`" class="rounded-lg border border-default">
-          <div class="flex items-center justify-between gap-2 border-b border-default px-4 py-2">
-            <span class="font-medium text-highlighted">{{ change.title }}</span>
-            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-undo-2" label="Undo" @click="discard(change)" />
-          </div>
-          <dl class="divide-y divide-default">
-            <div v-for="(value, key) in change.after" :key="key" class="grid grid-cols-3 gap-2 px-4 py-2 text-sm">
-              <dt class="text-muted">
-                {{ fieldOf(change.resource.key, String(key))?.label ?? key }}
-              </dt>
-              <dd class="text-muted line-through">
-                {{ formatValue(fieldOf(change.resource.key, String(key))!, change.before[key]) }}
-              </dd>
-              <dd class="font-medium text-highlighted">
-                {{ formatValue(fieldOf(change.resource.key, String(key))!, value) }}
-              </dd>
-              <p v-if="fieldOf(change.resource.key, String(key))?.risk" class="col-span-3 flex items-start gap-1.5 text-xs text-warning">
-                <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-3.5 shrink-0" />
-                {{ fieldOf(change.resource.key, String(key))?.risk }}
-              </p>
-            </div>
-          </dl>
-          <p v-for="f in failures.filter(r => r.change === change)" :key="f.message" class="border-t border-default px-4 py-2 text-sm text-error">
-            {{ f.message }}
-          </p>
-        </div>
+        <DiffList :groups="groups" before-label="On the panel" after-label="After sending">
+          <template #actions="{ group }">
+            <UButton v-if="group.to" :to="group.to" size="xs" color="neutral" variant="ghost" icon="i-lucide-pencil" label="Edit" @click="open = false" />
+            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-undo-2" label="Undo" @click="changeOf(group.key) && discard(changeOf(group.key)!)" />
+          </template>
+          <template #footer="{ group }">
+            <p v-for="f in failures.filter(r => keyOf(r.change) === group.key)" :key="f.message" class="border-t border-default px-4 py-2 text-sm text-error">
+              {{ f.message }}
+            </p>
+          </template>
+        </DiffList>
         <UAlert v-if="risky && !writesOff" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Some of these are risky settings">
           <template #description>
             <p>They were kept out of reach until now. Each says above what a change could do.</p>
@@ -95,7 +114,7 @@ async function sendAll() {
     </template>
     <template #footer>
       <div class="flex w-full items-center justify-between gap-2">
-        <UButton v-if="changes.length" color="neutral" variant="ghost" label="Discard all" @click="discard()" />
+        <UButton v-if="changes.length" color="neutral" variant="ghost" label="Discard all" @click="confirmDiscard = true" />
         <span v-else />
         <UButton
           v-if="changes.length && !writesOff"
@@ -108,4 +127,13 @@ async function sendAll() {
       </div>
     </template>
   </USlideover>
+
+  <UModal v-model:open="confirmDiscard" title="Discard every change?" :description="`${changes.length} ${changes.length === 1 ? 'item' : 'items'} waiting. Nothing has been sent, so the panel keeps what it has.`">
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton color="neutral" variant="ghost" label="Keep them" @click="confirmDiscard = false" />
+        <UButton color="error" variant="soft" icon="i-lucide-trash-2" label="Discard all" @click="discardAll" />
+      </div>
+    </template>
+  </UModal>
 </template>

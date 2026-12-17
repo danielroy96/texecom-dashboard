@@ -37,6 +37,8 @@ export interface Field {
   option_names?: Record<string, FieldLink>
   /** A setting elsewhere that decides whether this one is used at all. */
   used_if?: FieldLink & { equals: FieldValue }
+  /** Used only while another field of the same item has one of these values (exit delay: Timed exit or Deferred). */
+  used_when?: { field: string, in: FieldValue[] }
   /** Few people need it: kept out of the way. */
   detail?: boolean
 }
@@ -329,6 +331,8 @@ export interface WriteEntry {
   /** How it went: "sent", or "failed" (with `error`), so never made. Missing on older entries. */
   result?: 'sent' | 'failed'
   error?: string
+  /** The fields the write covers whole, decoded (not for a code). */
+  values?: Record<string, { old: FieldValue, new: FieldValue }>
 }
 
 export interface SnapshotDiff {
@@ -468,7 +472,7 @@ export interface DisplayUpdate {
   code?: string
 }
 
-/** How an area is set: full, or one of the three part arms. */
+/** How an area is armed: full, or one of the three part arms. */
 export type ArmMode = 'full' | 'part1' | 'part2' | 'part3'
 
 /** A zone that's open (or in tamper) when an area is about to be set. */

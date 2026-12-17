@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Item, Preset, Resource, Values } from '~/utils/types'
+import type { Item, Resource, Values } from '~/utils/types'
 
 // Every field of one item (a zone, a user...), in the manual's sections, editable where the
 // service allows. Edits go to the staged changes, not the panel.
@@ -53,8 +53,17 @@ const shownFields = computed(() => props.resource.fields
   .filter(f => !props.only || props.only.includes(f.section ?? ''))
   .filter(f => applies(f, staged.value) && matches(f, props.filter ?? '')))
 // Fields few people need (a record of what the keypad was last told) go under More, unless
-// they're what was searched for.
-const groups = computed(() => sections(shownFields.value.filter(f => !f.detail || props.filter)))
+// they're what was searched for. A section whose settings share one manual reference (Zone setup
+// (5.1)) shows it once, by its heading.
+const groups = computed(() => sections(shownFields.value.filter(f => !f.detail || props.filter)).map((g) => {
+  const refs = new Set(g.fields.map(f => f.ref))
+  return {
+    ...g,
+    ref: refs.size === 1 && g.fields.length > 1
+      ? g.fields[0]!.ref
+      : undefined,
+  }
+}))
 const details = computed(() => props.filter
   ? []
   : shownFields.value.filter(f => f.detail))
@@ -64,7 +73,11 @@ const details = computed(() => props.filter
 const presets = computed(() => (props.resource.presets ?? []).filter(p => !(props.resource.key === 'users' && props.item.number <= 1)
   && Object.keys(p.values).every(k => props.resource.fields.some(f => f.key === k && f.writable))))
 const presetMatch = computed(() => presets.value.find(p => Object.entries(p.values).every(([k, v]) => sameValue(staged.value[k], v)))?.name)
-function applyPreset(p: Preset) {
+const presetItems = computed(() => presets.value.map(p => ({ label: p.name, description: p.help, value: p.name })))
+function applyPreset(name: string | undefined) {
+  const p = presets.value.find(x => x.name === name)
+  if (!p)
+    return
   for (const [k, v] of Object.entries(p.values))
     stage(props.resource, props.item, title.value, k, v)
 }
@@ -73,25 +86,26 @@ function applyPreset(p: Preset) {
 <template>
   <div class="space-y-8">
     <div v-if="anyWritable" class="flex flex-wrap justify-end gap-2">
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="outline"
-        icon="i-lucide-copy"
-        label="Copy settings"
-        title="Copy this one's settings (not its name) to paste onto another"
-        @click="doCopy"
-      />
-      <UButton
-        v-if="canPaste(resource, item)"
-        size="xs"
-        color="neutral"
-        variant="outline"
-        icon="i-lucide-clipboard-paste"
-        :label="`Paste from ${clipboard?.title}`"
-        title="Stage the copied settings here, for review before sending"
-        @click="doPaste"
-      />
+      <UTooltip text="Copy this one's settings (not its name) to paste onto another">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-copy"
+          label="Copy settings"
+          @click="doCopy"
+        />
+      </UTooltip>
+      <UTooltip v-if="canPaste(resource, item)" text="Stage the copied settings here, for review before sending">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-clipboard-paste"
+          :label="`Paste from ${clipboard?.title}`"
+          @click="doPaste"
+        />
+      </UTooltip>
     </div>
     <UserCode v-if="resource.key === 'users'" :item="item" />
     <section v-if="presets.length && !filter" class="space-y-2">
@@ -99,25 +113,20 @@ function applyPreset(p: Preset) {
         User type
       </h3>
       <p class="text-sm text-muted">
-        Sets the options below as the keypad's user type does. Now: {{ presetMatch ?? 'Custom (its own options)' }}.
+        Sets the options below as the keypad's user type does.{{ presetMatch ? '' : ' Now: custom (its own options).' }}
       </p>
-      <div class="grid gap-2 sm:grid-cols-2">
-        <UButton
-          v-for="p in presets"
-          :key="p.name"
-          color="neutral"
-          :variant="presetMatch === p.name ? 'soft' : 'outline'"
-          class="flex-col items-start text-left"
-          @click="applyPreset(p)"
-        >
-          <span class="font-medium">{{ p.name }}</span>
-          <span class="text-xs font-normal text-muted">{{ p.help }}</span>
-        </UButton>
-      </div>
+      <URadioGroup
+        :model-value="presetMatch"
+        :items="presetItems"
+        variant="card"
+        :ui="{ fieldset: 'grid gap-2 sm:grid-cols-2' }"
+        @update:model-value="v => applyPreset(v as string)"
+      />
     </section>
     <section v-for="group in groups" :key="group.name" class="space-y-5">
-      <h3 v-if="group.name && (groups.length > 1 || only)" class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
+      <h3 v-if="group.name && (groups.length > 1 || only)" class="flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}
+        <span v-if="group.ref" class="text-xs font-normal text-dimmed">{{ group.ref }}</span>
       </h3>
       <FieldControl
         v-for="field in group.fields"
@@ -125,7 +134,9 @@ function applyPreset(p: Preset) {
         :field="field"
         :value="current(resource.key, item, field.key)"
         :original="item.values[field.key]"
+        :values="staged"
         :show-status="mixed"
+        :hide-ref="!!group.ref && (groups.length > 1 || !!only)"
         @change="v => stage(resource, item, title, field.key, v)"
       />
     </section>
@@ -139,6 +150,7 @@ function applyPreset(p: Preset) {
             :field="field"
             :value="current(resource.key, item, field.key)"
             :original="item.values[field.key]"
+            :values="staged"
             @change="v => stage(resource, item, title, field.key, v)"
           />
         </div>
@@ -148,8 +160,11 @@ function applyPreset(p: Preset) {
       Back to factory settings: compare with Wintex's default file in
       <NuxtLink to="/backups" class="text-primary">Backup and restore</NuxtLink>, then put back just what you choose.
     </p>
-    <p v-if="!groups.length && !details.length" class="py-8 text-center text-sm text-muted">
-      No settings match “{{ filter }}”.
-    </p>
+    <UEmpty
+      v-if="!groups.length && !details.length"
+      icon="i-lucide-search-x"
+      :title="`No settings match “${filter}”`"
+      variant="naked"
+    />
   </div>
 </template>

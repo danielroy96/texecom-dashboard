@@ -46,8 +46,6 @@ function set(f: Field, v: FieldValue) {
         />
       </div>
     </section>
-    <p v-if="!groups.length" class="py-8 text-center text-sm text-muted">
-      Nothing here can be changed for all of them at once.
-    </p>
+    <UEmpty v-if="!groups.length" icon="i-lucide-layers" title="Nothing here can be changed for all of them at once" variant="naked" />
   </div>
 </template>

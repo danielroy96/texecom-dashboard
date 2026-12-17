@@ -1,8 +1,8 @@
 // How long an area's exit lasts, by its arming mode (areas.arming_mode, 0-based in the
 // installation manual's order). Only Timed exit and Deferred run out the area's exit delay.
-// Entry/Exit sets once the exit door has closed and the exit settle time (system timer 00) has
+// Entry/Exit arms once the exit door has closed and the exit settle time (system timer 00) has
 // passed; the panel was seen to set after the settle time when the door wasn't opened at all.
-// Exit terminator waits for the exit button, which the app can't see; Instant sets at once.
+// Exit terminator waits for the exit button, which the app can't see; Instant arms at once.
 
 export const ARMING_MODE = {
   entryExit: 0,

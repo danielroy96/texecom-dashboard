@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
+
 // A walk test without the panel's own (which beeps, task 16) and without someone watching a
 // keypad: start it, walk the building, and each zone ticks as it goes active, from the panel's
 // live zone events. Finish to see what was missed, and print the result. The last result is
@@ -121,8 +123,18 @@ const elapsed = computed(() => {
 const missed = computed(() => result.value?.zones.filter(z => !result.value!.ticks.some(t => t.zone === z.zone)) ?? [])
 const passed = computed(() => result.value?.zones.filter(z => result.value!.ticks.some(t => t.zone === z.zone)) ?? [])
 const tickOf = (zone: number) => result.value?.ticks.find(t => t.zone === zone)
-const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB')
-const day = (iso: string) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+const time = (iso: string) => formatTime(iso, { date: false, seconds: true })
+const day = (iso: string) => formatTime(iso)
+const resultColumns: TableColumn<Result['zones'][number]>[] = [
+  { id: 'zone', header: 'Zone' },
+  {
+    id: 'tick',
+    header: 'Active at',
+    meta: {
+      class: { th: 'text-right', td: 'text-right whitespace-nowrap tabular-nums' },
+    },
+  },
+]
 function printResult() {
   window.print()
 }
@@ -130,13 +142,13 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl space-y-4">
-    <PageHeader
-      title="Walk test"
-      icon="i-lucide-footprints"
-      description="Walk past every detector and open every door and window. Each zone ticks as the panel reports it active. Nothing sounds and nothing is set: this only listens. (The panel's own walk test, which beeps at the keypads, is separate.)"
-    />
-
+  <PagePanel
+    id="walk-test"
+    title="Walk test"
+    icon="i-lucide-footprints"
+    narrow
+    description="Walk past every detector and open every door and window. Each zone ticks as the panel reports it active. Nothing sounds and nothing is armed: this only listens. (The panel's own walk test, which beeps at the keypads, is separate.)"
+  >
     <UAlert
       v-if="running && dropped"
       color="warning"
@@ -150,12 +162,19 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
       <template #header>
         <div class="flex items-center justify-between gap-2">
           <h2 class="font-semibold text-highlighted">
-            Zones to walk
+            Zones to walk <span class="font-normal text-muted tabular-nums">· {{ chosen.length }} of {{ zones.length }}</span>
           </h2>
-          <UButton icon="i-lucide-play" label="Start" :disabled="!chosen.length || !state" @click="start" />
+          <div class="flex items-center gap-1">
+            <UButton size="sm" color="neutral" variant="ghost" label="All" @click="chosen = zones.map(z => z.zone)" />
+            <UButton size="sm" color="neutral" variant="ghost" label="None" @click="chosen = []" />
+            <UButton icon="i-lucide-play" label="Start" :disabled="!chosen.length || !state" @click="start" />
+          </div>
         </div>
       </template>
-      <div class="grid gap-1.5 sm:grid-cols-2">
+      <div v-if="!state" class="grid gap-2 sm:grid-cols-2">
+        <USkeleton v-for="n in 6" :key="n" class="h-10" />
+      </div>
+      <div v-else class="grid gap-1.5 sm:grid-cols-2">
         <UCheckbox
           v-for="z in zones"
           :key="z.zone"
@@ -236,20 +255,22 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
         <p v-if="result.dropped" class="text-warning">
           The live connection dropped during this test: a missed zone may have triggered unseen.
         </p>
-        <table class="w-full">
-          <tbody class="divide-y divide-default">
-            <tr v-for="z in result.zones" :key="z.zone">
-              <td class="py-1 pr-3">
-                {{ z.name }} <span class="text-muted">· zone {{ z.zone }} · {{ z.type_name }}</span>
-              </td>
-              <td class="py-1 text-right whitespace-nowrap tabular-nums">
-                <span v-if="tickOf(z.zone)" class="text-success">{{ time(tickOf(z.zone)!.at) }}{{ tickOf(z.zone)!.count > 1 ? ` ×${tickOf(z.zone)!.count}` : '' }} ✓</span>
-                <span v-else class="text-warning">missed</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <UTable :data="result.zones" :columns="resultColumns" :ui="{ td: 'py-1.5', th: 'py-1.5' }">
+          <template #zone-cell="{ row: { original: z } }">
+            {{ z.name }} <span class="text-muted">· zone {{ z.zone }} · {{ z.type_name }}</span>
+          </template>
+          <template #tick-cell="{ row: { original: z } }">
+            <span v-if="tickOf(z.zone)" class="inline-flex items-center gap-1 text-success">
+              {{ time(tickOf(z.zone)!.at) }}{{ tickOf(z.zone)!.count > 1 ? ` ×${tickOf(z.zone)!.count}` : '' }}
+              <UIcon name="i-lucide-circle-check" class="size-4" />
+            </span>
+            <span v-else class="inline-flex items-center gap-1 text-warning">
+              Missed
+              <UIcon name="i-lucide-circle-x" class="size-4" />
+            </span>
+          </template>
+        </UTable>
       </div>
     </UCard>
-  </div>
+  </PagePanel>
 </template>

@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import type { NavigationMenuItem } from '@nuxt/ui'
+
 const auth = useAuth()
 const panel = usePanel()
-const { count, discard } = useChanges()
+const { discard } = useChanges()
 const fitted = useFitted()
-const reviewing = ref(false)
+const reviewing = useReviewing()
+const route = useRoute()
 
 onMounted(() => {
   void auth.start()
@@ -26,19 +29,23 @@ watch(() => auth.status.value, (s) => {
 
 watch(() => panel.schema.value, s => s && void fitted.check(), { immediate: true })
 
-// The settings by task (NAV_GROUPS): each section's own settings, then its topic pages, which
-// gather the matching parts of the panel-wide lists. Then logs.
-const nav = computed(() => {
+// What needs someone now, for the Overview's badge: areas in alarm, and the panel's faults and
+// tampers.
+const alertCount = computed(() => {
+  const s = panel.state.value
+  if (!s)
+    return 0
+  return Object.values(s.areas ?? {}).filter(a => a.state === 'triggered').length
+    + (s.conditions?.faults.length ?? 0) + (s.conditions?.tampers.length ?? 0)
+})
+
+// Every settings page, by section (NAV_GROUPS): each section's own settings, then its topic
+// pages, which gather the matching parts of the panel-wide lists.
+const settingPages = computed(() => {
   const resources = panel.schema.value?.resources ?? []
-  return [
-    [
-      { label: 'Overview', icon: 'i-lucide-gauge', to: '/' },
-      { label: 'Diagnostics', icon: 'i-lucide-activity', to: '/diagnostics' },
-      { label: 'Walk test', icon: 'i-lucide-footprints', to: '/walk-test' },
-      { label: 'System tests', icon: 'i-lucide-bell-ring', to: '/tests' },
-    ],
-    ...NAV_GROUPS.map(group => [
-      { label: group, type: 'label' as const },
+  return NAV_GROUPS.map(group => ({
+    group,
+    pages: [
       ...resources.filter(r => viewFor(r.key).group === group && !fitted.isHidden(r.key)).map(r => ({
         label: r.label,
         icon: viewFor(r.key).icon,
@@ -48,23 +55,54 @@ const nav = computed(() => {
         .filter(([slug, t]) => t.group === group && !(slug === 'reporting' && fitted.isHidden('arcs'))
           && t.parts.some(p => resources.some(r => r.key === p.resource)))
         .map(([slug, t]) => ({ label: t.label, icon: t.icon, to: `/settings/topic/${slug}` })),
-    ]).filter(items => items.length > 1),
-    [
-      { label: 'Logs', type: 'label' as const },
-      { label: 'Event logs', icon: 'i-lucide-scroll-text', to: '/log' },
-      { label: 'Settings history', icon: 'i-lucide-history', to: '/history' },
-      { label: 'Backup and restore', icon: 'i-lucide-archive-restore', to: '/backups' },
     ],
-  ]
+  })).filter(g => g.pages.length)
 })
+
+// The sidebar: the everyday pages, then the settings sections (a section with one page is that
+// page; the others fold, open where the current page is), then the logs.
+const nav = computed<NavigationMenuItem[][]>(() => [
+  [
+    {
+      label: 'Overview',
+      icon: 'i-lucide-gauge',
+      to: '/',
+      badge: alertCount.value
+        ? {
+            label: String(alertCount.value),
+            color: 'error',
+            variant: 'subtle',
+          }
+        : undefined,
+    },
+    { label: 'Diagnostics', icon: 'i-lucide-activity', to: '/diagnostics' },
+    { label: 'Walk test', icon: 'i-lucide-footprints', to: '/walk-test' },
+    { label: 'System tests', icon: 'i-lucide-bell-ring', to: '/tests' },
+  ],
+  [
+    { label: 'Settings', type: 'label' },
+    ...settingPages.value.map(({ group, pages }): NavigationMenuItem => pages.length === 1
+      ? pages[0]!
+      : {
+          label: group,
+          icon: NAV_GROUP_ICONS[group],
+          defaultOpen: pages.some(p => route.path === p.to),
+          children: pages,
+        }),
+  ],
+  [
+    { label: 'Logs and backups', type: 'label' },
+    { label: 'Event logs', icon: 'i-lucide-scroll-text', to: '/log' },
+    { label: 'Settings history', icon: 'i-lucide-history', to: '/history' },
+    { label: 'Backup and restore', icon: 'i-lucide-archive-restore', to: '/backups' },
+  ],
+])
 
 // ⌘K: every page, and every setting by its name, manual reference or section, opening where it's
 // shown (a topic page for the panel-wide lists) with the setting's name in the page's filter.
 const searchGroups = computed(() => {
   const resources = panel.schema.value?.resources ?? []
-  const pages = nav.value.flat().filter(i => 'to' in i && i.to) as Array<{ label: string, icon: string, to: string }>
-  const topicFor = (resource: string, section?: string) => Object.entries(TOPICS)
-    .find(([, t]) => t.parts.some(p => p.resource === resource && p.sections.includes(section ?? '')))?.[0]
+  const pages = nav.value.flat().flatMap(i => i.children ?? [i]).filter(i => i.to) as Array<{ label: string, icon: string, to: string }>
   return [
     {
       id: 'pages',
@@ -75,38 +113,26 @@ const searchGroups = computed(() => {
       id: 'settings',
       label: 'Settings',
       items: resources.flatMap(r => r.fields.filter(f => !f.detail).map((f) => {
-        const topic = topicFor(r.key, f.section)
-        const place = topic
-          ? TOPICS[topic]!.label
-          : r.label
-        const path = topic
-          ? `/settings/topic/${topic}`
-          : `/settings/${r.key}`
+        const place = settingPlace(r, f)
         return {
           label: f.label,
-          suffix: [place, f.ref].filter(Boolean).join(' · '),
+          suffix: [place.label, f.ref].filter(Boolean).join(' · '),
           icon: viewFor(r.key).icon,
-          to: {
-            path,
-            query: { find: f.label },
-          },
+          to: place.to,
         }
       })),
     },
   ]
 })
 
-// The page's name, from the sidebar: the overview shows the panel's model instead.
-const route = useRoute()
+// The tab's title: the page's name from the sidebar (the overview's is the panel's model).
 const title = computed(() => {
   if (route.path === '/')
     return panel.info.value?.panel?.model ?? 'Texecom Dashboard'
-  for (const group of nav.value) {
-    const item = group.find(i => 'to' in i && i.to === route.path)
-    if (item)
-      return item.label
-  }
-  return 'Texecom Dashboard'
+  const page = nav.value.flat().flatMap(i => i.children ?? [i]).find(i => i.to === route.path)
+  return typeof page?.label === 'string'
+    ? page.label
+    : 'Texecom Dashboard'
 })
 useHead({
   title: computed(() => title.value === 'Texecom Dashboard'
@@ -114,30 +140,6 @@ useHead({
     : `${title.value} · Texecom Dashboard`),
 })
 
-// The header's badge: one state for the whole house when every area in use agrees, otherwise
-// the most urgent (an alarm, then set, then setting), naming the areas.
-const URGENCY = [
-  'triggered',
-  'pending',
-  'armed_away',
-  'armed_home',
-  'arming',
-  'disarmed',
-]
-const houseState = computed(() => {
-  const areas = areasInUse(panel.state.value).filter(a => a.state && AREA_STATES[a.state])
-  if (!areas.length)
-    return null
-  const top = [...areas].sort((a, b) => URGENCY.indexOf(a.state!) - URGENCY.indexOf(b.state!))[0]!
-  const all = areas.every(a => a.state === top.state)
-  const look = AREA_STATES[top.state!]!
-  return {
-    ...look,
-    label: all || areas.length === 1
-      ? look.label
-      : `${look.label}: ${areas.filter(a => a.state === top.state).map(a => areaLetter(a.n)).join(', ')}`,
-  }
-})
 const menu = computed(() => [
   [
     { label: auth.user.value?.name ?? 'Signed in', icon: 'i-lucide-user', type: 'label' as const },
@@ -166,7 +168,7 @@ const menu = computed(() => [
     </div>
 
     <UDashboardGroup v-else unit="rem" storage="local" storage-key="texecom-dashboard">
-      <UDashboardSidebar collapsible :ui="{ footer: 'border-t border-default' }">
+      <UDashboardSidebar collapsible :default-size="17" :ui="{ footer: 'border-t border-default' }">
         <template #header="{ collapsed }">
           <div class="flex items-center gap-2 px-1">
             <UIcon name="i-lucide-shield" class="size-5 shrink-0 text-primary" />
@@ -181,6 +183,8 @@ const menu = computed(() => [
             :items="group"
             orientation="vertical"
             :collapsed="collapsed"
+            tooltip
+            popover
           />
           <USwitch
             v-if="!collapsed && fitted.hidden.value.size"
@@ -188,13 +192,19 @@ const menu = computed(() => [
             size="xs"
             class="mt-2 px-2.5"
             label="Show settings for things not fitted"
-            :description="fitted.showAll.value ? undefined : `${fitted.hidden.value.size} hidden: no wireless, ARC or expander found`"
+            :description="fitted.showAll.value ? undefined : notFittedNote(fitted.hidden.value)"
           />
         </template>
         <template #footer="{ collapsed }">
           <div class="flex w-full items-center justify-between gap-1">
             <UDropdownMenu :items="menu">
-              <UButton icon="i-lucide-circle-user" color="neutral" variant="ghost" :label="collapsed ? undefined : auth.user.value?.name" />
+              <UButton color="neutral" variant="ghost" class="min-w-0">
+                <UUser
+                  :name="collapsed ? undefined : auth.user.value?.name"
+                  :avatar="{ icon: 'i-lucide-user' }"
+                  size="sm"
+                />
+              </UButton>
             </UDropdownMenu>
             <UColorModeButton v-if="!collapsed" />
           </div>
@@ -203,48 +213,7 @@ const menu = computed(() => [
 
       <UDashboardSearch :groups="searchGroups" placeholder="Find a setting or page" :color-mode="false" />
 
-      <UDashboardPanel>
-        <template #header>
-          <UDashboardNavbar :title="title">
-            <template #right>
-              <UBadge
-                v-if="houseState"
-                :color="houseState.color"
-                variant="subtle"
-                :icon="houseState.icon"
-                :label="houseState.label"
-              />
-              <UBadge
-                v-if="panel.info.value && !panel.info.value.link"
-                color="error"
-                variant="subtle"
-                icon="i-lucide-unplug"
-                label="Panel offline"
-              />
-              <UButton
-                v-if="count"
-                color="warning"
-                variant="subtle"
-                icon="i-lucide-git-compare"
-                :label="count === 1 ? '1 change to review' : `${count} changes to review`"
-                @click="reviewing = true"
-              />
-            </template>
-          </UDashboardNavbar>
-        </template>
-        <template #body>
-          <UAlert
-            v-if="panel.loadError.value"
-            color="error"
-            variant="subtle"
-            icon="i-lucide-triangle-alert"
-            title="Can't reach the alarm service"
-            :description="panel.loadError.value"
-            class="mb-4"
-          />
-          <NuxtPage />
-        </template>
-      </UDashboardPanel>
+      <NuxtPage />
 
       <ReviewChanges v-model:open="reviewing" />
     </UDashboardGroup>

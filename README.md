@@ -8,7 +8,7 @@ connection to the panel, and you sign in with your Home Assistant account.
 
 ![The overview: areas, the panel's keypad, power and live events](docs/images/overview.png)
 
-- **Live overview:** each area's state, set and unset, the zones in use and what they see now, the
+- **Live overview:** each area's state, arming and disarming, the zones in use and what they see now, the
   panel's own keypad (screen, lights and sounds), alerts, and live events.
 - **Every setting, in plain words:** zones, areas, users, keypads, outputs, timers and more, with
   help for each option and the installation manual's name and number so you can find it on the

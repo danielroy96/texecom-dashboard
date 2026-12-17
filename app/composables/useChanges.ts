@@ -130,7 +130,7 @@ export function useChanges() {
         const message = status === 409
           ? 'Changed on the panel since you started editing. Review it again.'
           : status === 423
-            ? 'The alarm is set. Unset it, then send again.'
+            ? 'The alarm is armed. Disarm it, then send again.'
             : explainError(err)
         results.push({ change, ok: false, message })
       }

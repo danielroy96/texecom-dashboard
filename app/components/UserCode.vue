@@ -44,7 +44,7 @@ const ready = computed(() => /^\d{4,6}$/.test(authority.value)
 function explain(err: unknown): string {
   lockout.note(err)
   if (err instanceof ApiError && err.status === 423)
-    return 'Codes are only changed while every area is unset.'
+    return 'Codes are only changed while every area is disarmed.'
   return explainError(err, {
     wrong_code: 'That code can\'t set up this user: it needs Setup Users and all of this user\'s areas.',
   })

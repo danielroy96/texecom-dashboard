@@ -1,6 +1,6 @@
-import type { StateSnapshot } from '~/utils/types'
+import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, bitsOn, csvCell, NAV_GROUPS, sameValue, systemAlerts, TOPICS } from '~/utils/format'
+import { areasInUse, bitsOn, csvCell, formatTime, helpParts, NAV_GROUPS, notFittedNote, sameValue, settingPlace, systemAlerts, TOPICS } from '~/utils/format'
 
 describe('csvCell', () => {
   it('quotes, and doubles quotes', () => {
@@ -134,5 +134,60 @@ describe('topics', () => {
   it('sit in a section of the sidebar', () => {
     for (const t of Object.values(TOPICS))
       expect(NAV_GROUPS).toContain(t.group)
+  })
+})
+
+describe('formatTime', () => {
+  it('shows the panel\'s own times as the panel has them', () => {
+    expect(formatTime('2026-12-03 19:35:54')).toBe('3 Dec 2026, 19:35')
+    expect(formatTime('2026-12-03 19:35:54', { seconds: true })).toBe('3 Dec 2026, 19:35:54')
+    expect(formatTime('2026-12-03 19:35:54', { date: false, seconds: true })).toBe('19:35:54')
+    expect(formatTime('2026-01-09T07:05')).toBe('9 Jan 2026, 07:05')
+  })
+  it('shows a zoned time in this browser\'s zone', () => {
+    const d = new Date(2026, 11, 3, 8, 4, 2)
+    expect(formatTime(d.toISOString(), { seconds: true })).toBe('3 Dec 2026, 08:04:02')
+  })
+  it('passes nonsense through, and a dash for nothing', () => {
+    expect(formatTime('soon')).toBe('soon')
+    expect(formatTime(null)).toBe('—')
+  })
+})
+
+describe('notFittedNote', () => {
+  it('says what\'s hidden and why', () => {
+    expect(notFittedNote(new Set(['arcs']))).toBe('1 hidden: no ARC set up')
+    expect(notFittedNote(new Set(['wireless', 'arcs', 'expanders']))).toBe('3 hidden: no wireless devices learned, no ARC set up and no expanders fitted')
+  })
+})
+
+describe('helpParts and settingPlace', () => {
+  const field = (key: string, ref: string, section = 'Bells') => ({ key, label: key, ref, section } as unknown as Field)
+  const resources = [
+    {
+      key: 'system_config',
+      label: 'System config',
+      fields: [
+        field('global_bells', 'System config 05'),
+      ],
+    },
+  ] as unknown as Resource[]
+
+  it('links a setting the help names by number', () => {
+    const parts = helpParts('Used unless System config option 5 is on, or System config 99.', resources)
+    expect(parts.map(p => p.text)).toEqual(['Used unless ', 'System config option 5', ' is on, or System config 99.'])
+    expect(parts[1]!.link?.field.key).toBe('global_bells')
+    expect(parts[0]!.link).toBeUndefined()
+  })
+  it('leaves help that names nothing whole', () => {
+    expect(helpParts('Plain help.', resources)).toEqual([
+      { text: 'Plain help.' },
+    ])
+  })
+  it('goes to the setting\'s own page, found by name', () => {
+    const r = resources[0]!
+    const place = settingPlace(r, r.fields[0]!)
+    expect(place.to.query.find).toBe('global_bells')
+    expect(place.to.path.startsWith('/settings/')).toBe(true)
   })
 })

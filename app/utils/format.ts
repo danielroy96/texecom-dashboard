@@ -27,11 +27,11 @@ export function formatValue(field: Field, value: FieldValue | undefined): string
 }
 
 export const AREA_STATES: Record<string, { label: string, color: 'success' | 'warning' | 'error' | 'secondary' | 'neutral', icon: string }> = {
-  disarmed: { label: 'Unset', color: 'success', icon: 'i-lucide-shield-off' },
+  disarmed: { label: 'Disarmed', color: 'success', icon: 'i-lucide-shield-off' },
   arming: { label: 'Exit delay', color: 'warning', icon: 'i-lucide-timer' },
   pending: { label: 'Entry delay', color: 'warning', icon: 'i-lucide-timer' },
-  armed_away: { label: 'Set', color: 'secondary', icon: 'i-lucide-shield-check' },
-  armed_home: { label: 'Part set', color: 'secondary', icon: 'i-lucide-shield-half' },
+  armed_away: { label: 'Armed', color: 'secondary', icon: 'i-lucide-shield-check' },
+  armed_home: { label: 'Part armed', color: 'secondary', icon: 'i-lucide-shield-half' },
   triggered: { label: 'Alarm', color: 'error', icon: 'i-lucide-siren' },
 }
 
@@ -65,10 +65,11 @@ export interface ResourceView {
 
 // The sidebar's sections, by task rather than by the panel's menus: what someone wants to do
 // ("make the bell quieter") finds its section without knowing the keypad's menu numbers. The
-// panel-wide lists (System timers, config and options) are split across them by topic (TOPICS),
-// and kept whole, in the manual's order, under Panel.
+// panel-wide lists (System timers, config and options, Area options) are split across them by
+// topic (TOPICS), and kept whole, in the manual's order, under As on the keypad. A section with
+// one page shows as that page.
 export type NavGroup = 'Zones' | 'Areas' | 'People' | 'Devices' | 'Bells and sounds'
-  | 'Detection and arming' | 'Schedules' | 'Communications' | 'Panel'
+  | 'Detection and arming' | 'Schedules' | 'Communications' | 'Panel' | 'As on the keypad'
 export const NAV_GROUPS: NavGroup[] = [
   'Zones',
   'Areas',
@@ -79,7 +80,22 @@ export const NAV_GROUPS: NavGroup[] = [
   'Schedules',
   'Communications',
   'Panel',
+  'As on the keypad',
 ]
+
+/** Each section's icon, for the sidebar. */
+export const NAV_GROUP_ICONS: Record<NavGroup, string> = {
+  'Zones': 'i-lucide-door-open',
+  'Areas': 'i-lucide-map',
+  'People': 'i-lucide-users',
+  'Devices': 'i-lucide-cpu',
+  'Bells and sounds': 'i-lucide-bell',
+  'Detection and arming': 'i-lucide-radar',
+  'Schedules': 'i-lucide-calendar-clock',
+  'Communications': 'i-lucide-send',
+  'Panel': 'i-lucide-server',
+  'As on the keypad': 'i-lucide-keyboard',
+}
 
 /** A page gathering one topic's settings from the panel-wide lists, by their sections. */
 export interface Topic {
@@ -180,7 +196,7 @@ export const TOPICS: Record<string, Topic> = {
     ],
   },
   device_rules: {
-    label: 'Output and wireless timers',
+    label: 'Device timers',
     group: 'Devices',
     icon: 'i-lucide-timer',
     description: 'Panel-wide timings for outputs and wireless devices.',
@@ -229,8 +245,8 @@ export const VIEWS: Record<string, ResourceView> = {
     icon: 'i-lucide-door-open',
     description: 'Detectors and contacts: what each one is, which areas it guards, and how it behaves.',
     columns: [
-      ['name', 'Text'],
-      ['type', 'Type'],
+      ['name', 'Zone text'],
+      ['type', 'Zone type'],
       ['areas', 'Areas'],
       ['wiring', 'Wiring'],
       ['chime', 'Chime'],
@@ -243,10 +259,10 @@ export const VIEWS: Record<string, ResourceView> = {
   areas: {
     group: 'Areas',
     icon: 'i-lucide-map',
-    description: 'The parts of the building that arm and disarm together: how they arm, and their delays and bells.',
+    description: 'The parts of the building that arm and disarm together: how they arm, and their delays and bells. Each area\'s Area options are on a tab of its own.',
     columns: [
       ['name', 'Name'],
-      ['arming_mode', 'Arming'],
+      ['arming_mode', 'Arming mode'],
       ['exit_time', 'Exit'],
       ['entry_time', 'Entry'],
       ['bell_duration', 'Bell'],
@@ -256,7 +272,7 @@ export const VIEWS: Record<string, ResourceView> = {
       : `Area ${areaLetter(n)}`,
   },
   area_options: {
-    group: 'Areas',
+    group: 'As on the keypad',
     icon: 'i-lucide-sliders-horizontal',
     description: 'Which areas each option applies to, as on the keypad\'s Area options menu.',
     columns: [],
@@ -340,23 +356,23 @@ export const VIEWS: Record<string, ResourceView> = {
     title: n => `Output ${n}`,
   },
   system_timers: {
-    group: 'Panel',
+    group: 'As on the keypad',
     icon: 'i-lucide-timer',
     description: 'Delays and durations for the whole panel, numbered as on the keypad\'s System timers menu.',
     columns: [],
     title: () => 'System timers',
   },
   system_config: {
-    group: 'Panel',
+    group: 'As on the keypad',
     icon: 'i-lucide-toggle-right',
     description: 'Two-way choices for how the whole panel behaves, numbered as on the keypad\'s System config menu.',
     columns: [],
     title: () => 'System config',
   },
   system_options: {
-    group: 'Panel',
+    group: 'As on the keypad',
     icon: 'i-lucide-settings-2',
-    description: 'Volumes, alarm limits, the clock and the panel\'s speaker.',
+    description: 'Volumes, alarm limits, the clock and the panel\'s speaker, numbered as on the keypad\'s System options menu.',
     columns: [],
     title: () => 'System options',
   },
@@ -385,7 +401,7 @@ export const VIEWS: Record<string, ResourceView> = {
     ],
     inUse: v => v.day !== 0,
     add: 'Add a holiday',
-    inUseLabel: 'Set',
+    inUseLabel: 'Dated',
     title: (n, v) => v.day
       ? `Holiday ${n} · ${String(v.day).padStart(2, '0')}/${String(v.month).padStart(2, '0')}/${String(v.year).padStart(2, '0')}`
       : `Holiday ${n}`,
@@ -719,5 +735,128 @@ export function zoneLiveBadge(z: ZoneState) {
       ? 'Closed'
       : 'Clear',
     color: 'success' as const,
+  }
+}
+
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
+
+/**
+ * A time in the app's one format: "3 Dec 2026, 19:35" (with seconds where they matter, as in
+ * the event log). Takes the panel's own wall-clock times ("2026-12-03 19:35:54", no zone: they're
+ * shown as the panel has them) and the service's RFC 3339 times (shown in this browser's zone).
+ */
+export function formatTime(t: string | Date | null | undefined, opts: { seconds?: boolean, date?: boolean } = {}): string {
+  if (!t)
+    return '—'
+  let parts: [number, number, number, number, number, number]
+  const panel = typeof t === 'string' && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?$/.test(t)
+  if (panel) {
+    const [date, time] = (t as string).split(/[ T]/) as [string, string]
+    const [y, mo, d] = date.split('-').map(Number) as [number, number, number]
+    const [h, mi, sec = 0] = time.split(':').map(Number) as [number, number, number?]
+    parts = [y, mo, d, h, mi, sec]
+  }
+  else {
+    const x = t instanceof Date
+      ? t
+      : new Date(t)
+    if (Number.isNaN(x.getTime()))
+      return String(t)
+    parts = [
+      x.getFullYear(),
+      x.getMonth() + 1,
+      x.getDate(),
+      x.getHours(),
+      x.getMinutes(),
+      x.getSeconds(),
+    ]
+  }
+  const [y, mo, d, h, mi, sec] = parts
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const clock = `${pad(h)}:${pad(mi)}${opts.seconds
+    ? `:${pad(sec)}`
+    : ''}`
+  return opts.date === false
+    ? clock
+    : `${d} ${MONTHS[mo - 1]} ${y}, ${clock}`
+}
+
+/** The hidden-settings note: what wasn't found, from the pages hidden (useFitted). */
+export function notFittedNote(hidden: Set<string>): string {
+  const what = [
+    hidden.has('wireless') && 'no wireless devices learned',
+    hidden.has('arcs') && 'no ARC set up',
+    hidden.has('expanders') && 'no expanders fitted',
+  ].filter(Boolean) as string[]
+  const list = what.length > 1
+    ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}`
+    : what[0] ?? ''
+  return `${hidden.size} hidden${list
+    ? `: ${list}`
+    : ''}`
+}
+
+/**
+ * A setting's help, cut where it names another setting by its keypad number ("System config
+ * option 05", "System timers 01"), so each can be a link to it. Parts are text or a link to the
+ * field with that reference.
+ */
+export function helpParts(help: string, resources: Resource[]): Array<{ text: string, link?: { resource: Resource, field: Field } }> {
+  const out: Array<{ text: string, link?: { resource: Resource, field: Field } }> = []
+  const re = /\b(System (?:timers|config|options)|Area options)(?: option)? (\d{1,2})\b/g
+  let at = 0
+  for (const m of help.matchAll(re)) {
+    const ref = `${m[1]} ${m[2]!.padStart(2, '0')}`
+    let found: { resource: Resource, field: Field } | undefined
+    for (const r of resources) {
+      const f = r.fields.find(f => f.ref === ref)
+      if (f) {
+        found = { resource: r, field: f }
+        break
+      }
+    }
+    if (!found)
+      continue
+    if (m.index! > at) {
+      out.push({
+        text: help.slice(at, m.index),
+      })
+    }
+    out.push({ text: m[0], link: found })
+    at = m.index! + m[0].length
+  }
+  if (at < help.length) {
+    out.push({
+      text: help.slice(at),
+    })
+  }
+  return out
+}
+
+/** Where a setting is shown: its topic page (for the panel-wide lists) or its own page. */
+export function settingPlace(resource: Resource, field: Field) {
+  const topic = Object.entries(TOPICS)
+    .find(([, t]) => t.parts.some(p => p.resource === resource.key && p.sections.includes(field.section ?? '')))?.[0]
+  return {
+    label: topic ? TOPICS[topic]!.label : resource.label,
+    to: {
+      path: topic
+        ? `/settings/topic/${topic}`
+        : `/settings/${resource.key}`,
+      query: { find: field.label },
+    },
   }
 }

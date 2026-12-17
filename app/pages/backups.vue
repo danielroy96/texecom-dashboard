@@ -15,7 +15,7 @@ const route = useRoute()
 
 const snapshots = ref<Snapshot[]>([])
 const chosenSnapshot = ref<number | undefined>()
-const fileInput = ref<HTMLInputElement | null>(null)
+const file = ref<File | null>(null)
 const comparing = ref(false)
 const error = ref<string | null>(null)
 const result = ref<BackupCompare | null>(null)
@@ -31,7 +31,7 @@ const undoingRestore = ref(false)
 
 onMounted(async () => {
   try {
-    snapshots.value = (await api<{ snapshots: Snapshot[] }>('snapshots')).snapshots
+    snapshots.value = (await api<{ snapshots: Snapshot[] | null }>('snapshots')).snapshots ?? []
   }
   catch {
     snapshots.value = []
@@ -43,9 +43,7 @@ onMounted(async () => {
   }
 })
 
-function when(t: string) {
-  return new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
-}
+const when = (t: string) => formatTime(t)
 
 const snapshotItems = computed(() => snapshots.value.map(s => ({
   label: when(s.taken),
@@ -82,12 +80,11 @@ async function compare(from: { snapshot: number } | { file: File }) {
   }
 }
 
-function chooseFile(e: Event) {
-  const f = (e.target as HTMLInputElement).files?.[0]
+// A file dropped or chosen is compared at once.
+watch(file, (f) => {
   if (f)
-    compare({ file: f })
-  ;(e.target as HTMLInputElement).value = ''
-}
+    void compare({ file: f })
+})
 
 const fileTitle = computed(() => {
   const f = result.value?.file
@@ -193,9 +190,9 @@ async function restore() {
   }
   catch (err) {
     const why = err instanceof ApiError && err.status === 423
-      ? 'The alarm is set. Unset it, then compare again.'
+      ? 'The alarm is armed. Disarm it, then compare again.'
       : err instanceof ApiError && err.status === 409
-        ? 'The panel has changed since the latest snapshot. Take a new one (Settings history, Check now), then compare again.'
+        ? 'The panel has changed since the latest snapshot. Take a new one (Settings history, Read again), then compare again.'
         : explainError(err)
     stopped.value = `Stopped after ${progress.value.done} of ${progress.value.of}. ${why}`
   }
@@ -206,6 +203,44 @@ async function restore() {
       lastRestore.value = { group, count: progress.value.done }
   }
 }
+
+// Where the restore is: what to compare with, what to put back, putting it back.
+const steps = [
+  {
+    title: 'Compare',
+    description: 'With a snapshot or a Wintex file',
+    icon: 'i-lucide-git-compare',
+    value: 'compare',
+  },
+  {
+    title: 'Choose',
+    description: 'Tick what to put back',
+    icon: 'i-lucide-list-checks',
+    value: 'choose',
+  },
+  {
+    title: 'Put back',
+    description: 'One item at a time, recorded',
+    icon: 'i-lucide-archive-restore',
+    value: 'restore',
+  },
+]
+const step = computed(() => restoring.value || lastRestore.value || stopped.value
+  ? 'restore'
+  : result.value ? 'choose' : 'compare')
+
+/** The plan as before-and-after boxes. */
+const planGroups = computed(() => (result.value?.plan ?? []).map(p => ({
+  key: keyOf(p),
+  title: title(p.resource, p.number, p.item),
+  rows: Object.entries(p.values).map(([k, v]) => ({
+    label: field(p.resource, k)?.label ?? k,
+    ref: field(p.resource, k)?.ref,
+    before: shown(p.resource, k, p.expect[k]!),
+    after: shown(p.resource, k, v),
+    risk: p.risks?.[k],
+  })),
+})))
 
 /** Puts back what the panel held before the last restore, newest change first. */
 async function undoRestore() {
@@ -245,61 +280,65 @@ async function undoRestore() {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <PageHeader
-      title="Backup and restore"
-      icon="i-lucide-archive-restore"
-      description="Compare the panel's settings with a snapshot, a Wintex account or Wintex's factory defaults, and put back what differs. Codes are never in a backup, and never put back."
-    />
-
+  <PagePanel
+    id="backups"
+    title="Backup and restore"
+    icon="i-lucide-archive-restore"
+    description="Compare the panel's settings with a snapshot, a Wintex account or Wintex's factory defaults, and put back what differs. Codes are never in a backup, and never put back."
+  >
     <UAlert
       v-if="info?.history === false"
       color="neutral"
       variant="subtle"
       icon="i-lucide-archive-x"
       title="The alarm service keeps no snapshots"
-      description="Comparing needs a snapshot of the panel, and the alarm service has no data folder set."
+      description="Comparing needs a snapshot of the panel, and the alarm service isn't set up to keep them."
     />
 
-    <div v-else class="grid gap-4 lg:grid-cols-2">
-      <UCard>
-        <template #header>
-          <h2 class="font-semibold text-highlighted">
-            A snapshot
-          </h2>
-        </template>
-        <p class="mb-3 text-sm text-muted">
-          One of the copies in Settings history, to undo what's changed since.
-        </p>
-        <div class="flex gap-2">
-          <USelect v-model="chosenSnapshot" :items="snapshotItems" placeholder="Choose a snapshot" class="min-w-0 flex-1" />
-          <UButton
-            label="Compare"
-            icon="i-lucide-git-compare"
-            :disabled="chosenSnapshot === undefined"
-            :loading="comparing"
-            @click="chosenSnapshot !== undefined && compare({ snapshot: chosenSnapshot })"
-          />
-        </div>
-      </UCard>
+    <template v-else>
+      <UStepper :items="steps" :model-value="step" disabled size="sm" class="w-full" />
 
-      <UCard>
-        <template #header>
-          <h2 class="font-semibold text-highlighted">
-            A Wintex file
-          </h2>
-        </template>
-        <p class="mb-3 text-sm text-muted">
-          An account's <span class="font-mono">.tdf</span> from Wintex's Customers folder, a zip downloaded from Settings history,
-          or the factory defaults from Wintex's Defaults folder.
-          <template v-if="defaultsFile">
-            For this panel that's <span class="font-mono">{{ defaultsFile }}</span>.
+      <div class="grid gap-4 lg:grid-cols-2">
+        <UCard>
+          <template #header>
+            <h2 class="font-semibold text-highlighted">
+              A snapshot
+            </h2>
           </template>
-        </p>
-        <input ref="fileInput" type="file" accept=".tdf,.def,.zip" class="hidden" @change="chooseFile">
-        <UButton label="Choose a file…" icon="i-lucide-file-up" color="neutral" variant="outline" :loading="comparing" @click="fileInput?.click()" />
-      </UCard>
-    </div>
+          <p class="mb-3 text-sm text-muted">
+            One of the copies in Settings history, to undo what's changed since.
+          </p>
+          <UFieldGroup class="w-full">
+            <USelect v-model="chosenSnapshot" :items="snapshotItems" placeholder="Choose a snapshot" class="min-w-0 flex-1" />
+            <UButton
+              label="Compare"
+              icon="i-lucide-git-compare"
+              :disabled="chosenSnapshot === undefined"
+              :loading="comparing && !file"
+              @click="chosenSnapshot !== undefined && compare({ snapshot: chosenSnapshot })"
+            />
+          </UFieldGroup>
+        </UCard>
+
+        <UCard>
+          <template #header>
+            <h2 class="font-semibold text-highlighted">
+              A Wintex file
+            </h2>
+          </template>
+          <UFileUpload
+            v-model="file"
+            accept=".tdf,.def,.zip"
+            icon="i-lucide-file-up"
+            label="Drop a Wintex file here, or choose one"
+            :description="`An account's .tdf from Wintex's Customers folder, a zip downloaded from Settings history, or the factory defaults from Wintex's Defaults folder${defaultsFile ? ` (for this panel, ${defaultsFile})` : ''}.`"
+            layout="list"
+            :disabled="comparing"
+            class="min-h-36 w-full"
+          />
+        </UCard>
+      </div>
+    </template>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't compare" :description="error" />
     <UAlert v-if="stopped" color="error" variant="subtle" icon="i-lucide-circle-x" title="Not all put back" :description="stopped" />
@@ -320,7 +359,7 @@ async function undoRestore() {
         </h2>
         <p class="mt-1 text-sm text-muted">
           Compared with the panel as the snapshot of {{ when(result.panel.taken) }} has it.
-          If something has changed since, take a new snapshot first (Settings history, Check now).
+          If something has changed since, take a new snapshot first (Settings history, Read again).
         </p>
       </template>
 
@@ -342,9 +381,13 @@ async function undoRestore() {
           description="Everything an installer set differs from these: zone types, names, timers. Pick only what you mean to reset."
         />
 
-        <p v-if="!result.plan.length && !result.held.length" class="text-sm text-muted">
-          The panel matches it: no setting the app knows about differs.
-        </p>
+        <UEmpty
+          v-if="!result.plan.length && !result.held.length"
+          icon="i-lucide-check"
+          title="The panel matches it"
+          description="No setting the app knows about differs."
+          variant="naked"
+        />
 
         <div v-if="result.plan.length" class="space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -356,29 +399,15 @@ async function undoRestore() {
               <UButton size="xs" color="neutral" variant="ghost" label="None" @click="pickAll(false)" />
             </div>
           </div>
-          <div v-for="p in result.plan" :key="keyOf(p)" class="rounded-lg border border-default">
-            <div class="flex items-center gap-2 border-b border-default px-4 py-2">
-              <UCheckbox :model-value="picked.has(keyOf(p))" @update:model-value="v => toggle(p, v === true)" />
-              <span class="font-medium text-highlighted">{{ title(p.resource, p.number, p.item) }}</span>
-            </div>
-            <dl class="divide-y divide-default">
-              <div v-for="(v, k) in p.values" :key="k" class="grid grid-cols-3 gap-2 px-4 py-2 text-sm">
-                <dt class="text-muted">
-                  {{ field(p.resource, String(k))?.label ?? k }}
-                </dt>
-                <dd class="text-muted line-through">
-                  {{ shown(p.resource, String(k), p.expect[k]!) }}
-                </dd>
-                <dd class="font-medium text-highlighted">
-                  {{ shown(p.resource, String(k), v) }}
-                </dd>
-                <p v-if="p.risks?.[k]" class="col-span-3 flex items-start gap-1.5 text-xs text-warning">
-                  <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-3.5 shrink-0" />
-                  {{ p.risks[k] }}
-                </p>
-              </div>
-            </dl>
-          </div>
+          <DiffList :groups="planGroups" before-label="On the panel" after-label="From the backup">
+            <template #leading="{ group }">
+              <UCheckbox
+                :model-value="picked.has(group.key)"
+                :aria-label="`Put back ${group.title}`"
+                @update:model-value="v => toggle(result!.plan.find(p => keyOf(p) === group.key)!, v === true)"
+              />
+            </template>
+          </DiffList>
         </div>
 
         <UCollapsible v-if="result.held.length">
@@ -432,7 +461,7 @@ async function undoRestore() {
     >
       <template #body>
         <p class="text-sm">
-          The panel's settings change to the backup's, one item at a time, with every area unset.
+          The panel's settings change to the backup's, one item at a time, with every area disarmed.
           Each change is recorded in Settings history and can be undone there. If the panel no longer
           holds what the snapshot says, it stops rather than overwrite something newer.
         </p>
@@ -440,9 +469,9 @@ async function undoRestore() {
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = false" />
-          <UButton color="warning" icon="i-lucide-archive-restore" label="Put back" @click="restore" />
+          <UButton color="primary" icon="i-lucide-archive-restore" label="Put back" @click="restore" />
         </div>
       </template>
     </UModal>
-  </div>
+  </PagePanel>
 </template>

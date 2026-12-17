@@ -4,7 +4,7 @@ import type { Alerts, LogEntry } from '~/utils/types'
 // What the keypad shows under SYSTEM ALERTS: alarms since the last reset, faults and tampers,
 // areas waiting for a reset, a failed arm. Shown only when there's something, with what each
 // means and what to do. Reset is offered when the service allows it (gateway.reset) and the
-// area is unset.
+// area is disarmed.
 
 const { api } = useApi()
 const { state, recent } = usePanel()
@@ -95,7 +95,9 @@ async function reset() {
           <UIcon name="i-lucide-bell-ring" class="size-5 text-error" />
           System alerts
         </h2>
-        <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-refresh-cw" aria-label="Check again" @click="load" />
+        <UTooltip text="Read again">
+          <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-refresh-cw" aria-label="Read again" @click="load" />
+        </UTooltip>
       </div>
     </template>
     <div class="space-y-3">
@@ -108,7 +110,7 @@ async function reset() {
         :title="`${areaName(a.area)} is in alarm`"
         :description="a.resettable && alerts!.reset
           ? 'Find what set it off, then reset it here or with a code at a keypad.'
-          : 'Unset it with a code to silence the bells. Then find what set it off before resetting.'"
+          : 'Disarm it with a code to silence the bells. Then find what set it off before resetting.'"
         :actions="a.resettable && alerts!.reset
           ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'error', variant: 'outline', onClick: () => { confirming = a.area; resetError = null } }]
           : undefined"
@@ -183,7 +185,7 @@ async function reset() {
     <UModal
       :open="confirming !== null"
       :title="`Reset ${confirming ? areaName(confirming) : ''}?`"
-      description="This clears the alarm memory, as a reset at the keypad would, so the area can be set again."
+      description="This clears the alarm memory, as a reset at the keypad would, so the area can be armed again."
       @update:open="v => { if (!v) confirming = null }"
     >
       <template #body>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The zones in use and what each sees right now. When the service allows it (gateway.control),
-// zones with the Omittable attribute can be omitted and reinstated while their area is unset,
+// zones with the Omittable attribute can be omitted and reinstated while their area is disarmed,
 // with a panel user's code, as at a keypad.
 
 const { info, state } = usePanel()
@@ -19,14 +19,14 @@ const zones = computed(() => Object.entries(state.value?.zones ?? {}).map(([n, z
 })))
 type Zone = (typeof zones.value)[number]
 
-/** Whether every area the zone is in is unset. */
-function unset(z: Zone) {
+/** Whether every area the zone is in is disarmed. */
+function disarmed(z: Zone) {
   return Object.entries(state.value?.areas ?? {})
     .filter(([n]) => z.areas & (1 << (Number(n) - 1)))
     .every(([, a]) => a.state === 'disarmed')
 }
 function canOmit(z: Zone) {
-  return control.value && !!omittable.value?.has(z.n) && unset(z)
+  return control.value && !!omittable.value?.has(z.n) && disarmed(z)
 }
 
 // ------------------------------------------------------------------ the code
@@ -115,7 +115,7 @@ async function submit() {
       :open="target !== null"
       :title="target ? `${target.omit ? 'Omit' : 'Reinstate'} ${target.name}` : ''"
       :description="target?.omit
-        ? 'Enter a user\'s code, as at a keypad. The zone is left out when its area is next set, until it\'s unset again (unless the panel is set to keep omits).'
+        ? 'Enter a user\'s code, as at a keypad. The zone is left out when its area is next armed, until it\'s disarmed again (unless the panel is set to keep omits).'
         : 'Enter a user\'s code, as at a keypad. The zone takes part in arming again.'"
       @update:open="v => { if (!v) target = null }"
     >

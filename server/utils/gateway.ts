@@ -163,7 +163,7 @@ export const ROUTES: Route[] = [
       mode: text(s.mode, 'Which arm?'),
       by,
     }),
-    log: (s, by, m) => `${by} sets area ${m[1]} (${s.mode})`,
+    log: (s, by, m) => `${by} arms area ${m[1]} (${s.mode})`,
   },
   {
     method: 'POST',
@@ -172,7 +172,7 @@ export const ROUTES: Route[] = [
       code: text(s.code, 'Enter a code'),
       by,
     }),
-    log: (_, by, m) => `${by} unsets area ${m[1]}`,
+    log: (_, by, m) => `${by} disarms area ${m[1]}`,
   },
   {
     method: 'POST',

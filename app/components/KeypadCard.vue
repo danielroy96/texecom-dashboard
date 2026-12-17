@@ -101,7 +101,7 @@ const indicators = computed(() => {
       on: armed || alarm,
       blink: alarm,
       hint: hidden && derivedArmed && !alarm
-        ? `Off${why}; the area is set`
+        ? `Off${why}; the area is armed`
         : (alarm
             ? 'Alarm'
             : armed ? 'Armed' : 'Unarmed') + (extra
@@ -481,37 +481,41 @@ const ledUnlit: Record<string, Record<string, string>> = {
             :class="canPress ? '' : 'opacity-55'"
             :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 2` }"
           >
-            <button
+            <UTooltip
               v-for="end in [{ key: 'up', name: 'Up', flip: false }, { key: 'down', name: 'Down', flip: true }]"
               :key="end.key"
+              :text="keyTitle(end.name)"
+              :delay-duration="600"
+            >
+              <button
+                type="button"
+                :disabled="!canPress"
+                :aria-label="end.name"
+                class="flex flex-1 items-center justify-center transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed"
+                :class="pressing === end.key ? 'brightness-85' : ''"
+                @click="press(end.key)"
+              >
+                <UIcon name="i-lucide-triangle" :class="end.flip ? 'rotate-180' : ''" :style="{ width: '3cqw', height: '3cqw', fill: 'currentColor' }" />
+              </button>
+            </UTooltip>
+          </div>
+          <UTooltip v-else :text="keyTitle(k.name)" :delay-duration="600">
+            <button
               type="button"
               :disabled="!canPress"
-              :aria-label="end.name"
-              :title="keyTitle(end.name)"
-              class="flex flex-1 items-center justify-center transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed"
-              :class="pressing === end.key ? 'brightness-85' : ''"
-              @click="press(end.key)"
+              :aria-label="k.name"
+              class="flex items-center justify-center rounded-md transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed disabled:opacity-55"
+              :class="pressing === (k.key ?? k.label) ? 'brightness-85' : ''"
+              :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 1`, gap: '0.8cqw' }"
+              @click="press(k.key ?? k.label!)"
             >
-              <UIcon name="i-lucide-triangle" :class="end.flip ? 'rotate-180' : ''" :style="{ width: '3cqw', height: '3cqw', fill: 'currentColor' }" />
+              <UIcon v-if="k.icon" :name="k.icon" :style="{ width: '3.6cqw', height: '3.6cqw' }" />
+              <template v-else>
+                <span class="font-semibold" :style="{ fontSize: '3.4cqw' }">{{ k.label }}</span>
+                <span class="leading-none opacity-70" :style="{ fontSize: 'max(2cqw, 8px)' }">{{ k.letters }}</span>
+              </template>
             </button>
-          </div>
-          <button
-            v-else
-            type="button"
-            :disabled="!canPress"
-            :aria-label="k.name"
-            :title="keyTitle(k.name)"
-            class="flex items-center justify-center rounded-md transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed disabled:opacity-55"
-            :class="pressing === (k.key ?? k.label) ? 'brightness-85' : ''"
-            :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 1`, gap: '0.8cqw' }"
-            @click="press(k.key ?? k.label!)"
-          >
-            <UIcon v-if="k.icon" :name="k.icon" :style="{ width: '3.6cqw', height: '3.6cqw' }" />
-            <template v-else>
-              <span class="font-semibold" :style="{ fontSize: '3.4cqw' }">{{ k.label }}</span>
-              <span class="leading-none opacity-70" :style="{ fontSize: 'max(2cqw, 8px)' }">{{ k.letters }}</span>
-            </template>
-          </button>
+          </UTooltip>
         </template>
       </div>
 

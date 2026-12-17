@@ -4,17 +4,18 @@ import type { ArmMode, ArmResult, Chime, Item, OpenZone } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
 import { ARMING_MODE, exitSeconds } from '~/utils/exitTimer'
 
-// Each area's state, and (when the service allows it, gateway.control) buttons to set, part set
-// and unset it, as at a keypad. Setting asks for a confirmation that names any open zones; when
-// open zones stop it and they can all be omitted, a user's code omits them and sets. Unsetting
-// needs a panel user's code, which the service checks. While an area is setting, the time left
+// Each area's state, and (when the service allows it, gateway.control) buttons to arm, part arm
+// and disarm it, as at a keypad. Arming asks for a confirmation that names any open zones; when
+// open zones stop it and they can all be omitted, a user's code omits them and arms. Disarming
+// needs a panel user's code, which the service checks. While an area is arming, the time left
 // counts down, as its arming mode times it. Chime shows per area once the service knows where
-// the panel keeps it,
-// with a switch when gateway.chime allows.
+// the panel keeps it, with a switch when gateway.chime allows. The words are the panel's own:
+// Full arm, Part arm 1 to 3 (with their Text names), Disarm.
 
 const { api } = useApi()
 const { info, state } = usePanel()
 const toast = useToast()
+const areaName = useAreaName()
 
 const control = computed(() => !!info.value?.controls?.control)
 const { omittable, load: loadOmittable, setOmitted, explain: explainOmit } = useOmit()
@@ -26,10 +27,10 @@ const areas = computed(() => areasInUse(state.value))
 // ------------------------------------------------------------------ part arm names
 
 const partNames = ref<Record<ArmMode, string>>({
-  full: 'Full set',
-  part1: 'Part set 1',
-  part2: 'Part set 2',
-  part3: 'Part set 3',
+  full: 'Full arm',
+  part1: 'Part arm 1',
+  part2: 'Part arm 2',
+  part3: 'Part arm 3',
 })
 async function loadPartNames() {
   try {
@@ -37,7 +38,7 @@ async function loadPartNames() {
     for (const n of [1, 2, 3] as const) {
       const text = String(v[`part_arm_${n}`] ?? '').trim()
       if (text)
-        partNames.value[`part${n}`] = `${text} (part ${n})`
+        partNames.value[`part${n}`] = `${text} (part arm ${n})`
     }
   }
   catch {
@@ -126,9 +127,9 @@ function exitWait(area: number) {
     return null
   const mode = exitTimings.value[area]?.mode
   if (mode === ARMING_MODE.entryExit && exitDoorOpen(area))
-    return 'sets once the exit door shuts'
+    return 'arms once the exit door shuts'
   if (mode === ARMING_MODE.exitTerminator)
-    return 'sets when the exit button is pressed'
+    return 'arms when the exit button is pressed'
   return null
 }
 
@@ -159,7 +160,7 @@ const arming = ref<{ area: number, mode: ArmMode } | null>(null)
 const armBusy = ref(false)
 const armError = ref<string | null>(null)
 const refusedZones = ref<OpenZone[]>([])
-// Whether every zone that stopped the set can be omitted (then a code omits them and sets).
+// Whether every zone that stopped arming can be omitted (then a code omits them and arms).
 const canOmitRefused = computed(() => refusedZones.value.length > 0 && !!omittable.value
   && refusedZones.value.every(z => omittable.value!.has(z.zone)))
 
@@ -212,7 +213,7 @@ async function arm() {
     else
       exitEnds.value[area] = Date.now() + secs * 1000
     toast.add({
-      title: `Setting area ${areaLetter(area)}`,
+      title: `Arming ${areaName(area)}`,
       description: secs
         ? `${partNames.value[mode]}: ${secs} s to leave.`
         : partNames.value[mode],
@@ -225,10 +226,10 @@ async function arm() {
       refusedZones.value = (err.data.zones as OpenZone[]) ?? []
     armError.value = explainError(err, {
       zones_open: canOmitRefused.value
-        ? 'These zones are open and would be included. Close them, or omit them with a user\'s code and set.'
+        ? 'These zones are open and would be included. Close them, or omit them with a user\'s code and arm.'
         : 'These zones are open and would be included. Close them (or omit them at a keypad), then try again.',
-      reset_required: 'After an alarm, the area needs an engineer reset (an engineer code or the anti-code at a keypad) before it can be set: see System alerts.',
-      not_unset: 'The area isn\'t unset any more.',
+      reset_required: 'After an alarm, the area needs an engineer reset (an engineer code or the anti-code at a keypad) before it can be armed: see System alerts.',
+      not_unset: 'The area isn\'t disarmed any more.',
       refused: 'The panel refused. It may need a code at a keypad for this, or the area is set to refuse remote arming (Area options).',
     })
   }
@@ -266,7 +267,7 @@ async function omitAndArm() {
     title: omitted.length === 1
       ? `${omitted[0]} omitted`
       : `${omitted.length} zones omitted`,
-    description: `${omitted.join(', ')}: left out of this set, until the area is next unset.`,
+    description: `${omitted.join(', ')}: left out of this arming, until the area is next disarmed.`,
     color: 'info',
     icon: 'i-lucide-eye-off',
   })
@@ -296,7 +297,7 @@ async function setChime(area: number, on: boolean) {
   catch (err) {
     toast.add({
       title: `Chime didn't change`,
-      description: explainError(err, { not_unset: 'Chime is only changed from here while the alarm is unset.' }),
+      description: explainError(err, { not_unset: 'Chime is only changed from here while the alarm is disarmed.' }),
       color: 'error',
       icon: 'i-lucide-circle-alert',
     })
@@ -307,7 +308,7 @@ async function setChime(area: number, on: boolean) {
   }
 }
 
-// ------------------------------------------------------------------ unsetting
+// ------------------------------------------------------------------ disarming
 
 const disarming = ref<number | null>(null)
 const code = ref('')
@@ -333,7 +334,7 @@ async function disarm() {
     })
     disarming.value = null
     toast.add({
-      title: `Area ${areaLetter(area)} unset`,
+      title: `${areaName(area)} disarmed`,
       description: `With ${res.user}'s code.`,
       color: 'success',
       icon: 'i-lucide-shield-off',
@@ -368,7 +369,7 @@ const setStates = new Set([
     <div class="space-y-2">
       <div v-for="a in areas" :key="a.n" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
         <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <span class="text-sm font-medium whitespace-nowrap">Area {{ areaLetter(a.n) }}</span>
+          <span class="truncate text-sm font-medium">{{ areaName(a.n) }}</span>
           <UBadge v-if="a.state && AREA_STATES[a.state]" :color="AREA_STATES[a.state]!.color" variant="subtle" :icon="AREA_STATES[a.state]!.icon" :label="AREA_STATES[a.state]!.label" />
           <UBadge v-if="a.ready === false && a.state === 'disarmed'" color="neutral" variant="outline" label="Not ready" />
           <span v-if="a.state === 'arming' && exitLeft(a.n) !== null" class="text-sm text-warning tabular-nums">
@@ -390,18 +391,20 @@ const setStates = new Set([
           />
           <div v-if="control" class="flex gap-1">
             <template v-if="a.state === 'disarmed'">
-              <UButton size="sm" color="primary" variant="subtle" icon="i-lucide-shield-check" label="Set" @click="startArm(a.n, 'full')" />
-              <UDropdownMenu :items="armItems(a.n)">
-                <UButton size="sm" color="neutral" variant="subtle" icon="i-lucide-shield-half" trailing-icon="i-lucide-chevron-down" label="Part set" />
-              </UDropdownMenu>
+              <UFieldGroup size="sm">
+                <UButton color="primary" variant="subtle" icon="i-lucide-shield-check" label="Full arm" @click="startArm(a.n, 'full')" />
+                <UDropdownMenu :items="armItems(a.n)">
+                  <UButton color="primary" variant="outline" icon="i-lucide-shield-half" trailing-icon="i-lucide-chevron-down" label="Part arm" />
+                </UDropdownMenu>
+              </UFieldGroup>
             </template>
             <UButton
               v-else-if="a.state && setStates.has(a.state)"
               size="sm"
-              color="warning"
+              color="primary"
               variant="subtle"
               icon="i-lucide-shield-off"
-              :label="a.state === 'arming' ? 'Cancel' : 'Unset'"
+              :label="a.state === 'arming' ? 'Cancel arming' : 'Disarm'"
               @click="startDisarm(a.n)"
             />
           </div>
@@ -409,7 +412,7 @@ const setStates = new Set([
       </div>
     </div>
     <p v-if="info && !control" class="mt-3 text-xs text-muted">
-      Setting and unsetting from this app is turned off in the alarm service's settings. Home Assistant or a keypad can.
+      Arming and disarming from this app is turned off in the alarm service's settings. Home Assistant or a keypad can.
     </p>
     <p v-if="info?.controls?.chime && chime && !chime.mapped" class="mt-3 text-xs text-muted">
       Chime can't be shown or switched here yet: where the panel keeps it isn't mapped. The keypad's Chime key turns it on and off.
@@ -417,7 +420,7 @@ const setStates = new Set([
 
     <UModal
       :open="arming !== null"
-      :title="arming ? `${partNames[arming.mode]}: area ${areaLetter(arming.area)}?` : ''"
+      :title="arming ? `${partNames[arming.mode]}: ${areaName(arming.area)}?` : ''"
       description="The panel starts its exit delay, with the exit tones, as at a keypad."
       @update:open="v => { if (!v) arming = null }"
     >
@@ -446,7 +449,7 @@ const setStates = new Set([
               type="submit"
               color="primary"
               icon="i-lucide-eye-off"
-              :label="arming.mode === 'full' ? 'Omit and set' : 'Omit and part set'"
+              :label="arming.mode === 'full' ? 'Omit and arm' : 'Omit and part arm'"
               :loading="armBusy"
               :disabled="omitCode.length < 4 || lockout.left.value > 0"
               class="self-start"
@@ -457,14 +460,14 @@ const setStates = new Set([
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="arming = null" />
-          <UButton color="primary" icon="i-lucide-shield-check" :label="arming?.mode === 'full' ? 'Set' : 'Part set'" :loading="armBusy" @click="arm" />
+          <UButton color="primary" icon="i-lucide-shield-check" :label="arming?.mode === 'full' ? 'Full arm' : 'Part arm'" :loading="armBusy" @click="arm" />
         </div>
       </template>
     </UModal>
 
     <UModal
       :open="disarming !== null"
-      :title="disarming ? `Unset area ${areaLetter(disarming)}` : ''"
+      :title="disarming ? `Disarm ${areaName(disarming)}` : ''"
       description="Enter a user's code, as at a keypad."
       @update:open="v => { if (!v) disarming = null }"
     >
@@ -487,9 +490,9 @@ const setStates = new Set([
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="disarming = null" />
           <UButton
-            color="warning"
+            color="primary"
             icon="i-lucide-shield-off"
-            label="Unset"
+            label="Disarm"
             :loading="disarmBusy"
             :disabled="code.length < 4 || lockout.left.value > 0"
             @click="disarm"

@@ -7,7 +7,7 @@ machine go in `CLAUDE.local.md` (git-ignored).
 ## What this is
 
 A Nuxt 4 + Nuxt UI single-page app (`ssr: false`) for a Texecom Premier Elite alarm: live state,
-set and unset, the panel's settings, logs, diagnostics and tests. It's a thin client of
+arming and disarming, the panel's settings, logs, diagnostics and tests. It's a thin client of
 [texecom-service](https://github.com/danielroy96/texecom-service)'s gateway API, which does every
 real check. The Nitro server in `server/` only checks the Home Assistant sign-in and passes allowed
 requests through with the gateway token.
@@ -64,8 +64,12 @@ the `local-stack` skill's fake-panel service, and dev auth is skipped there: nev
   checks it when texecom-service is checked out alongside (`../texecom-service`).
 - **Words on screen are for people at home:** plain English, the panel's own names for things,
   no config file paths or internal names. Installer detail goes in help text or tooltips.
-- Shared pieces: `PageHeader` on every page, `CodeInput` + `useCodeLockout` for codes,
-  `PanelBusyAlert` + `usePanelBusy` for "the panel isn't taking UDL", `useNow` for clocks.
+- **Arm, Part arm, Disarm** (Armed, Part armed, Disarmed), as the panel's own Connect and keypad
+  words, never set/unset. Times go through `formatTime`; before-and-after lists through `DiffList`.
+- Shared pieces: `PagePanel` frames every page (its own `UDashboardPanel`: navbar, a toolbar from
+  its `filters` and `actions` slots, the offline banner and "changes to review"), `CodeInput` +
+  `useCodeLockout` for codes, `PanelBusyAlert` + `usePanelBusy` for "the panel isn't taking UDL",
+  `useNow` for clocks, `useAreaName` for "Area A · Downstairs".
 
 ## Checking the UI
 
