@@ -26,12 +26,12 @@ export function formatValue(field: Field, value: FieldValue | undefined): string
   }
 }
 
-export const AREA_STATES: Record<string, { label: string, color: 'success' | 'warning' | 'error' | 'info' | 'neutral', icon: string }> = {
+export const AREA_STATES: Record<string, { label: string, color: 'success' | 'warning' | 'error' | 'secondary' | 'neutral', icon: string }> = {
   disarmed: { label: 'Unset', color: 'success', icon: 'i-lucide-shield-off' },
   arming: { label: 'Exit delay', color: 'warning', icon: 'i-lucide-timer' },
   pending: { label: 'Entry delay', color: 'warning', icon: 'i-lucide-timer' },
-  armed_away: { label: 'Set', color: 'info', icon: 'i-lucide-shield-check' },
-  armed_home: { label: 'Part set', color: 'info', icon: 'i-lucide-shield-half' },
+  armed_away: { label: 'Set', color: 'secondary', icon: 'i-lucide-shield-check' },
+  armed_home: { label: 'Part set', color: 'secondary', icon: 'i-lucide-shield-half' },
   triggered: { label: 'Alarm', color: 'error', icon: 'i-lucide-siren' },
 }
 

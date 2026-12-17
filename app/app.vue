@@ -100,18 +100,18 @@ const searchGroups = computed(() => {
 const route = useRoute()
 const title = computed(() => {
   if (route.path === '/')
-    return panel.info.value?.panel?.model ?? 'Alarm'
+    return panel.info.value?.panel?.model ?? 'Texecom Dashboard'
   for (const group of nav.value) {
     const item = group.find(i => 'to' in i && i.to === route.path)
     if (item)
       return item.label
   }
-  return 'Alarm'
+  return 'Texecom Dashboard'
 })
 useHead({
-  title: computed(() => title.value === 'Alarm'
-    ? 'Alarm'
-    : `${title.value} · Alarm`),
+  title: computed(() => title.value === 'Texecom Dashboard'
+    ? 'Texecom Dashboard'
+    : `${title.value} · Texecom Dashboard`),
 })
 
 // The header's badge: one state for the whole house when every area in use agrees, otherwise
@@ -170,7 +170,7 @@ const menu = computed(() => [
         <template #header="{ collapsed }">
           <div class="flex items-center gap-2 px-1">
             <UIcon name="i-lucide-shield" class="size-5 shrink-0 text-primary" />
-            <span v-if="!collapsed" class="truncate font-semibold text-highlighted">Alarm</span>
+            <span v-if="!collapsed" class="truncate font-semibold text-highlighted">Texecom Dashboard</span>
           </div>
         </template>
         <template #default="{ collapsed }">
