@@ -115,7 +115,7 @@ const indicators = computed(() => {
       on: ready,
       blink: false,
       hint: hidden && derivedReady
-        ? `Off${why}; the panel reports the area ready to set`
+        ? `Off${why}; the panel reports the area ready to arm`
         : (ready ? 'Ready to arm' : 'Not ready') + from,
     },
   ]

@@ -168,7 +168,7 @@ const remaining = computed(() => {
 const RESULTS: Record<string, { label: string, color: 'success' | 'neutral' | 'warning' | 'error' }> = {
   stopped: { label: 'Stopped', color: 'success' },
   timed_out: { label: 'Ran its time', color: 'success' },
-  area_set: { label: 'Stopped: an area was set', color: 'warning' },
+  area_set: { label: 'Stopped: an area was armed', color: 'warning' },
   not_started: { label: 'Didn\'t start', color: 'warning' },
   stop_failed: { label: 'Didn\'t stop', color: 'error' },
   interrupted: { label: 'Stopped after a restart', color: 'warning' },

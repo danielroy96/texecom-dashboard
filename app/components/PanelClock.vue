@@ -89,7 +89,7 @@ async function setNow() {
       :description="clock!.settable
         ? 'Event times in the logs are only as good as this clock.'
         : 'Setting it from this app is turned off in the alarm service\'s settings. At a keypad: code, Menu, then the date and time menu.'"
-      :actions="clock!.settable ? [{ label: 'Set to now', color: 'warning', variant: 'outline', icon: 'i-lucide-clock', onClick: () => { confirming = true; setError = null } }] : []"
+      :actions="clock!.settable ? [{ label: 'Set to now', color: 'neutral', variant: 'outline', icon: 'i-lucide-clock', onClick: () => { confirming = true; setError = null } }] : []"
     />
 
     <UModal v-model:open="confirming" title="Set the panel's clock?" :description="`To the alarm service's time (${clock?.time_zone ?? ''}), to the second.`">

@@ -217,7 +217,7 @@ async function arm() {
       description: secs
         ? `${partNames.value[mode]}: ${secs} s to leave.`
         : partNames.value[mode],
-      color: 'info',
+      color: 'secondary',
       icon: 'i-lucide-shield-check',
     })
   }
@@ -268,7 +268,7 @@ async function omitAndArm() {
       ? `${omitted[0]} omitted`
       : `${omitted.length} zones omitted`,
     description: `${omitted.join(', ')}: left out of this arming, until the area is next disarmed.`,
-    color: 'info',
+    color: 'neutral',
     icon: 'i-lucide-eye-off',
   })
   await arm()

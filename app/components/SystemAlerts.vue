@@ -42,7 +42,7 @@ watch(() => recent.value[0], (ev) => {
 
 const zoneName = (n: number) => state.value?.zones[n]?.name || `Zone ${n}`
 const areaName = (n: number) => `Area ${areaLetter(n)}`
-const when = (e: LogEntry) => e.panel_time.slice(0, 16)
+const when = (e: LogEntry) => formatTime(e.panel_time)
 
 function alarmText(e: LogEntry) {
   return ZONE_EVENTS.has(e.code)
@@ -112,13 +112,13 @@ async function reset() {
           ? 'Find what set it off, then reset it here or with a code at a keypad.'
           : 'Disarm it with a code to silence the bells. Then find what set it off before resetting.'"
         :actions="a.resettable && alerts!.reset
-          ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'error', variant: 'outline', onClick: () => { confirming = a.area; resetError = null } }]
+          ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'neutral', variant: 'outline', onClick: () => { confirming = a.area; resetError = null } }]
           : undefined"
       />
 
       <div v-if="alerts!.alarms.length" class="rounded-md bg-elevated/50 px-3 py-2">
         <p class="text-sm font-medium text-highlighted">
-          Alarms since the last reset<span v-if="alerts!.last_reset" class="font-normal text-muted"> ({{ alerts!.last_reset.slice(0, 16) }})</span>
+          Alarms since the last reset<span v-if="alerts!.last_reset" class="font-normal text-muted"> ({{ formatTime(alerts!.last_reset) }})</span>
         </p>
         <ul class="mt-1 space-y-0.5 text-sm">
           <li v-for="(e, i) in alerts!.alarms" :key="i" class="flex justify-between gap-2">
@@ -139,7 +139,7 @@ async function reset() {
             {{ areaName(a.area) }} needs an engineer reset
           </p>
           <p class="text-sm text-muted">
-            After this alarm the panel won't set the area again until an engineer code, or the anti-code if allowed, is entered at a keypad. The app doesn't reset it: the panel would let it, but that would skip the engineer reset.
+            After this alarm the panel won't arm the area again until an engineer code, or the anti-code if allowed, is entered at a keypad. The app doesn't reset it: the panel would let it, but that would skip the engineer reset.
           </p>
         </div>
       </div>
@@ -149,8 +149,8 @@ async function reset() {
         color="warning"
         variant="subtle"
         icon="i-lucide-shield-x"
-        title="The last attempt to set failed"
-        :description="`${alerts!.arm_failed.name}, ${when(alerts!.arm_failed)}. Usually a door or detector was still open when the exit time ran out: check the zones, then set again.`"
+        title="The last attempt to arm failed"
+        :description="`${alerts!.arm_failed.name}, ${when(alerts!.arm_failed)}. Usually a door or detector was still open when the exit time ran out: check the zones, then arm again.`"
       />
 
       <UAlert
@@ -197,7 +197,7 @@ async function reset() {
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = null" />
-          <UButton color="warning" icon="i-lucide-rotate-ccw" label="Reset" :loading="resetting" @click="reset" />
+          <UButton color="primary" icon="i-lucide-rotate-ccw" label="Reset" :loading="resetting" @click="reset" />
         </div>
       </template>
     </UModal>

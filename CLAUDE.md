@@ -64,6 +64,11 @@ the `local-stack` skill's fake-panel service, and dev auth is skipped there: nev
   checks it when texecom-service is checked out alongside (`../texecom-service`).
 - **Words on screen are for people at home:** plain English, the panel's own names for things,
   no config file paths or internal names. Installer detail goes in help text or tooltips.
+- **Colours mean one thing each** (`app.config.ts`): blue (`primary`) for every action, the ones
+  that change the panel included; purple (`secondary`) for armed; green for disarmed and OK;
+  yellow (`warning`) only for status that wants attention (changed, risky, delays, faults), never
+  a button, bar the header's count of changes to review; red (`error`) for alarms, failures and
+  destructive buttons (discard, clear a code, stop). Alert actions are neutral outline.
 - **Arm, Part arm, Disarm** (Armed, Part armed, Disarmed), as the panel's own Connect and keypad
   words, never set/unset. Times go through `formatTime`; before-and-after lists through `DiffList`.
 - Shared pieces: `PagePanel` frames every page (its own `UDashboardPanel`: navbar, a toolbar from

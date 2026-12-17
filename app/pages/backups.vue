@@ -441,7 +441,7 @@ async function undoRestore() {
           <div class="flex items-center justify-end gap-3">
             <UProgress v-if="restoring" :model-value="progress.done" :max="progress.of" class="max-w-48" />
             <UButton
-              color="warning"
+              color="primary"
               icon="i-lucide-archive-restore"
               :label="chosen.length === 1 ? 'Put back 1 item' : `Put back ${chosen.length} items`"
               :disabled="!chosen.length || !info?.writes || (risky && !riskAccepted)"

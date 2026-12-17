@@ -193,7 +193,7 @@ const columns: TableColumn<(typeof rows.value)[number]>[] = [
         <template #now-cell="{ row: { original: o } }">
           <UBadge
             v-if="o.on !== null"
-            :color="o.on ? 'warning' : 'neutral'"
+            :color="o.on ? 'primary' : 'neutral'"
             variant="subtle"
             :label="o.on ? 'On' : 'Off'"
           />
@@ -226,7 +226,7 @@ const columns: TableColumn<(typeof rows.value)[number]>[] = [
               :aria-label="`PC output ${p.number}`"
               @update:model-value="v => setPC(p.number, v)"
             />
-            <UBadge v-else-if="p.on !== null" :color="p.on ? 'warning' : 'neutral'" variant="subtle" :label="p.on ? 'On' : 'Off'" />
+            <UBadge v-else-if="p.on !== null" :color="p.on ? 'primary' : 'neutral'" variant="subtle" :label="p.on ? 'On' : 'Off'" />
           </li>
         </ul>
         <p v-else class="text-xs text-muted">
@@ -254,7 +254,7 @@ const columns: TableColumn<(typeof rows.value)[number]>[] = [
               :aria-label="`Control timer ${t.number}`"
               @update:model-value="v => setTimer(t.number, v)"
             />
-            <UBadge v-else :color="t.on ? 'warning' : 'neutral'" variant="subtle" :label="t.on ? 'On' : 'Off'" />
+            <UBadge v-else :color="t.on ? 'primary' : 'neutral'" variant="subtle" :label="t.on ? 'On' : 'Off'" />
           </li>
         </ul>
       </div>

@@ -475,7 +475,7 @@ export interface DisplayUpdate {
 /** How an area is armed: full, or one of the three part arms. */
 export type ArmMode = 'full' | 'part1' | 'part2' | 'part3'
 
-/** A zone that's open (or in tamper) when an area is about to be set. */
+/** A zone that's open (or in tamper) when an area is about to be armed. */
 export interface OpenZone {
   zone: number
   name: string

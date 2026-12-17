@@ -104,7 +104,7 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
               </dt>
               <dd>
                 <UTooltip :text="info?.writes ? 'Changes reviewed here can be sent to the panel.' : 'Turned off in the alarm service\'s settings: settings can be read and staged, but not sent.'">
-                  <UBadge :color="info?.writes ? 'warning' : 'neutral'" variant="subtle" :label="info?.writes ? 'Allowed' : 'Off'" />
+                  <UBadge :color="info?.writes ? 'primary' : 'neutral'" variant="subtle" :label="info?.writes ? 'Allowed' : 'Off'" />
                 </UTooltip>
               </dd>
             </div>
