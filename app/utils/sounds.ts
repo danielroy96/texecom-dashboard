@@ -1,5 +1,5 @@
-// The keypad's sounds, as the panel's firmware makes them (Premier Elite V6.06.03, read in Ghidra
-// for alarm roadmap task 15; texecom-service docs/memory-map.md, Firmware, has the addresses).
+// The keypad's sounds, as the panel's firmware makes them (Premier Elite V6.06.03, read in Ghidra;
+// texecom-service docs/memory-map.md, Firmware, has the addresses).
 //
 // The panel plays a "sound mask" on its speaker from its 1 ms timer interrupt, on every fourth
 // interrupt (RAM 0x392A & 3 == 3, firmware 0xBC742), so the speaker steps every 4 ms. It plays a

@@ -428,7 +428,7 @@ async function exportWintex() {
               <UButton color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-chevron-down" :label="`${diff.unmapped.length} changed memory ${diff.unmapped.length === 1 ? 'range' : 'ranges'} no setting covers yet`" />
               <template #content>
                 <p class="mt-2 text-xs text-muted">
-                  Leads for mapping more settings (roadmap task 17). Addresses are in config memory.
+                  Leads for mapping more settings. Addresses are in config memory.
                 </p>
                 <ul class="mt-2 space-y-1 font-mono text-xs">
                   <li v-for="u in diff.unmapped" :key="u.address" class="break-all">

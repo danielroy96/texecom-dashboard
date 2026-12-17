@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Item } from '~/utils/types'
 
-// A user's code, write only (alarm roadmap 18): whether one is set, and setting or clearing it.
+// A user's code, write only: whether one is set, and setting or clearing it.
 // The new code goes to the alarm service and on to the panel; nothing reads it back. As at the
 // keypad, it takes the code of a user with Setup Users who has this user's areas. The engineer's
 // and master's codes are only changed at a keypad.

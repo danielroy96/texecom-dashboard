@@ -2,7 +2,7 @@
 import type { SystemTest, TestRun, Tests } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
 
-// The panel's own tests (alarm roadmap 16): the bell, strobe, speaker, panel outputs and digi
+// The panel's own tests: the bell, strobe, speaker, panel outputs and digi
 // outputs tests, which the alarm service runs with the panel's own test command (it sets what the
 // keypad's System Tests sets; no code, no keys). A test stops when you stop it, when its time is
 // up, or if an area is set. Soak test is shown read-only: which zones go on test, for how long,

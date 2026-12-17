@@ -1,7 +1,8 @@
 # CLAUDE.md
 
-Context for Claude (and humans) working in this repo. The README covers features, sign-in and
-deployment in full; this is what you need before changing anything.
+Context for Claude (and humans) working in this repo. `docs/` covers features, sign-in and
+deployment in full; this is what you need before changing anything. Personal notes for one
+machine go in `CLAUDE.local.md` (git-ignored).
 
 ## What this is
 
@@ -35,16 +36,16 @@ npm test            # vitest
 npm run build
 ```
 
-CI runs all four; a push to `main` then builds and deploys the image (Komodo, within about 11
-minutes). Commit when asked; push only when Dan says so.
+CI runs all four; a push to `main` then publishes the `:main` image. Commit when asked; push only
+when the maintainer says so.
 
 ## Running it
 
 Against texecom-service's simulated panel: see texecom-service's `local-stack` skill.
 `NUXT_DEV_SKIP_AUTH=true` skips the Home Assistant check in `npm run dev` only.
 
-**Careful with port 8710.** It's the service's default, and on Dan's Mac usually an SSH tunnel
-to the **live** alarm service. `.claude/launch.json` points the dev server (port 3010) at 8721,
+**Careful with port 8710.** It's the service's default, so on a machine that also reaches a real
+service it may be a tunnel to a **live** alarm. `.claude/launch.json` points the dev server (port 3010) at 8721,
 the `local-stack` skill's fake-panel service, and dev auth is skipped there: never point it at
 8710, or anything on this machine could drive the real alarm through the app.
 

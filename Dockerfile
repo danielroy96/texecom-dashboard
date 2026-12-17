@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # texecom-dashboard: a Nuxt app with its own Nitro server, which holds the gateway token, checks
 # every API call with Home Assistant, and proxies to texecom-service's gateway. Plain HTTP on
-# 8080; Caddy on the lab VM terminates TLS (lab repo: docs/apps.md).
+# 8080; put a TLS-terminating proxy in front.
 
 FROM node:24.23.0-alpine AS build
 WORKDIR /app

@@ -5,7 +5,7 @@ import type { SounderMessage, SounderReply } from '~/worklets/keypadSounder'
 import { areaFlag, areaMask, areaSounds, setOrUnsetDone } from '~/utils/soundInputs'
 import { ALL_TONES, SOUND } from '~/utils/sounds'
 
-// The keypad card's speaker: plays what the panel's keypads play (alarm roadmap task 15).
+// The keypad card's speaker: plays what the panel's keypads play.
 //
 // The firmware's sound logic runs in an audio worklet (worklets/keypadSounder); this feeds it the
 // panel's state as the app sees it, keypad 1's sounder options, areas and volume, and each zone's
