@@ -137,7 +137,7 @@ watch([from, to], () => {
     void load()
 })
 
-function detail(e: LogEntry) {
+function panelDetail(e: LogEntry) {
   if (ZONE_EVENTS.has(e.code))
     return state.value?.zones[e.parameter]?.name ?? `Zone ${e.parameter}`
   if (USER_EVENTS.has(e.code) && e.parameter)
@@ -145,11 +145,29 @@ function detail(e: LogEntry) {
   return logParameter(e.code, e.parameter)
 }
 
-/** The event as the keypad words it: its name, then its group's word ("Remote Open/Close · Armed"). */
+/** Who or where: the zone or user the panel logged, or this app when the service sent the command. */
+function detail(e: LogEntry) {
+  const d = panelDetail(e)
+  if (d || !e.from_app)
+    return d
+  return e.app_user
+    ? `This app · ${e.app_user}`
+    : 'This app'
+}
+
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+
+/**
+ * The event as the keypad words it: its name, then its group's word ("Remote Open/Close · Armed"),
+ * unless the name already says it ("Exit Started", not "Exit Started · Started").
+ */
 function eventText(e: LogEntry) {
-  return e.group_word
-    ? `${e.name} · ${e.group_word}`
-    : e.name
+  if (!e.group_word)
+    return e.name
+  const inName = new Set(words(e.name))
+  return words(e.group_word).some(w => inName.has(w))
+    ? e.name
+    : `${e.name} · ${e.group_word}`
 }
 
 const rows = computed(() => entries.value.map(e => ({
@@ -189,6 +207,18 @@ const columns: TableColumn<(typeof rows.value)[number]>[] = [
 
 const exporting = ref(false)
 
+/** The "From this app" column: blank when an older service doesn't say. */
+function fromAppText(e: LogEntry) {
+  if (!e.from_app) {
+    return e.from_app === false
+      ? 'no'
+      : ''
+  }
+  return e.app_user
+    ? `yes (${e.app_user})`
+    : 'yes'
+}
+
 /** Everything in the date range (every page, with the archive) that matches the search. */
 async function exportCsv() {
   exporting.value = true
@@ -217,6 +247,7 @@ async function exportCsv() {
         'Group',
         'Parameter',
         'Still on the panel',
+        'From this app',
       ].join(','),
     ]
     for (const r of all.map(e => ({
@@ -234,6 +265,7 @@ async function exportCsv() {
         r.on_panel === false
           ? 'no'
           : r.on_panel ? 'yes' : '',
+        fromAppText(r),
       ].map(csvCell).join(','))
     }
     const range = from.value || to.value

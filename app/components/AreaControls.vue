@@ -2,7 +2,7 @@
 import type { ExitTiming } from '~/utils/exitTimer'
 import type { ArmMode, ArmResult, Chime, Item, OpenZone } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
-import { ARMING_MODE, exitSeconds } from '~/utils/exitTimer'
+import { ARMING_MODE, exitSeconds, exitStatus } from '~/utils/exitTimer'
 
 // Each area's state, and (when the service allows it, gateway.control) buttons to arm, part arm
 // and disarm it, as at a keypad. Arming asks for a confirmation that names any open zones; when
@@ -152,6 +152,31 @@ function exitLeft(area: number) {
   return end === undefined
     ? null
     : Math.max(0, Math.ceil((end - now.value) / 1000))
+}
+
+/** Zones in the area that are active now (not omitted): what the panel waits on to finish arming. */
+function activeIn(area: number) {
+  return Object.entries(state.value?.zones ?? {})
+    .filter(([, z]) => z.areas & (1 << (area - 1)) && z.active === true && !z.bypassed)
+    .map(([n, z]) => z.name || `Zone ${n}`)
+}
+
+/** The exit's line on an arming area's row: the time left, then what the panel is finishing. */
+function exitText(area: number) {
+  const left = exitLeft(area)
+  return left === null
+    ? null
+    : exitStatus(left, left > 0
+        ? []
+        : activeIn(area))
+}
+
+/** Why an area isn't ready to arm, for the "Not ready" badge's tooltip. */
+function notReadyText(area: number) {
+  const open = openIn(area).map(z => z.name || `Zone ${z.n}`)
+  return open.length
+    ? `Open: ${open.join(', ')}`
+    : 'Something in this area isn\'t ready to arm: check the zones.'
 }
 
 // ------------------------------------------------------------------ setting
@@ -371,9 +396,11 @@ const setStates = new Set([
         <div class="flex min-w-0 flex-wrap items-center gap-2">
           <span class="truncate text-sm font-medium">{{ areaName(a.n) }}</span>
           <UBadge v-if="a.state && AREA_STATES[a.state]" :color="AREA_STATES[a.state]!.color" variant="subtle" :icon="AREA_STATES[a.state]!.icon" :label="AREA_STATES[a.state]!.label" />
-          <UBadge v-if="a.ready === false && a.state === 'disarmed'" color="neutral" variant="outline" label="Not ready" />
-          <span v-if="a.state === 'arming' && exitLeft(a.n) !== null" class="text-sm text-warning tabular-nums">
-            {{ exitLeft(a.n) }} s to leave
+          <UTooltip v-if="a.ready === false && a.state === 'disarmed'" :text="notReadyText(a.n)">
+            <UBadge color="neutral" variant="outline" label="Not ready" />
+          </UTooltip>
+          <span v-if="a.state === 'arming' && exitText(a.n)" class="text-sm text-warning tabular-nums">
+            {{ exitText(a.n) }}
           </span>
           <span v-else-if="a.state === 'arming' && exitWait(a.n)" class="text-sm text-warning">
             {{ exitWait(a.n) }}

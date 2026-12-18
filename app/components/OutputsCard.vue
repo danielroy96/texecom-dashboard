@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 import type { Outputs } from '~/utils/types'
+import { getGroupedRowModel } from '@tanstack/vue-table'
 
 // The panel's outputs and which are on, as Wintex's "Zones & Outputs" status shows them. The
 // alarm service reads the panel's own output locations when it connects, then follows the
@@ -142,14 +143,29 @@ async function setPC(n: number, on: boolean) {
   }
 }
 
+/** Which of a location's outputs are on, for the "Also reported" table. */
 function outputsOn(s: number) {
   const on = bitsOn(s, 8)
   return on.length
-    ? `${on.join(', ')} on`
-    : 'all off'
+    ? on.join(', ')
+    : 'None'
 }
 
-const columns: TableColumn<(typeof rows.value)[number]>[] = [
+type Row = (typeof rows.value)[number]
+
+// Grouped by bank, as on the Outputs settings page: Panel outputs, Digi outputs...
+const bankOf = (o: Row) => o.name.replace(/\s*\d+$/, '')
+const grouping = ref(['bank'])
+const expanded = ref<true | Record<string, boolean>>(true)
+const groupingOptions = {
+  getGroupedRowModel: getGroupedRowModel(),
+  groupedColumnMode: 'remove' as const,
+}
+// Every bank stays open: the rows reloading mustn't fold them away.
+const expandedOptions = { autoResetExpanded: false }
+
+const columns: TableColumn<Row>[] = [
+  { id: 'bank', accessorFn: bankOf, header: 'Bank' },
   {
     accessorKey: 'name',
     header: 'Output',
@@ -161,6 +177,53 @@ const columns: TableColumn<(typeof rows.value)[number]>[] = [
   { id: 'now', header: 'Now' },
   { id: 'at', header: 'Changed' },
 ]
+
+type PCOutput = Outputs['pc_outputs'][number]
+const pcColumns: TableColumn<PCOutput>[] = [
+  { id: 'name', header: 'Name' },
+  { id: 'drives', header: 'What it drives' },
+  {
+    id: 'now',
+    header: 'Now',
+    meta: {
+      class: { th: 'text-right', td: 'text-right' },
+    },
+  },
+]
+
+type Timer = Outputs['control_timers'][number]
+const timerColumns: TableColumn<Timer>[] = [
+  { id: 'timer', header: 'Timer' },
+  { id: 'drives', header: 'What it does' },
+  {
+    id: 'now',
+    header: 'Now',
+    meta: {
+      class: { th: 'text-right', td: 'text-right' },
+    },
+  },
+]
+
+type Other = (typeof others.value)[number]
+const otherColumns: TableColumn<Other>[] = [
+  {
+    accessorKey: 'name',
+    header: 'Name',
+    meta: {
+      class: { td: 'whitespace-nowrap' },
+    },
+  },
+  {
+    id: 'on',
+    header: 'Outputs on',
+    meta: {
+      class: { td: 'tabular-nums' },
+    },
+  },
+  { id: 'at', header: 'Changed' },
+]
+
+const tableUI = { td: 'py-2 empty:p-0', th: 'py-2' }
 </script>
 
 <template>
@@ -186,91 +249,120 @@ const columns: TableColumn<(typeof rows.value)[number]>[] = [
         icon="i-lucide-info"
         :description="data.config_error.code === 'udl_busy' ? 'The panel isn\'t letting us read the output settings just now, so their types are missing. They come back by themselves.' : data.config_error.error"
       />
-      <UTable :data="rows" :columns="columns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
-        <template #function-cell="{ row: { original: o } }">
-          <span class="text-muted">{{ o.function ?? '—' }}</span>
+      <UTable
+        v-model:expanded="expanded"
+        :data="rows"
+        :columns="columns"
+        :grouping="grouping"
+        :grouping-options="groupingOptions"
+        :expanded-options="expandedOptions"
+        class="-mx-4 sm:-mx-6"
+        :ui="tableUI"
+      >
+        <template #name-cell="{ row }">
+          <span v-if="row.getIsGrouped()" class="text-xs font-semibold uppercase tracking-wide text-muted">{{ row.getValue('bank') }}s</span>
+          <template v-else>
+            {{ row.original.name }}
+          </template>
         </template>
-        <template #now-cell="{ row: { original: o } }">
-          <UBadge
-            v-if="o.on !== null"
-            :color="o.on ? 'primary' : 'neutral'"
-            variant="subtle"
-            :label="o.on ? 'On' : 'Off'"
-          />
-          <UTooltip v-else :text="o.location === null ? 'Where this output\'s state comes from isn\'t known yet' : 'The panel hasn\'t reported it since the alarm service started'">
-            <span class="text-xs text-muted">{{ o.location === null ? 'Not mapped' : 'Not reported' }}</span>
-          </UTooltip>
+        <template #function-cell="{ row }">
+          <span v-if="!row.getIsGrouped()" class="text-muted">{{ row.original.function ?? '—' }}</span>
         </template>
-        <template #at-cell="{ row: { original: o } }">
-          <span class="whitespace-nowrap text-muted">{{ o.at ? ago(o.at) : '—' }}</span>
+        <template #now-cell="{ row }">
+          <template v-if="!row.getIsGrouped()">
+            <UBadge
+              v-if="row.original.on !== null"
+              :color="row.original.on ? 'primary' : 'neutral'"
+              variant="subtle"
+              :label="row.original.on ? 'On' : 'Off'"
+            />
+            <UTooltip v-else :text="row.original.location === null ? 'Where the panel keeps this output\'s state hasn\'t been worked out yet' : 'The panel hasn\'t reported it since the alarm service started'">
+              <span class="text-xs text-muted">{{ row.original.location === null ? 'Not known yet' : 'Not reported' }}</span>
+            </UTooltip>
+          </template>
+        </template>
+        <template #at-cell="{ row }">
+          <span v-if="!row.getIsGrouped()" class="whitespace-nowrap text-muted">{{ row.original.at ? ago(row.original.at) : '—' }}</span>
         </template>
       </UTable>
       <div v-if="data.pc_outputs.length" class="text-sm">
-        <p class="text-xs font-medium text-muted">
+        <h3 class="text-xs font-medium text-muted">
           PC control outputs
-        </p>
+        </h3>
         <p v-if="data.pc_error" class="text-xs text-muted">
           Couldn't read them: {{ data.pc_error.error }}
         </p>
-        <ul v-else-if="pcOutputs.length" class="mt-1 space-y-1">
-          <li v-for="p in pcOutputs" :key="p.number" class="flex items-center justify-between gap-3">
-            <span>
-              {{ p.text || p.name }}<span v-if="p.text" class="text-muted"> · PC output {{ p.number }}</span>
-              <span class="block text-xs text-muted">{{ p.outputs.length ? `Drives ${p.outputs.map(outputName).join(', ')}` : 'No output set to follow it' }}</span>
-            </span>
+        <UTable v-else-if="pcOutputs.length" :data="pcOutputs" :columns="pcColumns" class="-mx-4 sm:-mx-6" :ui="tableUI">
+          <template #name-cell="{ row: { original: p } }">
+            {{ p.text || p.name }}<span v-if="p.text" class="text-muted"> · PC output {{ p.number }}</span>
+          </template>
+          <template #drives-cell="{ row: { original: p } }">
+            <span class="text-muted">{{ p.outputs.length ? p.outputs.map(outputName).join(', ') : 'No output set to follow it' }}</span>
+          </template>
+          <template #now-cell="{ row: { original: p } }">
             <USwitch
               v-if="data.pc_control && p.on !== null"
               :model-value="p.on"
               :loading="switching === p.number"
               :disabled="switching !== null"
               :aria-label="`PC output ${p.number}`"
+              class="justify-end"
               @update:model-value="v => setPC(p.number, v)"
             />
             <UBadge v-else-if="p.on !== null" :color="p.on ? 'primary' : 'neutral'" variant="subtle" :label="p.on ? 'On' : 'Off'" />
-          </li>
-        </ul>
+            <span v-else class="text-muted">—</span>
+          </template>
+        </UTable>
         <p v-else class="text-xs text-muted">
           None named, used or on. "Show unused" lists all eight.
         </p>
       </div>
       <div v-if="data.control_timers?.length || data.timers_error" class="text-sm">
-        <p class="text-xs font-medium text-muted">
+        <h3 class="text-xs font-medium text-muted">
           Control timers
-        </p>
+        </h3>
         <p v-if="data.timers_error && !data.control_timers.length" class="text-xs text-muted">
           Couldn't read them: {{ data.timers_error.error }}
         </p>
-        <ul v-else class="mt-1 space-y-1">
-          <li v-for="t in data.control_timers" :key="t.number" class="flex items-center justify-between gap-3">
-            <span>
-              Control timer {{ t.number }}
-              <span class="block text-xs text-muted">{{ timerDrives(t) }}</span>
-            </span>
+        <UTable v-else :data="data.control_timers" :columns="timerColumns" class="-mx-4 sm:-mx-6" :ui="tableUI">
+          <template #timer-cell="{ row: { original: t } }">
+            <span class="whitespace-nowrap">Control timer {{ t.number }}</span>
+          </template>
+          <template #drives-cell="{ row: { original: t } }">
+            <span class="text-muted">{{ timerDrives(t) }}</span>
+          </template>
+          <template #now-cell="{ row: { original: t } }">
             <USwitch
               v-if="data.pc_control && !t.arms.length && !t.disarms.length && !data.timers_error"
               :model-value="t.on"
               :loading="switching === 100 + t.number"
               :disabled="switching !== null"
               :aria-label="`Control timer ${t.number}`"
+              class="justify-end"
               @update:model-value="v => setTimer(t.number, v)"
             />
             <UBadge v-else :color="t.on ? 'primary' : 'neutral'" variant="subtle" :label="t.on ? 'On' : 'Off'" />
-          </li>
-        </ul>
+          </template>
+        </UTable>
       </div>
       <div v-if="others.length" class="text-sm">
-        <p class="text-xs font-medium text-muted">
+        <h3 class="text-xs font-medium text-muted">
           Also reported
-        </p>
-        <ul class="mt-1 space-y-0.5">
-          <li v-for="l in others" :key="l.location" class="flex justify-between gap-2">
-            <span>{{ l.name }}</span>
-            <span class="text-muted tabular-nums">{{ outputsOn(l.state) }} · {{ ago(l.at) }}</span>
-          </li>
-        </ul>
+        </h3>
+        <UTable :data="others" :columns="otherColumns" class="-mx-4 sm:-mx-6" :ui="tableUI">
+          <template #on-cell="{ row: { original: l } }">
+            <span class="text-muted">{{ outputsOn(l.state) }}</span>
+          </template>
+          <template #at-cell="{ row: { original: l } }">
+            <span class="whitespace-nowrap text-muted">{{ ago(l.at) }}</span>
+          </template>
+        </UTable>
       </div>
       <p class="text-xs text-muted">
-        The alarm service reads the outputs when it connects to the panel, and the panel reports each change. Which bit is which output is inferred, not yet checked against the panel. PC control outputs and control timers can be switched here only when the alarm service allows control from the app; to drive something with one, set an output's type to PC control or Control timer. A switched timer still changes at its next scheduled time.
+        The alarm service reads the outputs when it connects to the panel, and the panel reports each change.<template v-if="!data.bits_mapped">
+          Which output is which is worked out from the panel's memory and hasn't been checked on this panel yet.
+        </template>
+        PC control outputs and control timers can be switched here only when the alarm service allows control from the app; to drive something with one, set an output's type to PC control or Control timer. A switched timer still changes at its next scheduled time.
       </p>
     </div>
   </UCard>

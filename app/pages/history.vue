@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import type { Field, Snapshot, SnapshotDiff, WriteEntry } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
 
@@ -298,6 +299,30 @@ const groups = computed(() => {
 })
 
 const hex = (n: number) => `0x${n.toString(16).toUpperCase().padStart(4, '0')}`
+const unmappedColumns: TableColumn<SnapshotDiff['unmapped'][number]>[] = [
+  {
+    id: 'address',
+    header: 'Address',
+    cell: ({ row }) => hex(row.original.address),
+    meta: {
+      class: { td: 'w-24' },
+    },
+  },
+  {
+    accessorKey: 'old',
+    header: 'Was',
+    meta: {
+      class: { td: 'break-all whitespace-normal line-through' },
+    },
+  },
+  {
+    accessorKey: 'new',
+    header: 'Now',
+    meta: {
+      class: { td: 'break-all whitespace-normal text-highlighted' },
+    },
+  },
+]
 
 // The selected snapshot as a Wintex account (a zip of its .cif and .tdf), after a warning: it has
 // no codes, so sending all of it from Wintex would clear them.
@@ -458,11 +483,7 @@ async function exportWintex() {
                 <p class="mt-2 text-xs text-muted">
                   Leads for mapping more settings. Addresses are in config memory.
                 </p>
-                <ul class="mt-2 space-y-1 font-mono text-xs">
-                  <li v-for="u in diff.unmapped" :key="u.address" class="break-all">
-                    {{ hex(u.address) }}: <span class="text-muted line-through">{{ u.old }}</span> → {{ u.new }}
-                  </li>
-                </ul>
+                <UTable :data="diff.unmapped" :columns="unmappedColumns" class="mt-2" :ui="{ th: 'py-2', td: 'py-1.5 align-top font-mono text-xs' }" />
               </template>
             </UCollapsible>
           </div>

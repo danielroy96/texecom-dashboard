@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
+
 // Settings before and after, one box per item ("Zone 9 · Front Door"): what Review changes,
 // Settings history and Backup and restore all show. Each box can carry a control before its title
 // (a tick), actions after it (Undo, a link to the setting) and a footer (why a send failed).
@@ -21,12 +23,39 @@ export interface DiffGroup {
   to?: string | { path: string, query?: Record<string, string> }
 }
 
-defineProps<{
+const props = defineProps<{
   groups: DiffGroup[]
   /** Column headings: "Was" and "Now" by default; "On the panel" and "From the file" for a restore. */
   beforeLabel?: string
   afterLabel?: string
 }>()
+
+const third = {
+  class: { th: 'w-1/3' },
+}
+const columns = computed<TableColumn<DiffRow>[]>(() => [
+  { id: 'label', header: 'Setting', meta: third },
+  { id: 'before', header: props.beforeLabel ?? 'Was', meta: third },
+  { id: 'after', header: props.afterLabel ?? 'Now', meta: third },
+])
+
+/** A risky setting's note shows under its row, the table's full width (rows are keyed by index). */
+function risky(rows: DiffRow[]): Record<string, boolean> {
+  const out: Record<string, boolean> = {}
+  rows.forEach((r, i) => {
+    if (r.risk)
+      out[String(i)] = true
+  })
+  return out
+}
+
+const ui = {
+  base: 'table-fixed',
+  // A note's row sits with the row it belongs to: no line or gap between them.
+  tbody: '[&>tr[data-expanded=true]]:border-b-0 [&>tr[data-expanded=true]+tr>td]:pt-0',
+  th: 'px-4 pt-2 pb-1 text-xs font-normal text-dimmed',
+  td: 'px-4 py-2 align-top whitespace-normal break-words',
+}
 </script>
 
 <template>
@@ -37,29 +66,24 @@ defineProps<{
         <span class="min-w-0 flex-1 truncate font-medium text-highlighted">{{ g.title }}</span>
         <slot name="actions" :group="g" />
       </div>
-      <div class="grid grid-cols-3 gap-2 px-4 pt-2 text-xs text-dimmed">
-        <span>Setting</span>
-        <span>{{ beforeLabel ?? 'Was' }}</span>
-        <span>{{ afterLabel ?? 'Now' }}</span>
-      </div>
-      <dl class="divide-y divide-default">
-        <div v-for="r in g.rows" :key="r.label" class="grid grid-cols-3 gap-2 px-4 py-2 text-sm">
-          <dt class="text-muted">
-            {{ r.label }}
-            <span v-if="r.ref" class="block text-xs text-dimmed">{{ r.ref }}</span>
-          </dt>
-          <dd class="break-words text-muted line-through">
-            {{ r.before }}
-          </dd>
-          <dd class="break-words font-medium text-highlighted">
-            {{ r.after }}
-          </dd>
-          <p v-if="r.risk" class="col-span-3 flex items-start gap-1.5 text-xs text-warning">
+      <UTable :data="g.rows" :columns="columns" :expanded="risky(g.rows)" :ui="ui">
+        <template #label-cell="{ row: { original: r } }">
+          {{ r.label }}
+          <span v-if="r.ref" class="block text-xs text-dimmed">{{ r.ref }}</span>
+        </template>
+        <template #before-cell="{ row: { original: r } }">
+          <span class="line-through">{{ r.before }}</span>
+        </template>
+        <template #after-cell="{ row: { original: r } }">
+          <span class="font-medium text-highlighted">{{ r.after }}</span>
+        </template>
+        <template #expanded="{ row: { original: r } }">
+          <p class="flex items-start gap-1.5 text-xs text-warning">
             <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-3.5 shrink-0" />
             {{ r.risk }}
           </p>
-        </div>
-      </dl>
+        </template>
+      </UTable>
       <slot name="footer" :group="g" />
     </div>
   </div>

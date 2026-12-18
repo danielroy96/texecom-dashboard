@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import type { BackupCompare, Field, FieldValue, PlanItem, Snapshot } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
 
@@ -147,6 +148,27 @@ const HELD: Record<string, string> = {
   'protected': 'Protected by the alarm service',
 }
 const heldReason = (r: string) => HELD[r] ?? `Not checked at a keypad yet, so the app doesn't change it (${r.replace(/^not verified \((.*)\)$/, '$1')})`
+
+type Held = BackupCompare['held'][number]
+const heldColumns: TableColumn<Held>[] = [
+  {
+    id: 'item',
+    header: 'Item',
+    meta: {
+      class: { td: 'font-medium text-highlighted' },
+    },
+  },
+  { id: 'setting', header: 'Setting' },
+  { id: 'old', header: 'On the panel' },
+  { id: 'new', header: 'In the backup' },
+  {
+    id: 'why',
+    header: 'Why',
+    meta: {
+      class: { td: 'text-xs' },
+    },
+  },
+]
 
 /** Sends the chosen items a few at a time, so a long restore shows how it's going. */
 async function restore() {
@@ -413,14 +435,23 @@ async function undoRestore() {
         <UCollapsible v-if="result.held.length">
           <UButton color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-chevron-down" :label="`${result.held.length} ${result.held.length === 1 ? 'difference' : 'differences'} the app won't put back`" />
           <template #content>
-            <ul class="mt-2 space-y-1 text-sm">
-              <li v-for="h in result.held" :key="`${h.resource}/${h.number}/${h.field}`">
-                <span class="font-medium">{{ title(h.resource, h.number, h.item) }}</span>
-                · {{ field(h.resource, h.field)?.label ?? h.field }}:
-                <span class="text-muted line-through">{{ shown(h.resource, h.field, h.old) }}</span> → {{ shown(h.resource, h.field, h.new) }}
-                <span class="block text-xs text-muted">{{ heldReason(h.reason) }}</span>
-              </li>
-            </ul>
+            <UTable :data="result.held" :columns="heldColumns" class="mt-2" :ui="{ th: 'py-2', td: 'py-2 align-top whitespace-normal break-words' }">
+              <template #item-cell="{ row: { original: h } }">
+                {{ title(h.resource, h.number, h.item) }}
+              </template>
+              <template #setting-cell="{ row: { original: h } }">
+                {{ field(h.resource, h.field)?.label ?? h.field }}
+              </template>
+              <template #old-cell="{ row: { original: h } }">
+                {{ shown(h.resource, h.field, h.old) }}
+              </template>
+              <template #new-cell="{ row: { original: h } }">
+                <span class="text-highlighted">{{ shown(h.resource, h.field, h.new) }}</span>
+              </template>
+              <template #why-cell="{ row: { original: h } }">
+                {{ heldReason(h.reason) }}
+              </template>
+            </UTable>
           </template>
         </UCollapsible>
         <p v-if="result.unmapped" class="text-xs text-muted">

@@ -72,7 +72,7 @@ function toggle(f: Field, value: boolean) {
             <UTooltip v-if="f.writable && f.risk" :text="f.risk">
               <UBadge color="warning" variant="outline" size="sm" icon="i-lucide-triangle-alert" label="Risky" />
             </UTooltip>
-            <span v-if="f.ref" class="text-xs font-normal text-dimmed">{{ f.ref }}</span>
+            <span v-if="f.ref && f.ref.trim().toLowerCase() !== f.label.trim().toLowerCase()" class="text-xs font-normal text-dimmed">{{ f.ref }}</span>
           </p>
           <p v-if="f.help" class="text-sm text-muted">
             {{ f.help }}

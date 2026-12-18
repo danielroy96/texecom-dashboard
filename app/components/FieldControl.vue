@@ -20,6 +20,11 @@ const props = defineProps<{
 const emit = defineEmits<{ change: [value: FieldValue] }>()
 
 const changed = computed(() => !sameValue(props.value, props.original))
+// The manual's reference, unless it only repeats the label ("Digi options").
+const shownRef = computed(() => props.field.ref && !props.hideRef
+  && props.field.ref.trim().toLowerCase() !== props.field.label.trim().toLowerCase()
+  ? props.field.ref
+  : undefined)
 const { schema } = usePanel()
 const linked = useLinked()
 
@@ -129,8 +134,8 @@ const textLength = computed(() => String(props.value ?? '').length)
         <UTooltip v-if="field.writable && field.risk" :text="field.risk">
           <UBadge color="warning" variant="outline" size="sm" icon="i-lucide-triangle-alert" label="Risky" />
         </UTooltip>
-        <UTooltip v-if="field.ref && !hideRef" text="Its name and number in the installation manual and the keypad's programming menu">
-          <span class="text-xs font-normal text-dimmed">{{ field.ref }}</span>
+        <UTooltip v-if="shownRef" text="Its name and number in the installation manual and the keypad's programming menu">
+          <span class="text-xs font-normal text-dimmed">{{ shownRef }}</span>
         </UTooltip>
       </span>
     </template>

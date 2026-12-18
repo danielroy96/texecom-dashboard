@@ -3,10 +3,13 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 
 const auth = useAuth()
 const panel = usePanel()
-const { discard } = useChanges()
+const { discard, count } = useChanges()
 const fitted = useFitted()
 const reviewing = useReviewing()
 const route = useRoute()
+const colorMode = useColorMode()
+// The sidebar folded to its icons (the navbar's button, remembered with the sidebar's width).
+const sidebarCollapsed = ref(false)
 
 onMounted(() => {
   void auth.start()
@@ -60,7 +63,8 @@ const settingPages = computed(() => {
 })
 
 // The sidebar: the everyday pages, then the settings sections (a section with one page is that
-// page; the others fold, open where the current page is), then the logs.
+// page; the others fold, open where the current page is), then the logs. Folded to icons, a
+// section lists its pages on hover and, tapped, opens its first page (a tablet can't hover).
 const nav = computed<NavigationMenuItem[][]>(() => [
   [
     {
@@ -88,6 +92,12 @@ const nav = computed<NavigationMenuItem[][]>(() => [
           icon: NAV_GROUP_ICONS[group],
           defaultOpen: pages.some(p => route.path === p.to),
           children: pages,
+          ...(sidebarCollapsed.value
+            ? {
+                to: pages[0]!.to,
+                active: pages.some(p => route.path === p.to),
+              }
+            : {}),
         }),
   ],
   [
@@ -98,12 +108,52 @@ const nav = computed<NavigationMenuItem[][]>(() => [
   ],
 ])
 
-// ⌘K: every page, and every setting by its name, manual reference or section, opening where it's
-// shown (a topic page for the panel-wide lists) with the setting's name in the page's filter.
+// ⌘K: a few actions, every page, and every setting by its name, options, help, manual reference
+// or section (settings named with the words typed first), opening where it's shown (a topic page
+// for the panel-wide lists) with the setting's name in the page's filter.
 const searchGroups = computed(() => {
   const resources = panel.schema.value?.resources ?? []
   const pages = nav.value.flat().flatMap(i => i.children ?? [i]).filter(i => i.to) as Array<{ label: string, icon: string, to: string }>
+  const dark = colorMode.value === 'dark'
   return [
+    {
+      id: 'actions',
+      label: 'Actions',
+      items: [
+        {
+          label: 'Review changes',
+          suffix: count.value === 1
+            ? '1 change waiting'
+            : count.value
+              ? `${count.value} changes waiting`
+              : 'Nothing waiting',
+          icon: 'i-lucide-git-compare',
+          onSelect: () => {
+            reviewing.value = true
+          },
+        },
+        {
+          label: dark ? 'Switch to light mode' : 'Switch to dark mode',
+          icon: dark ? 'i-lucide-sun' : 'i-lucide-moon',
+          onSelect: () => {
+            colorMode.preference = dark ? 'light' : 'dark'
+          },
+        },
+        ...(fitted.hidden.value.size
+          ? [
+              {
+                label: fitted.showAll.value
+                  ? 'Hide settings for things not fitted'
+                  : 'Show settings for things not fitted',
+                icon: fitted.showAll.value ? 'i-lucide-eye-off' : 'i-lucide-eye',
+                onSelect: () => {
+                  fitted.showAll.value = !fitted.showAll.value
+                },
+              },
+            ]
+          : []),
+      ],
+    },
     {
       id: 'pages',
       label: 'Pages',
@@ -119,24 +169,53 @@ const searchGroups = computed(() => {
           suffix: [place.label, f.ref].filter(Boolean).join(' · '),
           icon: viewFor(r.key).icon,
           to: place.to,
+          // Searched too (searchFuse), not shown.
+          searchOptions: f.options?.map(o => o.label).join(' · '),
+          searchHelp: f.help,
         }
       })),
+      postFilter: (q: string, items: Array<{ label?: string }>) => namesFirst(q, items).slice(0, 15),
     },
   ]
 })
+// Up to 50 found in all (the default, 12, let pages crowd out settings), and options and help
+// searched as well as each one's name and place.
+const searchFuse = {
+  fuseOptions: {
+    keys: ['searchOptions', 'searchHelp'],
+  },
+  resultLimit: 50,
+}
 
-// The tab's title: the page's name from the sidebar (the overview's is the panel's model).
+// ⌘K's search box takes what's typed straight away: the dialog's own first focus is skipped (the
+// first time it opens, that runs before the search box exists) and the box is focused once it's
+// there.
+function focusSearch(e: Event) {
+  e.preventDefault()
+  const dialog = e.target as HTMLElement
+  let tries = 60
+  const focus = () => {
+    const input = dialog.querySelector('input')
+    if (input)
+      input.focus()
+    else if (--tries)
+      requestAnimationFrame(focus)
+  }
+  focus()
+}
+
+// The tab's title: the page's name from the sidebar. The overview sets its own.
 const title = computed(() => {
   if (route.path === '/')
-    return panel.info.value?.panel?.model ?? 'Texecom Dashboard'
+    return undefined
   const page = nav.value.flat().flatMap(i => i.children ?? [i]).find(i => i.to === route.path)
   return typeof page?.label === 'string'
     ? page.label
     : 'Texecom Dashboard'
 })
 useHead({
-  title: computed(() => title.value === 'Texecom Dashboard'
-    ? 'Texecom Dashboard'
+  title: computed(() => title.value === undefined || title.value === 'Texecom Dashboard'
+    ? title.value
     : `${title.value} · Texecom Dashboard`),
 })
 
@@ -159,7 +238,7 @@ const menu = computed(() => [
 </script>
 
 <template>
-  <UApp :toaster="{ position: 'bottom-center' }">
+  <UApp :toaster="{ position: 'bottom-right' }">
     <div v-if="auth.status.value !== 'ready'" class="min-h-dvh bg-default">
       <div v-if="auth.status.value === 'idle' || auth.status.value === 'checking'" class="flex justify-center py-24">
         <UIcon name="i-lucide-loader" class="size-8 animate-spin text-dimmed" />
@@ -168,7 +247,13 @@ const menu = computed(() => [
     </div>
 
     <UDashboardGroup v-else unit="rem" storage="local" storage-key="texecom-dashboard">
-      <UDashboardSidebar collapsible :default-size="17" :ui="{ footer: 'border-t border-default' }">
+      <UDashboardSidebar
+        id="nav"
+        v-model:collapsed="sidebarCollapsed"
+        collapsible
+        :default-size="17"
+        :ui="{ footer: 'border-t border-default' }"
+      >
         <template #header="{ collapsed }">
           <div class="flex items-center gap-2 px-1">
             <UIcon name="i-lucide-shield" class="size-5 shrink-0 text-primary" />
@@ -196,9 +281,9 @@ const menu = computed(() => [
           />
         </template>
         <template #footer="{ collapsed }">
-          <div class="flex w-full items-center justify-between gap-1">
+          <div class="flex w-full items-center gap-1" :class="collapsed ? 'justify-center' : 'justify-between'">
             <UDropdownMenu :items="menu">
-              <UButton color="neutral" variant="ghost" class="min-w-0">
+              <UButton color="neutral" variant="ghost" class="min-w-0" :square="collapsed" :aria-label="collapsed ? 'Account' : undefined">
                 <UUser
                   :name="collapsed ? undefined : auth.user.value?.name"
                   :avatar="{ icon: 'i-lucide-user' }"
@@ -211,7 +296,14 @@ const menu = computed(() => [
         </template>
       </UDashboardSidebar>
 
-      <UDashboardSearch :groups="searchGroups" placeholder="Find a setting or page" :color-mode="false" />
+      <UDashboardSearch
+        :groups="searchGroups"
+        :fuse="searchFuse"
+        placeholder="Find a setting, page or action"
+        :color-mode="false"
+        autofocus
+        :content="{ onOpenAutoFocus: focusSearch }"
+      />
 
       <NuxtPage />
 

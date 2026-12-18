@@ -81,7 +81,7 @@ async function sendAll() {
 </script>
 
 <template>
-  <USlideover v-model:open="open" title="Review changes" description="Nothing reaches the panel until you send it." :ui="{ content: 'max-w-xl' }">
+  <USlideover v-model:open="open" title="Review changes" description="Nothing reaches the panel until you send it." :ui="{ content: 'sm:max-w-xl' }">
     <template #body>
       <UEmpty v-if="!changes.length" icon="i-lucide-check-check" title="No changes waiting" variant="naked" />
       <div v-else class="space-y-4">

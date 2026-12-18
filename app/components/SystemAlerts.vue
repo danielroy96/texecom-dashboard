@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
 import type { Alerts, LogEntry } from '~/utils/types'
 
 // What the keypad shows under SYSTEM ALERTS: alarms since the last reset, faults and tampers,
@@ -60,6 +61,36 @@ const anything = computed(() => !!alerts.value && (
   || conditions.value?.faults.length || conditions.value?.tampers.length || systemFlags.value.length
 ))
 
+// The card's border and bell follow the most serious alert in it: red for alarms and tampers,
+// yellow for faults and what's waiting on someone, plain when it only holds notices (service due).
+const severity = computed<'error' | 'warning' | 'info'>(() => {
+  if (inAlarm.value.length || alerts.value?.alarms.length || conditions.value?.tampers.length)
+    return 'error'
+  if (needReset.value.length || alerts.value?.arm_failed || conditions.value?.faults.length
+    || systemFlags.value.some(f => f.kind === 'fault')) {
+    return 'warning'
+  }
+  return 'info'
+})
+const RING = { error: 'ring-error/40', warning: 'ring-warning/40', info: '' }
+const BELL = { error: 'text-error', warning: 'text-warning', info: 'text-muted' }
+
+const alarmColumns: TableColumn<LogEntry>[] = [
+  {
+    id: 'zone',
+    header: 'Zone',
+    cell: ({ row }) => alarmText(row.original),
+  },
+  {
+    id: 'when',
+    header: 'When',
+    cell: ({ row }) => when(row.original),
+    meta: {
+      class: { th: 'w-0', td: 'whitespace-nowrap text-muted tabular-nums' },
+    },
+  },
+]
+
 // ------------------------------------------------------------------------------- reset
 
 const confirming = ref<number | null>(null)
@@ -88,11 +119,11 @@ async function reset() {
 </script>
 
 <template>
-  <UCard v-if="anything" :ui="{ root: 'ring-error/40' }">
+  <UCard v-if="anything" :ui="{ root: RING[severity] }">
     <template #header>
       <div class="flex items-center justify-between gap-2">
         <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-          <UIcon name="i-lucide-bell-ring" class="size-5 text-error" />
+          <UIcon name="i-lucide-bell-ring" class="size-5" :class="BELL[severity]" />
           System alerts
         </h2>
         <UTooltip text="Read again">
@@ -120,12 +151,12 @@ async function reset() {
         <p class="text-sm font-medium text-highlighted">
           Alarms since the last reset<span v-if="alerts!.last_reset" class="font-normal text-muted"> ({{ formatTime(alerts!.last_reset) }})</span>
         </p>
-        <ul class="mt-1 space-y-0.5 text-sm">
-          <li v-for="(e, i) in alerts!.alarms" :key="i" class="flex justify-between gap-2">
-            <span>{{ alarmText(e) }}</span>
-            <span class="shrink-0 text-xs text-muted tabular-nums">{{ when(e) }}</span>
-          </li>
-        </ul>
+        <UTable
+          :data="alerts!.alarms"
+          :columns="alarmColumns"
+          class="-mx-3 mt-1"
+          :ui="{ th: 'px-3 py-1.5', td: 'px-3 py-1.5 text-default' }"
+        />
       </div>
       <p v-else-if="alerts!.alarms_error && (inAlarm.length || needReset.length)" class="text-sm text-muted">
         {{ alerts!.alarms_error_code === 'udl_busy'

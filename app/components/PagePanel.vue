@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Every page's frame: a dashboard panel with the page's name in the navbar (with the alarm's
-// state, the panel's link and staged changes on the right), an optional toolbar for the page's
-// filters and actions, and its description at the top of the body. Banners say when the panel or
-// the alarm service can't be reached.
+// state, the panel's link and staged changes on the right), a toolbar for the page's filters and
+// actions (with no filters, the actions sit in the navbar instead), and its description at the
+// top of the body. Banners say when the panel or the alarm service can't be reached.
 
 withDefaults(defineProps<{
   id: string
@@ -59,8 +59,13 @@ const offline = computed(() => !!info.value && !info.value.link)
         icon="i-lucide-unplug"
         title="The alarm service has lost its link to the panel. What's shown may be out of date."
       />
-      <UDashboardNavbar :title="title" :icon="icon">
+      <UDashboardNavbar :title="title">
+        <template #leading="{ ui }">
+          <UDashboardSidebarCollapse />
+          <UIcon v-if="icon" :name="icon" :class="ui.icon()" />
+        </template>
         <template #right>
+          <slot v-if="!$slots.filters" name="actions" />
           <UBadge
             v-if="houseState"
             :color="houseState.color"
@@ -78,7 +83,7 @@ const offline = computed(() => !!info.value && !info.value.link)
           />
         </template>
       </UDashboardNavbar>
-      <UDashboardToolbar v-if="$slots.filters || $slots.actions">
+      <UDashboardToolbar v-if="$slots.filters">
         <template #left>
           <slot name="filters" />
         </template>

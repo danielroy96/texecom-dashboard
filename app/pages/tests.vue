@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { SystemTest, TestRun, Tests } from '~/utils/types'
+import type { TableColumn } from '@nuxt/ui'
+import type { LogEntry, SystemTest, TestRun, Tests } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
 
 // The panel's own tests: the bell, strobe, speaker, panel outputs and digi
@@ -241,6 +242,92 @@ const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
   })))
 
 const areaName = useAreaName()
+
+type SoakZone = NonNullable<Tests['soak']['zones']>[number]
+const soakZoneColumns: TableColumn<SoakZone>[] = [
+  {
+    accessorKey: 'number',
+    header: 'Zone',
+    meta: {
+      class: { td: 'w-16 tabular-nums' },
+    },
+  },
+  {
+    id: 'name',
+    header: 'Name',
+    cell: ({ row }) => row.original.name || `Zone ${row.original.number}`,
+    meta: {
+      class: { td: 'text-highlighted' },
+    },
+  },
+  {
+    id: 'failed',
+    header: '',
+    meta: {
+      class: { td: 'text-right' },
+    },
+  },
+]
+
+/** Code 71 is a soak test failure: its parameter is the zone. */
+const SOAK_FAIL = 71
+function soakZone(e: LogEntry) {
+  if (e.code !== SOAK_FAIL)
+    return ''
+  const name = soak.value?.zones?.find(z => z.number === e.parameter)?.name
+  return name
+    ? `${name} · zone ${e.parameter}`
+    : `Zone ${e.parameter}`
+}
+const soakEventColumns: TableColumn<LogEntry>[] = [
+  {
+    id: 'when',
+    header: 'When',
+    cell: ({ row }) => formatTime(row.original.panel_time),
+    meta: {
+      class: { td: 'tabular-nums' },
+    },
+  },
+  {
+    accessorKey: 'name',
+    header: 'Event',
+    meta: {
+      class: { td: 'text-highlighted' },
+    },
+  },
+  {
+    id: 'zone',
+    header: 'Zone',
+    cell: ({ row }) => soakZone(row.original),
+  },
+]
+
+type Screen = NonNullable<TestRun['screens']>[number]
+const screenColumns: TableColumn<Screen>[] = [
+  {
+    accessorKey: 'step',
+    header: 'Step',
+    meta: {
+      class: { td: 'text-muted' },
+    },
+  },
+  {
+    id: 'line1',
+    header: 'Line 1',
+    cell: ({ row }) => row.original.lines[0],
+    meta: {
+      class: { td: 'whitespace-pre text-default' },
+    },
+  },
+  {
+    id: 'line2',
+    header: 'Line 2',
+    cell: ({ row }) => row.original.lines[1],
+    meta: {
+      class: { td: 'whitespace-pre text-default' },
+    },
+  },
+]
 const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
   value: String(i),
   run: r,
@@ -335,13 +422,11 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
         <UAlert v-if="soak.error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="soak.error.error" />
         <template v-else>
           <UEmpty v-if="!soak.zones?.length" icon="i-lucide-flask-conical" description="No zone has the On test attribute." variant="naked" size="sm" />
-          <ul v-else class="space-y-1">
-            <li v-for="z in soak.zones" :key="z.number" class="flex items-center gap-2">
-              <span class="w-8 text-muted tabular-nums">{{ z.number }}</span>
-              <span class="text-highlighted">{{ z.name || `Zone ${z.number}` }}</span>
+          <UTable v-else :data="soak.zones" :columns="soakZoneColumns" class="-mx-4 sm:-mx-6" :ui="{ th: 'py-2', td: 'py-2' }">
+            <template #failed-cell="{ row: { original: z } }">
               <UBadge v-if="z.failed" color="error" variant="subtle" size="sm" label="Failed" />
-            </li>
-          </ul>
+            </template>
+          </UTable>
           <ul v-if="soakAreas.length" class="space-y-1">
             <li v-for="a in soakAreas" :key="a.area">
               {{ areaName(Number(a.area)) }}: {{ a.test_fail ? 'a zone has failed its soak test' : 'zones on soak test' }}
@@ -351,11 +436,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
             <p class="font-medium text-highlighted">
               Recent soak and walk tests
             </p>
-            <ul class="mt-1 space-y-0.5 text-muted">
-              <li v-for="e in soak.events" :key="e.id ?? `${e.panel_time}-${e.code}`">
-                {{ formatTime(e.panel_time) }} · {{ e.name }}{{ e.code === 71 ? ` · zone ${e.parameter}` : '' }}
-              </li>
-            </ul>
+            <UTable :data="soak.events" :columns="soakEventColumns" class="-mx-4 mt-1 sm:-mx-6" :ui="{ th: 'py-2', td: 'py-2' }" />
           </div>
         </template>
       </div>
@@ -384,12 +465,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
           <p v-if="!item.run.screens?.length && !item.run.message" class="text-xs text-muted">
             Nothing more was recorded.
           </p>
-          <ol v-if="item.run.screens?.length" class="mt-1 space-y-1 font-mono text-xs">
-            <li v-for="(sc, j) in item.run.screens" :key="j" class="flex gap-3">
-              <span class="w-20 shrink-0 text-muted">{{ sc.step }}</span>
-              <span class="whitespace-pre">{{ sc.lines[0] }} / {{ sc.lines[1] }}</span>
-            </li>
-          </ol>
+          <UTable v-if="item.run.screens?.length" :data="item.run.screens" :columns="screenColumns" class="mt-1" :ui="{ th: 'px-2 py-1.5 text-xs', td: 'px-2 py-1 font-mono text-xs' }" />
         </template>
       </UAccordion>
     </UCard>

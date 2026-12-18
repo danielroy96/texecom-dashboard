@@ -1,6 +1,6 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, bitsOn, csvCell, formatTime, helpParts, NAV_GROUPS, notFittedNote, sameValue, settingPlace, systemAlerts, TOPICS } from '~/utils/format'
+import { areasInUse, bitsOn, csvCell, formatTime, helpParts, namesFirst, NAV_GROUPS, notFittedNote, sameValue, settingPlace, systemAlerts, TOPICS } from '~/utils/format'
 
 describe('csvCell', () => {
   it('quotes, and doubles quotes', () => {
@@ -189,5 +189,20 @@ describe('helpParts and settingPlace', () => {
     const place = settingPlace(r, r.fields[0]!)
     expect(place.to.query.find).toBe('global_bells')
     expect(place.to.path.startsWith('/settings/')).toBe(true)
+  })
+})
+
+describe('namesFirst', () => {
+  const items = [
+    { label: 'Bell delay', help: 'Before the bell rings' },
+    { label: 'Exit mode', help: 'How the bell sounds at the end' },
+    { label: 'Bell duration' },
+  ]
+  it('puts settings named with every word typed first, the rest after, in order', () => {
+    expect(namesFirst('bell', items).map(i => i.label)).toEqual(['Bell delay', 'Bell duration', 'Exit mode'])
+    expect(namesFirst('Delay  BELL', items).map(i => i.label)).toEqual(['Bell delay', 'Exit mode', 'Bell duration'])
+  })
+  it('leaves the order alone with nothing typed', () => {
+    expect(namesFirst(' ', items)).toBe(items)
   })
 })

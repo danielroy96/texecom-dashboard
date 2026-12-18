@@ -285,6 +285,13 @@ export interface LogEntry {
   panel_time: string
   /** Archived entries: whether the panel still holds it (null until the service has read it). */
   on_panel?: boolean | null
+  /**
+   * True when the entry records a command the alarm service itself sent (arm, part arm, disarm,
+   * omit, reset and the like). Absent from an older service, and on entries it didn't cause.
+   */
+  from_app?: boolean
+  /** With from_app: who in the app sent the command, when the service knows. */
+  app_user?: string
 }
 
 /** GET /v1/log: one page, newest first. */

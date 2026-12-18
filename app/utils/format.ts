@@ -860,3 +860,18 @@ export function settingPlace(resource: Resource, field: Field) {
     },
   }
 }
+
+/**
+ * ⌘K's order for what it found: those whose name has every word typed first, then the rest
+ * (found by their options, help or place), each in the order they were found.
+ */
+export function namesFirst<T extends { label?: string }>(query: string, items: T[]): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length)
+    return items
+  const named = (i: T) => words.every(w => i.label?.toLowerCase().includes(w))
+  return [
+    ...items.filter(named),
+    ...items.filter(i => !named(i)),
+  ]
+}

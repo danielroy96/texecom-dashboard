@@ -39,3 +39,16 @@ export function exitSeconds(t: ExitTiming | undefined, doorOpen: boolean): numbe
       return null
   }
 }
+
+/**
+ * What an arming area's row says about its exit: the seconds left to leave, then, once they have
+ * run out and the area still isn't armed, that the panel is finishing. It waits for detectors to
+ * settle (the exit settle time) and for every zone in the area to clear, so name any still active.
+ */
+export function exitStatus(left: number, active: string[]): string {
+  if (left > 0)
+    return `${left} s to leave`
+  return active.length
+    ? `Finishing arming: waiting for ${active.join(', ')}`
+    : 'Finishing arming'
+}

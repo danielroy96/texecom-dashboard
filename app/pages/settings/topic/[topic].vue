@@ -83,7 +83,7 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
         :actions="[{ label: 'Show every setting', color: 'neutral', variant: 'outline', onClick: () => { filter = '' } }]"
       />
 
-      <UCard v-for="part in shownParts" :key="part.resource.key">
+      <UCard v-for="part in shownParts" :key="part.resource.key" class="max-w-3xl">
         <template #header>
           <div class="flex items-baseline justify-between gap-2">
             <span class="text-xs text-muted">From {{ part.resource.label }}, as on the keypad</span>

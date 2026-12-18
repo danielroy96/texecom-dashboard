@@ -56,6 +56,21 @@ const unchecked = computed(() => !otherFirmware.value && !schema.value?.writes_u
 
 const panelBusy = usePanelBusy(() => load())
 
+// The columns menu: which columns to show. On a narrow screen (a wall tablet), a few of the less
+// useful columns start hidden, so each item and what it's doing fit without scrolling; the menu
+// still offers them.
+const NARROW_HIDDEN: Record<string, string[]> = {
+  zones: ['wiring', 'chime'],
+  users: ['keyfob'],
+}
+const columnVisibility = ref<Record<string, boolean>>({})
+watch(() => resource.value?.key, (key) => {
+  const narrow = !window.matchMedia('(min-width: 1024px)').matches
+  columnVisibility.value = narrow
+    ? Object.fromEntries((NARROW_HIDDEN[key ?? ''] ?? []).map(k => [k, false]))
+    : {}
+}, { immediate: true })
+
 async function load(fresh = false) {
   if (!resource.value)
     return
@@ -138,10 +153,90 @@ function sortHeader(label: string) {
   })
 }
 
+// The item's identity stays in view while the table scrolls sideways: the tick box, the number
+// and the name are pinned. TanStack places each pinned column by the sizes of those before it,
+// so those columns are kept to exactly their size: the tick box's cell is its 16 px left padding
+// and the 16 px box, and the number's cell a fixed-width box inside 32 px of padding.
+const SELECT_SIZE = 32
+const numberWidth = computed(() => resource.value?.key === 'areas'
+  ? { box: 'w-12', size: 80 } // fits the "Area" sort button
+  : { box: 'w-9', size: 68 })
+const hasNameColumn = computed(() => view.value.columns.some(([key]) => key === 'name')
+  && !!resource.value?.fields.some(f => f.key === 'name'))
+const pinned = computed(() => {
+  const ids = canEdit.value
+    ? ['select']
+    : []
+  if (resource.value?.names)
+    return [...ids, 'item']
+  return [
+    ...ids,
+    'number',
+    ...(hasNameColumn.value
+      ? ['name']
+      : []),
+  ]
+})
+const bankLabel = (row: any) => h('span', { class: 'whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-muted' }, `${row.getValue('bank') ?? ''}s`)
+
 const columns = computed<TableColumn<Item>[]>(() => {
   const r = resource.value
   if (!r)
     return []
+  const fieldColumns: TableColumn<Item>[] = view.value.columns.map(([key, header]) => ({
+    field: r.fields.find(f => f.key === key),
+    header,
+  })).filter(c => !!c.field).map(({ field: f, header }) => ({
+    id: f!.key,
+    accessorFn: (i: Item) => applies(f!, i.values)
+      ? formatValue(f!, current(r.key, i, f!.key))
+      : '',
+    header: sortHeader(header),
+    cell: ({ row }: { row: any }) => {
+      if (row.getIsGrouped())
+        return ''
+      if (!applies(f!, row.original.values)) {
+        return f!.key === 'wiring' && row.original.values.wireless === true
+          ? 'Wireless'
+          : '—'
+      }
+      const shownValue = formatValue(f!, current(r.key, row.original, f!.key))
+      const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
+      return staged
+        ? h('span', { class: 'inline-flex items-center gap-1.5' }, [
+            shownValue,
+            h(UBadge, {
+              color: 'warning',
+              variant: 'subtle',
+              size: 'sm',
+              label: 'Changed',
+            }),
+          ])
+        : shownValue
+    },
+    ...(f!.key === 'name'
+      ? {
+          meta: {
+            class: { td: 'text-highlighted' },
+          },
+        }
+      : {}),
+  }))
+  // Zones: what each sees right now, as on the overview, next to its name.
+  if (r.key === 'zones') {
+    fieldColumns.splice(fieldColumns.findIndex(c => c.id === 'name') + 1, 0, {
+      id: 'live',
+      header: 'Now',
+      enableSorting: false,
+      cell: ({ row }: { row: any }) => {
+        const z = state.value?.zones[String(row.original.number)]
+        if (!z)
+          return '—'
+        const b = zoneLiveBadge(z)
+        return h(UBadge, { color: b.color, variant: 'subtle', label: b.label })
+      },
+    })
+  }
   return [
     ...(grouped.value
       ? [
@@ -164,7 +259,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
               'onUpdate:modelValue': (v: boolean | 'indeterminate') => table.toggleAllRowsSelected(!!v),
             }),
             cell: ({ row }: { row: any }) => row.getIsGrouped()
-              ? h('span', { class: 'whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-muted' }, `${row.getValue('bank') ?? ''}s`)
+              ? ''
               : h(UCheckbox, {
                   'modelValue': row.getIsSelected(),
                   'aria-label': `Choose ${itemTitle(r, row.original.number, row.original.values)}`,
@@ -173,22 +268,21 @@ const columns = computed<TableColumn<Item>[]>(() => {
                 }),
             enableSorting: false,
             enableHiding: false,
+            size: SELECT_SIZE,
             meta: {
-              class: { td: 'w-8' },
+              class: { th: 'w-8', td: 'w-8' },
             },
           },
         ]
       : []),
     r.names
       ? {
-          id: 'name',
+          id: 'item',
           accessorFn: (i: Item) => itemTitle(r, i.number, i.values),
           header: 'Output',
-          cell: ({ row }: { row: any }) => row.getIsGrouped() && !canEdit.value
-            ? h('span', { class: 'whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-muted' }, `${row.getValue('bank') ?? ''}s`)
-            : row.getIsGrouped()
-              ? ''
-              : itemTitle(r, row.original.number, row.original.values),
+          cell: ({ row }: { row: any }) => row.getIsGrouped()
+            ? bankLabel(row)
+            : itemTitle(r, row.original.number, row.original.values),
           enableHiding: false,
           meta: {
             class: { td: 'whitespace-nowrap text-highlighted' },
@@ -197,66 +291,23 @@ const columns = computed<TableColumn<Item>[]>(() => {
       : {
           id: 'number',
           accessorKey: 'number',
-          header: sortHeader(r.key === 'areas'
-            ? 'Area'
-            : '#'),
-          cell: ({ row }: { row: any }) => r.key === 'areas'
+          header: (ctx: { column: Column<Item> }) => h('div', { class: numberWidth.value.box }, [
+            sortHeader(r.key === 'areas'
+              ? 'Area'
+              : '#')(ctx),
+          ]),
+          cell: ({ row }: { row: any }) => h('div', {
+            class: ['truncate', numberWidth.value.box],
+          }, String(r.key === 'areas'
             ? areaLetter(row.original.number)
-            : row.original.number,
+            : row.original.number)),
+          size: numberWidth.value.size,
           enableHiding: false,
           meta: {
-            class: { td: 'w-12 tabular-nums text-highlighted' },
+            class: { td: 'tabular-nums text-highlighted' },
           },
         },
-    ...view.value.columns.map(([key, header]) => ({
-      field: r.fields.find(f => f.key === key),
-      header,
-    })).filter(c => !!c.field).map(({ field: f, header }) => ({
-      id: f!.key,
-      accessorFn: (i: Item) => applies(f!, i.values)
-        ? formatValue(f!, current(r.key, i, f!.key))
-        : '',
-      header: sortHeader(header),
-      cell: ({ row }: { row: any }) => {
-        if (row.getIsGrouped())
-          return ''
-        if (!applies(f!, row.original.values)) {
-          return f!.key === 'wiring' && row.original.values.wireless === true
-            ? 'Wireless'
-            : '—'
-        }
-        const shownValue = formatValue(f!, current(r.key, row.original, f!.key))
-        const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
-        return staged
-          ? h('span', { class: 'inline-flex items-center gap-1.5' }, [
-              shownValue,
-              h(UBadge, {
-                color: 'warning',
-                variant: 'subtle',
-                size: 'sm',
-                label: 'Changed',
-              }),
-            ])
-          : shownValue
-      },
-    })),
-    // Zones: what each sees right now, as on the overview.
-    ...(r.key === 'zones'
-      ? [
-          {
-            id: 'live',
-            header: 'Now',
-            enableSorting: false,
-            cell: ({ row }: { row: any }) => {
-              const z = state.value?.zones[String(row.original.number)]
-              if (!z)
-                return '—'
-              const b = zoneLiveBadge(z)
-              return h(UBadge, { color: b.color, variant: 'subtle', label: b.label })
-            },
-          },
-        ]
-      : []),
+    ...fieldColumns,
     {
       id: 'open',
       header: '',
@@ -272,8 +323,6 @@ const columns = computed<TableColumn<Item>[]>(() => {
   ]
 })
 
-// The columns menu: which columns to show (the narrow tablet loses some to scrolling otherwise).
-const columnVisibility = ref<Record<string, boolean>>({})
 const columnItems = computed(() => [
   view.value.columns
     .filter(([key]) => resource.value?.fields.some(f => f.key === key))
@@ -375,7 +424,7 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
       <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
 
-      <UCard v-if="single">
+      <UCard v-if="single" class="max-w-3xl">
         <div v-if="!items[0]">
           <div v-if="loading" class="space-y-6">
             <USkeleton v-for="n in 4" :key="n" class="h-16" />
@@ -402,7 +451,7 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
           :grouping-options="groupingOptions"
           :expanded-options="expandedOptions"
           :get-row-id="(i: Item) => String(i.number)"
-          :column-pinning="{ left: [canEdit ? 'select' : resource.names ? 'name' : 'number'] }"
+          :column-pinning="{ left: pinned }"
           :loading="loading && !items.length"
           sticky
           :ui="{ tr: 'cursor-pointer hover:bg-elevated/50', td: 'empty:p-0' }"
@@ -424,6 +473,7 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
         v-model:open="bulkOpen"
         :title="`${tickedItems.length} ${noun} together`"
         description="Changes are staged until you review and send them."
+        :ui="{ content: 'sm:max-w-xl' }"
       >
         <template #body>
           <BulkEditor v-if="bulkOpen" :resource="resource" :items="tickedItems" />
@@ -434,6 +484,7 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
         v-model:open="editorOpen"
         :title="selected ? itemTitle(resource, selected.number, selected.values) : ''"
         description="Changes are staged until you review and send them."
+        :ui="{ content: 'sm:max-w-xl' }"
       >
         <template #body>
           <UTabs

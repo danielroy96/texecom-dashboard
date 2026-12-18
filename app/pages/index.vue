@@ -3,6 +3,9 @@ import type { PanelEvent } from '~/utils/types'
 
 const { info, state, recent, streaming } = usePanel()
 
+// The sidebar's name for the page (the Panel card shows the model).
+useHead({ title: 'Overview · Texecom Dashboard' })
+
 const conditions = computed(() => state.value?.conditions)
 
 function describe(ev: PanelEvent) {
@@ -36,17 +39,37 @@ const EVENT_ICONS: Record<PanelEvent['type'], string> = {
   output: 'i-lucide-toggle-right',
   security: 'i-lucide-shield-alert',
 }
-const events = computed(() => recent.value.slice(0, 12).map((ev, i) => ({
-  value: i,
-  title: describe(ev),
-  date: formatTime(ev.at, { date: false, seconds: true }),
-  icon: EVENT_ICONS[ev.type],
-})))
+// Log entries that say again what an area's change already says: its group's Armed or Disarmed
+// (Open/Close, Part Armed, User Code...), and the exit or entry starting.
+const AREA_LOG_GROUPS = new Set([5, 6]) // Disarmed, Armed
+const AREA_LOG_CODES = new Set([32, 34]) // Exit Started, Entry Started
+type RecentEvent = (typeof recent.value)[number]
+
+/** A log entry that repeats an area change for one of its areas, a few seconds either side. */
+function repeatsAreaChange(ev: RecentEvent, all: RecentEvent[]) {
+  if (ev.type !== 'log' || !(AREA_LOG_GROUPS.has(ev.group) || AREA_LOG_CODES.has(ev.code)))
+    return false
+  return all.some(o => o.type === 'area'
+    && (!ev.areas || ev.areas & (1 << (o.area - 1)))
+    && Math.abs(o.at.getTime() - ev.at.getTime()) < 15_000)
+}
+
+// The Live feed: what happens, without the periodic power readings (on Diagnostics) or a log
+// entry for an arming or disarming the area's own line already shows.
+const events = computed(() => recent.value
+  .filter(ev => ev.type !== 'power' && !repeatsAreaChange(ev, recent.value))
+  .slice(0, 12)
+  .map((ev, i) => ({
+    value: i,
+    title: describe(ev),
+    date: formatTime(ev.at, { date: false, seconds: true }),
+    icon: EVENT_ICONS[ev.type],
+  })))
 const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (conditions.value?.faults.length ?? 0))
 </script>
 
 <template>
-  <PagePanel id="overview" :title="info?.panel?.model ?? 'Overview'" icon="i-lucide-gauge">
+  <PagePanel id="overview" title="Overview" icon="i-lucide-gauge">
     <div v-if="!state" class="grid gap-4 lg:grid-cols-3">
       <div class="space-y-4 lg:col-span-2">
         <USkeleton class="h-24" />
