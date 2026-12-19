@@ -6,12 +6,13 @@ import type { KeypadScreen } from '~/utils/types'
 // worked out from the panel's state, and its keys, which press the same keys on the panel's
 // virtual keypad. Keys only work while the screen is live, so you can see what they do.
 //
-// The picker in the header switches to a wired keypad's screen (the hall keypad): read-only,
+// The picker below the keys switches to a wired keypad's screen (the hall keypad): read-only,
 // read from the panel's memory, so it pauses while the panel isn't taking UDL (for about a
 // minute after someone types at a keypad).
 //
 // Everything is placed in percentages of the case, measured from a photo of the real keypad,
-// and sized in container units, so it keeps the real proportions at any width.
+// and sized in container units. On small phones the case and key grid have minimum
+// heights so the two halves of the rocker each have at least a 24 px touch target.
 
 const { info, state } = usePanel()
 const { api } = useApi()
@@ -88,11 +89,11 @@ const indicators = computed(() => {
       icon: 'i-lucide-power',
       color: 'green',
       top: '14.3%',
-      on: mains !== false,
+      on: mains === true,
       blink: mains === false,
       hint: (mains === false
         ? 'Power: on battery'
-        : 'Power: mains on') + from,
+        : mains ? 'Power: mains on' : 'Power: mains unknown') + from,
     },
     {
       icon: 'i-lucide-house',
@@ -380,156 +381,152 @@ const ledUnlit: Record<string, Record<string, string>> = {
 </script>
 
 <template>
-  <UCard>
-    <template #header>
-      <div class="flex items-center justify-between">
-        <h2 class="font-semibold text-highlighted">
-          Keypad
-        </h2>
-        <div class="flex items-center gap-2">
-          <div class="flex items-center">
-            <UTooltip :text="soundButton.hint">
-              <UButton
-                :icon="soundButton.icon"
-                :color="soundButton.colour"
-                variant="ghost"
-                size="xs"
-                :aria-label="sound.enabled.value ? 'Turn the keypad sound off' : 'Turn the keypad sound on'"
-                :aria-pressed="sound.enabled.value"
-                @click="sound.toggle()"
-              />
-            </UTooltip>
-            <UDropdownMenu :items="tryItems">
-              <UButton icon="i-lucide-list-music" color="neutral" variant="ghost" size="xs" aria-label="Try a sound" />
-            </UDropdownMenu>
-          </div>
-          <UTooltip v-if="screens.length > 1" text="Which keypad's screen to show">
-            <USelect v-model="selected" :items="pickerItems" size="xs" class="w-32" aria-label="Keypad" />
-          </UTooltip>
-          <UTooltip :text="status.detail">
-            <UBadge :color="status.colour" variant="subtle" :label="status.text" />
-          </UTooltip>
+  <div class="@container/keypad divide-y divide-default border-t border-default">
+    <div class="p-3 @min-[20rem]/keypad:p-4 @md/keypad:p-6">
+      <div class="relative mx-auto min-h-58 w-full max-w-md rounded-lg ring-1 ring-black/10 select-none" :style="casing">
+        <!-- The black border around the screen -->
+        <div class="absolute rounded-md" :style="bezel" />
+        <div class="absolute" :style="{ left: '11.9%', top: '9.1%', width: '73.5%', height: '22.1%' }">
+          <KeypadLcd :raw="screen?.raw" :lines="screen?.lines ?? null" :dim="!screen || !!error || paused" />
         </div>
-      </div>
-    </template>
 
-    <div class="relative mx-auto w-full max-w-md rounded-lg ring-1 ring-black/10 select-none" :style="casing">
-      <!-- The black border around the screen -->
-      <div class="absolute rounded-md" :style="bezel" />
-      <div class="absolute" :style="{ left: '11.9%', top: '9.1%', width: '73.5%', height: '22.1%' }">
-        <KeypadLcd :raw="screen?.raw" :lines="screen?.lines ?? null" :dim="!screen || !!error || paused" />
-      </div>
-
-      <!-- Its three indicators, down the right: a printed symbol, and an LED beside it -->
-      <UTooltip v-for="i in indicators" :key="i.icon" :text="i.hint">
-        <div
-          class="absolute flex -translate-y-1/2 items-center"
-          :style="{ left: '87.6%', top: i.top, gap: '1.3cqw' }"
-          :aria-label="i.hint"
-          role="img"
-        >
-          <UIcon :name="i.icon" :style="{ width: '3cqw', height: '3cqw', color: '#b9bcc6' }" />
-          <span
-            class="rounded-full"
-            :class="i.blink ? 'animate-led-flash' : ''"
-            :style="{ width: '1.6cqw', height: '1.6cqw', ...(i.on || i.blink ? ledLit[i.color] : ledUnlit[i.color]) }"
-          />
-        </div>
-      </UTooltip>
-
-      <!-- Along the bottom of the border: PROX, two lights and the maker's name -->
-      <div
-        class="absolute flex -translate-y-1/2 items-center font-semibold"
-        :style="{ left: '6%', top: '34.3%', gap: '0.8cqw', fontSize: 'max(2.4cqw, 8px)', color: '#b9bcc6', letterSpacing: '0.1em' }"
-      >
-        <UIcon name="i-lucide-nfc" :style="{ width: '2.9cqw', height: '2.9cqw' }" />
-        PROX
-      </div>
-      <div
-        v-for="(light, n) in [{ icon: 'i-lucide-house', left: '28.5%' }, { icon: 'i-lucide-move-up-right', left: '68.5%' }]"
-        :key="n"
-        class="absolute flex -translate-y-1/2 items-center"
-        :style="{ left: light.left, top: '34.3%', gap: '1.4cqw' }"
-        aria-hidden="true"
-      >
-        <UIcon :name="light.icon" :style="{ width: '2.8cqw', height: '2.8cqw', color: '#b9bcc6' }" />
-        <span class="rounded-full" :style="{ width: '1.3cqw', height: '1.3cqw', ...blueLed }" />
-      </div>
-      <div
-        class="absolute -translate-1/2 font-bold"
-        :style="{ left: '50%', top: '34.3%', fontSize: '3.6cqw', color: '#e6e7eb', letterSpacing: '0.01em' }"
-      >
-        Texecom
-      </div>
-
-      <!-- The keys -->
-      <div
-        class="absolute grid"
-        :style="{
-          left: '8.4%',
-          top: '47.4%',
-          width: '82.4%',
-          height: '41.9%',
-          gridTemplateColumns: '1fr 1fr 1fr 0.25fr 1fr 1fr',
-          gridTemplateRows: 'repeat(4, 1fr)',
-          columnGap: '3.6cqw',
-          rowGap: '2.6cqw',
-        }"
-      >
-        <template v-for="k in keys" :key="k.name">
-          <!-- The up/down rocker: one key, pressed at either end -->
+        <!-- Its three indicators, down the right: a printed symbol, and an LED beside it -->
+        <UTooltip v-for="i in indicators" :key="i.icon" :text="i.hint">
           <div
-            v-if="k.rows === 2"
-            class="flex flex-col overflow-hidden rounded-md transition-opacity"
-            :class="canPress ? '' : 'opacity-55'"
-            :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 2` }"
+            class="absolute flex -translate-y-1/2 items-center"
+            :style="{ left: '87.6%', top: i.top, gap: '1.3cqw' }"
+            :aria-label="i.hint"
+            role="img"
           >
-            <UTooltip
-              v-for="end in [{ key: 'up', name: 'Up', flip: false }, { key: 'down', name: 'Down', flip: true }]"
-              :key="end.key"
-              :text="keyTitle(end.name)"
-              :delay-duration="600"
+            <UIcon :name="i.icon" :style="{ width: '3cqw', height: '3cqw', color: '#b9bcc6' }" />
+            <span
+              class="rounded-full"
+              :class="i.blink ? 'animate-led-flash' : ''"
+              :style="{ width: '1.6cqw', height: '1.6cqw', ...(i.on || i.blink ? ledLit[i.color] : ledUnlit[i.color]) }"
+            />
+          </div>
+        </UTooltip>
+
+        <!-- Along the bottom of the border: PROX, two lights and the maker's name -->
+        <div
+          class="absolute flex -translate-y-1/2 items-center font-semibold"
+          :style="{ left: '6%', top: '34.3%', gap: '0.8cqw', fontSize: 'max(2.4cqw, 8px)', color: '#b9bcc6', letterSpacing: '0.1em' }"
+        >
+          <UIcon name="i-lucide-nfc" :style="{ width: '2.9cqw', height: '2.9cqw' }" />
+          PROX
+        </div>
+        <div
+          v-for="(light, n) in [{ icon: 'i-lucide-house', left: '28.5%' }, { icon: 'i-lucide-move-up-right', left: '68.5%' }]"
+          :key="n"
+          class="absolute flex -translate-y-1/2 items-center"
+          :style="{ left: light.left, top: '34.3%', gap: '1.4cqw' }"
+          aria-hidden="true"
+        >
+          <UIcon :name="light.icon" :style="{ width: '2.8cqw', height: '2.8cqw', color: '#b9bcc6' }" />
+          <span class="rounded-full" :style="{ width: '1.3cqw', height: '1.3cqw', ...blueLed }" />
+        </div>
+        <div
+          class="absolute -translate-1/2 font-bold"
+          :style="{ left: '50%', top: '34.3%', fontSize: '3.6cqw', color: '#e6e7eb', letterSpacing: '0.01em' }"
+        >
+          Texecom
+        </div>
+
+        <!-- The keys -->
+        <div
+          class="absolute grid min-h-27"
+          :style="{
+            left: '8.4%',
+            bottom: '10.7%',
+            width: '82.4%',
+            height: '41.9%',
+            gridTemplateColumns: '1fr 1fr 1fr 0.25fr 1fr 1fr',
+            gridTemplateRows: 'repeat(4, 1fr)',
+            columnGap: '3.6cqw',
+            rowGap: '2.6cqw',
+          }"
+        >
+          <template v-for="k in keys" :key="k.name">
+            <!-- The up/down rocker: one key, pressed at either end -->
+            <div
+              v-if="k.rows === 2"
+              class="flex flex-col overflow-hidden rounded-md transition-opacity"
+              :class="canPress ? '' : 'opacity-55'"
+              :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 2` }"
             >
+              <UTooltip
+                v-for="end in [{ key: 'up', name: 'Up', flip: false }, { key: 'down', name: 'Down', flip: true }]"
+                :key="end.key"
+                :text="keyTitle(end.name)"
+                :delay-duration="600"
+              >
+                <button
+                  type="button"
+                  :disabled="!canPress"
+                  :aria-label="end.name"
+                  class="flex flex-1 items-center justify-center transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed"
+                  :class="pressing === end.key ? 'brightness-85' : ''"
+                  @click="press(end.key)"
+                >
+                  <UIcon name="i-lucide-triangle" :class="end.flip ? 'rotate-180' : ''" :style="{ width: '3cqw', height: '3cqw', fill: 'currentColor' }" />
+                </button>
+              </UTooltip>
+            </div>
+            <UTooltip v-else :text="keyTitle(k.name)" :delay-duration="600">
               <button
                 type="button"
                 :disabled="!canPress"
-                :aria-label="end.name"
-                class="flex flex-1 items-center justify-center transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed"
-                :class="pressing === end.key ? 'brightness-85' : ''"
-                @click="press(end.key)"
+                :aria-label="k.letters ? `${k.name}${k.letters}` : `Keypad ${k.name}`"
+                class="flex items-center justify-center rounded-md transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed disabled:opacity-55"
+                :class="pressing === (k.key ?? k.label) ? 'brightness-85' : ''"
+                :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 1`, gap: '0.8cqw' }"
+                @click="press(k.key ?? k.label!)"
               >
-                <UIcon name="i-lucide-triangle" :class="end.flip ? 'rotate-180' : ''" :style="{ width: '3cqw', height: '3cqw', fill: 'currentColor' }" />
+                <UIcon v-if="k.icon" :name="k.icon" :style="{ width: '3.6cqw', height: '3.6cqw' }" />
+                <template v-else>
+                  <span class="font-semibold" :style="{ fontSize: '3.4cqw' }">{{ k.label }}</span>
+                  <span class="leading-none opacity-70" :style="{ fontSize: 'max(2cqw, 8px)' }">{{ k.letters }}</span>
+                </template>
               </button>
             </UTooltip>
-          </div>
-          <UTooltip v-else :text="keyTitle(k.name)" :delay-duration="600">
-            <button
-              type="button"
-              :disabled="!canPress"
-              :aria-label="k.letters ? `${k.name}${k.letters}` : `Keypad ${k.name}`"
-              class="flex items-center justify-center rounded-md transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed disabled:opacity-55"
-              :class="pressing === (k.key ?? k.label) ? 'brightness-85' : ''"
-              :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 1`, gap: '0.8cqw' }"
-              @click="press(k.key ?? k.label!)"
-            >
-              <UIcon v-if="k.icon" :name="k.icon" :style="{ width: '3.6cqw', height: '3.6cqw' }" />
-              <template v-else>
-                <span class="font-semibold" :style="{ fontSize: '3.4cqw' }">{{ k.label }}</span>
-                <span class="leading-none opacity-70" :style="{ fontSize: 'max(2cqw, 8px)' }">{{ k.letters }}</span>
-              </template>
-            </button>
-          </UTooltip>
-        </template>
-      </div>
+          </template>
+        </div>
 
-      <!-- The fold-down flap along the bottom -->
-      <div class="absolute" :style="{ left: '4%', right: '4%', top: '93.5%', height: '0.3cqw', background: 'rgb(0 0 0 / 0.08)' }" />
+        <!-- The fold-down flap along the bottom -->
+        <div class="absolute" :style="{ left: '4%', right: '4%', top: '93.5%', height: '0.3cqw', background: 'rgb(0 0 0 / 0.08)' }" />
+      </div>
+      <p v-if="screensError" class="mt-3 text-xs text-muted">
+        Only this app's keypad can be shown: the list of wired keypads didn't load ({{ screensError }}).
+      </p>
     </div>
-    <p v-if="screensError" class="mt-3 text-xs text-muted">
-      Only this app's keypad can be shown: the list of wired keypads didn't load ({{ screensError }}).
-    </p>
-    <template v-if="info?.controls?.keypad" #footer>
-      <KeypadMessage />
-    </template>
-  </UCard>
+    <div class="flex flex-wrap items-center justify-between gap-1 px-4 py-3 @min-[20rem]/keypad:gap-2 sm:px-6">
+      <div class="flex min-w-0 flex-wrap items-center gap-1 @min-[20rem]/keypad:gap-2">
+        <UTooltip v-if="screens.length > 1" text="Which keypad's screen to show">
+          <USelect v-model="selected" :items="pickerItems" size="sm" class="w-24 @max-[20rem]/keypad:ps-2 @max-[20rem]/keypad:pe-7 @min-[20rem]/keypad:w-28 @sm/keypad:w-36" :ui="{ content: 'min-w-36' }" aria-label="Keypad" />
+        </UTooltip>
+        <UTooltip :text="status.detail">
+          <UBadge :color="status.colour" variant="subtle" :label="status.text" />
+        </UTooltip>
+      </div>
+      <div class="-me-2 ms-auto flex items-center @min-[20rem]/keypad:gap-1">
+        <div class="flex items-center">
+          <UTooltip :text="soundButton.hint">
+            <UButton
+              :icon="soundButton.icon"
+              :color="soundButton.colour"
+              variant="ghost"
+              size="sm"
+              :aria-label="sound.enabled.value ? 'Turn the keypad sound off' : 'Turn the keypad sound on'"
+              :aria-pressed="sound.enabled.value"
+              @click="sound.toggle()"
+            />
+          </UTooltip>
+          <UDropdownMenu :items="tryItems">
+            <UButton icon="i-lucide-list-music" color="neutral" variant="ghost" size="sm" aria-label="Try a sound" />
+          </UDropdownMenu>
+        </div>
+        <KeypadMessage v-if="info?.controls?.keypad" />
+      </div>
+    </div>
+  </div>
 </template>

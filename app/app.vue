@@ -267,7 +267,7 @@ const menu = computed(() => [
         v-model:collapsed="sidebarCollapsed"
         collapsible
         :default-size="17"
-        :ui="{ footer: 'border-t border-default' }"
+        :ui="{ body: 'gap-2', footer: 'border-t border-default' }"
       >
         <template #header="{ collapsed }">
           <div class="flex items-center gap-2 px-1">
@@ -276,7 +276,7 @@ const menu = computed(() => [
           </div>
         </template>
         <template #default="{ collapsed }">
-          <UDashboardSearchButton :collapsed="collapsed" label="Find a setting" class="mb-2" />
+          <UDashboardSearchButton :collapsed="collapsed" label="Find a setting" class="mb-1" />
           <UNavigationMenu
             v-for="(group, i) in nav"
             :key="`${i}-${i === 1 ? route.path : ''}`"
@@ -290,7 +290,7 @@ const menu = computed(() => [
             v-if="!collapsed && fitted.hidden.value.size"
             v-model="fitted.showAll.value"
             size="xs"
-            class="mt-2 px-2.5"
+            class="mt-1 px-2.5 pb-1"
             label="Show hidden settings"
             :description="fitted.showAll.value ? undefined : notFittedNote(fitted.hidden.value)"
           />

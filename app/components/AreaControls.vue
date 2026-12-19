@@ -394,19 +394,22 @@ const setStates = new Set([
 </script>
 
 <template>
-  <UCard>
+  <UCard :ui="{ header: 'py-3.5', body: 'p-4 sm:p-4' }">
     <template #header>
-      <h2 class="font-semibold text-highlighted">
-        Areas
-      </h2>
+      <div class="flex min-h-7 items-center justify-between gap-3">
+        <h2 class="font-semibold text-highlighted">
+          Areas
+        </h2>
+        <slot />
+      </div>
     </template>
-    <div class="space-y-2">
+    <div class="@container/areas space-y-2">
       <div v-for="a in areas" :key="a.n" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
-        <div class="flex min-w-0 flex-wrap items-center gap-2">
-          <span class="truncate text-sm font-medium">{{ areaName(a.n) }}</span>
-          <UBadge v-if="a.state && AREA_STATES[a.state]" :color="AREA_STATES[a.state]!.color" variant="subtle" :icon="AREA_STATES[a.state]!.icon" :label="AREA_STATES[a.state]!.label" />
+        <div class="flex min-h-6 min-w-0 flex-1 items-center gap-2">
+          <span class="min-w-0 truncate text-sm font-medium" :title="areaName(a.n)">{{ areaName(a.n) }}</span>
+          <UBadge v-if="a.state && AREA_STATES[a.state]" class="shrink-0" :color="AREA_STATES[a.state]!.color" variant="subtle" :icon="AREA_STATES[a.state]!.icon" :label="AREA_STATES[a.state]!.label" />
           <UPopover v-if="a.ready === false && a.state === 'disarmed'">
-            <UButton size="xs" color="neutral" variant="outline" label="Not ready" icon="i-lucide-info" />
+            <UButton size="xs" color="neutral" variant="outline" label="Not ready" class="shrink-0" :ui="{ leadingIcon: 'hidden @xs/areas:block' }" icon="i-lucide-info" />
             <template #content>
               <p class="max-w-xs p-3 text-sm">
                 {{ notReadyText(a.n) }}
@@ -420,7 +423,7 @@ const setStates = new Set([
             {{ exitWait(a.n) }}
           </span>
         </div>
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex w-full flex-wrap items-center justify-between gap-2 @min-[36rem]/areas:w-auto @min-[36rem]/areas:gap-3">
           <USwitch
             v-if="chime?.mapped && chime.areas && chime.areas[a.n] !== undefined"
             :model-value="chime.areas[a.n]"

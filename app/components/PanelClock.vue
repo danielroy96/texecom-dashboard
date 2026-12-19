@@ -61,9 +61,9 @@ async function setNow() {
 
 <template>
   <div class="space-y-2">
-    <div class="flex justify-between gap-2 text-sm">
+    <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
       <span class="text-muted">Clock</span>
-      <span v-if="clock" class="flex items-center gap-2 whitespace-nowrap tabular-nums">
+      <span v-if="clock" class="ms-auto flex flex-wrap items-center justify-end gap-1 whitespace-nowrap tabular-nums">
         <UTooltip :text="`Panel ${formatTime(clock.panel_time, { seconds: true })}, alarm service ${formatTime(clock.server_time, { seconds: true })} (${clock.time_zone})`">
           <span>{{ clock.panel_time.slice(11, 16) }} · <span :class="off ? 'text-warning' : 'text-muted'">{{ formatDrift(clock.drift_seconds) }}</span></span>
         </UTooltip>
@@ -73,6 +73,7 @@ async function setNow() {
           color="neutral"
           variant="ghost"
           icon="i-lucide-clock"
+          class="-me-2"
           label="Set"
           aria-label="Set the panel's clock to now"
           @click="confirming = true; setError = null"

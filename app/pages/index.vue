@@ -6,9 +6,20 @@ const { info, state, recent, streaming } = usePanel()
 
 const live = useLivePanel()
 const keypadOpen = useLocalStorage('texecom-show-keypad', true)
-const attention = computed(() => Object.entries(state.value?.zones ?? {}).filter(([,z]) => z.active || z.bypassed || z.fault || z.masked || z.condition === 'tamper' || z.condition === 'short'))
-function showZone(n: string) {
-  document.getElementById(`zone-${n}`)?.focus()
+// Keep the shortcuts in the Areas header. Detector activity must not move the keypad.
+const zoneLinks = computed(() => Object.entries(state.value?.zones ?? {}).flatMap(([n, z]) => {
+  const status = zoneLiveBadge(z)
+  return status.color === 'success'
+    ? []
+    : [
+        { label: `${z.name || `Zone ${n}`} · ${status.label}`, target: `zone-${n}` },
+      ]
+}))
+
+function showZone() {
+  const link = zoneLinks.value[0]
+  if (link)
+    document.getElementById(link.target)?.focus()
 }
 // The sidebar's name for the page (the Panel card shows the model).
 useHead({ title: 'Overview · Texecom Dashboard' })
@@ -77,111 +88,136 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
 
 <template>
   <PagePanel id="overview" title="Overview" icon="i-lucide-gauge">
-    <div v-if="!state" class="grid gap-4 lg:grid-cols-3">
-      <div class="space-y-4 lg:col-span-2">
-        <USkeleton class="h-24" />
-        <USkeleton class="h-80" />
-      </div>
-      <USkeleton class="h-64" />
-    </div>
-    <div v-else class="grid gap-4 lg:grid-cols-3">
-      <div class="space-y-4 lg:col-span-2">
-        <SystemAlerts />
-
-        <AreaControls />
-
-        <div v-if="attention.length" class="flex flex-wrap gap-2">
-          <UButton v-for="[n, z] in attention" :key="n" :label="`${z.name || `Zone ${n}`} · ${zoneLiveBadge(z).label}`" variant="subtle" color="neutral" @click="showZone(n)" />
+    <div class="grid gap-4 @min-[46rem]/panel:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+      <template v-if="!state">
+        <div class="min-w-0 space-y-4">
+          <USkeleton class="h-24" />
+          <USkeleton class="h-80" />
         </div>
-        <UCollapsible v-model:open="keypadOpen">
-          <UButton variant="ghost" icon="i-lucide-keyboard" :label="keypadOpen ? 'Hide keypad' : 'Show keypad'" :trailing-icon="keypadOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" />
-          <template #content>
-            <KeypadCard />
-          </template>
-        </UCollapsible>
+        <USkeleton class="h-64" />
+      </template>
+      <template v-else>
+        <div class="min-w-0 space-y-4">
+          <SystemAlerts />
 
-        <ZonesCard />
-      </div>
+          <AreaControls>
+            <UButton
+              v-if="zoneLinks.length === 1"
+              size="sm" color="neutral" variant="ghost"
+              class="-me-2 min-w-0" trailing-icon="i-lucide-arrow-down"
+              :label="zoneLinks[0]!.label" @click="showZone"
+            />
+            <JumpMenu v-else-if="zoneLinks.length" :links="zoneLinks" align="end">
+              <UButton
+                size="sm" color="neutral" variant="ghost" class="-me-2 min-w-0"
+                :label="`${zoneLinks.length} zones to check`" trailing-icon="i-lucide-chevron-down"
+              />
+            </JumpMenu>
+          </AreaControls>
 
-      <div class="space-y-4">
-        <UCard>
-          <template #header>
-            <h2 class="font-semibold text-highlighted">
-              Panel
-            </h2>
-          </template>
-          <dl class="space-y-2 text-sm">
-            <div class="flex justify-between gap-2">
-              <dt class="text-muted">
-                Model
-              </dt><dd>{{ info?.panel?.model }}</dd>
-            </div>
-            <div class="flex justify-between gap-2">
-              <dt class="text-muted">
-                Firmware
-              </dt><dd>{{ info?.panel?.firmware }}</dd>
-            </div>
-            <div class="flex justify-between gap-2">
-              <dt class="text-muted">
-                Mains
-              </dt>
-              <dd>
-                <UBadge v-if="conditions?.mains == null" color="neutral" label="Unknown" />
-                <UBadge v-else :color="conditions?.mains === false ? 'error' : 'success'" variant="subtle" :label="conditions?.mains === false ? 'Off: on battery' : 'On'" />
-              </dd>
-            </div>
-            <div v-if="state.power" class="flex justify-between gap-2">
-              <dt class="text-muted">
-                Panel supply / battery
-              </dt><dd class="whitespace-nowrap tabular-nums">
-                {{ state.power.panel_voltage }} V / {{ state.power.battery_voltage }} V
-              </dd>
-            </div>
-            <div class="flex justify-between gap-2">
-              <dt class="text-muted">
-                Settings changes from this app
-              </dt>
-              <dd>
-                <UTooltip :text="info?.writes ? 'Changes reviewed here can be sent to the panel.' : 'Turned off in the alarm service\'s settings: settings can be read and staged, but not sent.'">
-                  <UBadge :color="info?.writes ? 'primary' : 'neutral'" variant="subtle" :label="info?.writes ? 'Allowed' : 'Off'" />
-                </UTooltip>
-              </dd>
-            </div>
-          </dl>
-          <PanelClock class="mt-2" />
-          <p v-if="faultCount" class="mt-3 text-sm text-warning">
-            {{ faultCount === 1 ? 'One fault or tamper' : `${faultCount} faults or tampers` }}: see System alerts.
-          </p>
-        </UCard>
+          <UCard as="section" aria-label="Keypad" :ui="{ body: 'p-0 sm:p-0' }">
+            <UCollapsible v-model:open="keypadOpen" :ui="{ content: 'motion-reduce:animate-none' }">
+              <UButton
+                block color="neutral" variant="ghost"
+                class="group min-h-14 justify-between rounded-none px-4 focus-visible:-outline-offset-3 sm:px-6"
+                :aria-controls="keypadOpen ? 'overview-keypad' : undefined"
+                :aria-label="keypadOpen ? 'Hide keypad' : 'Show keypad'"
+              >
+                <span class="flex items-center gap-1.5 text-sm text-muted group-hover:text-highlighted">
+                  {{ keypadOpen ? 'Hide' : 'Show' }}
+                  <UIcon name="i-lucide-chevron-down" class="size-4 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
+                </span>
+                <span class="order-first text-base font-semibold text-highlighted">Keypad</span>
+              </UButton>
+              <template #content>
+                <KeypadCard id="overview-keypad" />
+              </template>
+            </UCollapsible>
+          </UCard>
 
-        <UCard>
-          <template #header>
-            <div class="flex items-center justify-between">
+          <ZonesCard />
+        </div>
+
+        <div class="min-w-0 space-y-4">
+          <UCard>
+            <template #header>
               <h2 class="font-semibold text-highlighted">
-                Live
+                Panel
               </h2>
-              <UBadge :color="live ? 'success' : 'neutral'" variant="subtle" :label="live ? 'Connected' : streaming ? 'Last known' : 'Reconnecting'" />
-            </div>
-          </template>
-          <UEmpty
-            v-if="!events.length"
-            icon="i-lucide-radio"
-            description="Events appear here as they happen."
-            variant="naked"
-            size="sm"
-          />
-          <UTimeline
-            v-else
-            :items="events"
-            size="2xs"
-            class="w-full"
-            :ui="{ title: 'truncate text-sm font-normal text-default', date: 'tabular-nums', wrapper: 'min-w-0 pb-2' }"
-          />
-          <template #footer>
-            <UButton to="/log" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Full event log" />
-          </template>
-        </UCard>
-      </div>
+            </template>
+            <dl class="space-y-2 text-sm">
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-muted">
+                  Model
+                </dt><dd>{{ info?.panel?.model }}</dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-muted">
+                  Firmware
+                </dt><dd>{{ info?.panel?.firmware }}</dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-muted">
+                  Mains
+                </dt>
+                <dd>
+                  <UBadge v-if="conditions?.mains == null" color="neutral" label="Unknown" />
+                  <UBadge v-else :color="conditions?.mains === false ? 'error' : 'success'" variant="subtle" :label="conditions?.mains === false ? 'Off: on battery' : 'On'" />
+                </dd>
+              </div>
+              <div v-if="state.power" class="flex items-center justify-between gap-2">
+                <dt class="text-muted">
+                  Supply / battery
+                </dt><dd class="whitespace-nowrap tabular-nums">
+                  {{ state.power.panel_voltage }} V / {{ state.power.battery_voltage }} V
+                </dd>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <dt class="text-muted">
+                  Settings changes
+                </dt>
+                <dd>
+                  <UTooltip :text="info?.writes ? 'Changes reviewed here can be sent to the panel.' : 'Turned off in the alarm service\'s settings: settings can be read and staged, but not sent.'">
+                    <UBadge :color="info?.writes ? 'primary' : 'neutral'" variant="subtle" :label="info?.writes ? 'Allowed' : 'Off'" />
+                  </UTooltip>
+                </dd>
+              </div>
+            </dl>
+            <PanelClock class="mt-2" />
+            <p v-if="faultCount" class="mt-3 text-sm text-warning">
+              {{ faultCount === 1 ? 'One fault or tamper' : `${faultCount} faults or tampers` }}: see System alerts.
+            </p>
+          </UCard>
+
+          <UCard>
+            <template #header>
+              <div class="flex items-center justify-between">
+                <h2 class="font-semibold text-highlighted">
+                  Live
+                </h2>
+                <UBadge :color="live ? 'success' : 'neutral'" variant="subtle" :label="live ? 'Connected' : streaming ? 'Last known' : 'Reconnecting'" />
+              </div>
+            </template>
+            <UEmpty
+              v-if="!events.length"
+              icon="i-lucide-radio"
+              description="Events appear here as they happen."
+              variant="naked"
+              size="sm"
+            />
+            <UTimeline
+              v-else
+              :items="events"
+              size="2xs"
+              class="w-full"
+              :ui="{ title: 'text-sm font-normal text-default break-words', date: 'tabular-nums', wrapper: 'min-w-0 pb-2' }"
+            />
+            <template #footer>
+              <UButton to="/log" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Full event log" class="-ms-2" />
+            </template>
+          </UCard>
+        </div>
+      </template>
     </div>
   </PagePanel>
 </template>

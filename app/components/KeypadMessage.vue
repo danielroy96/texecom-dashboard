@@ -24,7 +24,7 @@ const clearing = ref(false)
 
 const live = useLivePanel()
 async function send(clear = false) {
-  if (!live.value)
+  if (busy.value || !live.value)
     return
   if (empty.value && !clear)
     return
@@ -63,48 +63,43 @@ async function send(clear = false) {
 </script>
 
 <template>
-  <div>
-    <UButton
-      v-if="!open"
-      color="neutral"
-      variant="ghost"
-      size="sm"
-      icon="i-lucide-message-square"
-      label="Show a message"
-      @click="open = true"
-    />
-    <form v-else class="space-y-3" @submit.prevent="send()">
-      <div class="mx-auto aspect-[4/1] w-full max-w-xs">
-        <KeypadLcd :lines="[line1, line2]" />
-      </div>
-      <div class="grid gap-2 sm:grid-cols-2">
-        <UInput
-          v-model="line1"
-          placeholder="Line 1"
-          maxlength="16"
-          autofocus
-          :ui="{ base: 'font-mono' }"
-          @update:model-value="v => (line1 = clean(v))"
-        />
-        <UInput
-          v-model="line2"
-          placeholder="Line 2"
-          maxlength="16"
-          :ui="{ base: 'font-mono' }"
-          @update:model-value="v => (line2 = clean(v))"
-        />
-      </div>
-      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="error" />
-      <div class="flex items-center justify-between gap-2">
-        <p class="text-xs text-muted">
-          16 characters a line, plain letters and punctuation. It stays until someone enters their code at a keypad.
-        </p>
-        <div class="flex shrink-0 gap-2">
-          <UButton color="neutral" variant="ghost" size="sm" label="Cancel" @click="open = false" />
-          <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-eraser" label="Clear" :loading="busy && clearing" :disabled="!live || busy" @click="send(true)" />
-          <UButton type="submit" color="primary" size="sm" icon="i-lucide-send" label="Show" :loading="busy && !clearing" :disabled="!live || empty || busy" />
+  <UModal
+    v-model:open="open" title="Keypad message" :dismissible="!busy" :close="!busy"
+    description="The message stays on the keypad until someone enters a code or you clear it."
+  >
+    <UTooltip text="Show a message on the keypad">
+      <UButton
+        color="neutral" variant="ghost" size="sm" icon="i-lucide-message-square"
+        aria-label="Show a message" class="@max-md/keypad:px-1.5" :ui="{ label: 'hidden @md/keypad:inline' }"
+        label="Message" @click="error = null"
+      />
+    </UTooltip>
+    <template #body>
+      <form id="keypad-message" class="space-y-4" @submit.prevent="send()">
+        <div class="mx-auto aspect-[4/1] w-full max-w-xs">
+          <KeypadLcd :lines="[line1, line2]" />
         </div>
+        <UFormField label="Line 1" :hint="`${line1.length}/16`">
+          <UInput
+            :model-value="line1" maxlength="16" autofocus class="w-full"
+            :ui="{ base: 'font-mono' }" @update:model-value="v => (line1 = clean(v))"
+          />
+        </UFormField>
+        <UFormField label="Line 2" :hint="`${line2.length}/16`" help="Use plain letters, numbers and punctuation.">
+          <UInput
+            :model-value="line2" maxlength="16" class="w-full"
+            :ui="{ base: 'font-mono' }" @update:model-value="v => (line2 = clean(v))"
+          />
+        </UFormField>
+        <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="error" />
+      </form>
+    </template>
+    <template #footer>
+      <div class="flex w-full flex-wrap items-center gap-2">
+        <UButton color="neutral" variant="outline" icon="i-lucide-eraser" label="Clear" aria-label="Clear message from keypad" :loading="busy && clearing" :disabled="!live || busy" @click="send(true)" />
+        <UButton color="neutral" class="ms-auto" variant="ghost" label="Cancel" :disabled="busy" @click="open = false" />
+        <UButton type="submit" form="keypad-message" icon="i-lucide-send" label="Show" aria-label="Show message on keypad" :loading="busy && !clearing" :disabled="!live || empty || busy" />
       </div>
-    </form>
-  </div>
+    </template>
+  </UModal>
 </template>

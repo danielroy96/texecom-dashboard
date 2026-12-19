@@ -76,17 +76,17 @@ async function submit() {
 </script>
 
 <template>
-  <UCard>
+  <UCard :ui="{ header: 'py-3.5', body: 'p-4 sm:p-4' }">
     <template #header>
       <div class="flex items-center justify-between">
         <h2 class="font-semibold text-highlighted">
           Zones in use
         </h2>
-        <UButton to="/settings/zones" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Settings" />
+        <UButton to="/settings/zones" class="-me-2" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Settings" />
       </div>
     </template>
-    <div class="grid gap-2 sm:grid-cols-2">
-      <div v-for="z in zones" :id="`zone-${z.n}`" :key="z.n" tabindex="-1" class="flex items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
+      <div v-for="z in zones" :id="`zone-${z.n}`" :key="z.n" tabindex="-1" class="flex scroll-m-4 items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
         <div class="min-w-0 flex-1">
           <UTooltip :text="z.name || `Zone ${z.n}`">
             <p class="truncate text-sm font-medium">

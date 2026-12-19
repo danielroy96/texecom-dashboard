@@ -46,7 +46,7 @@ const offline = computed(() => !!info.value && !info.value.link)
 </script>
 
 <template>
-  <UDashboardPanel :id="id">
+  <UDashboardPanel :id="id" class="@container/panel">
     <template #header>
       <UBanner
         v-if="loadError"
@@ -60,7 +60,7 @@ const offline = computed(() => !!info.value && !info.value.link)
         icon="i-lucide-unplug"
         :title="`${offline ? 'Panel offline' : !streaming ? 'Reconnecting to event stream' : 'Refreshing panel status'} · Last known values${updatedAt ? ` from ${formatTime(new Date(updatedAt), { seconds: true })}` : ''}. Use a physical keypad for immediate control.`"
       />
-      <UDashboardNavbar :title="title" :ui="{ root: 'h-auto min-h-16 flex-wrap py-2', left: 'min-w-fit', right: 'flex-wrap' }">
+      <UDashboardNavbar :title="title" :ui="{ root: 'h-auto min-h-16 flex-wrap py-2', title: 'whitespace-normal', right: 'ms-auto max-w-full flex-wrap justify-end gap-2' }">
         <template #leading="{ ui }">
           <UDashboardSidebarCollapse />
           <UIcon v-if="icon" :name="icon" :class="ui.icon()" />
@@ -96,7 +96,7 @@ const offline = computed(() => !!info.value && !info.value.link)
     </template>
 
     <template #body>
-      <div :class="narrow ? 'mx-auto w-full max-w-3xl space-y-4' : 'space-y-4'">
+      <div class="w-full min-w-0 space-y-4" :class="{ 'mx-auto max-w-3xl': narrow }">
         <p v-if="description || $slots.description" class="max-w-3xl text-sm text-muted">
           <slot name="description">
             {{ description }}
