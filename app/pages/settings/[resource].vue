@@ -429,7 +429,9 @@ watch([
   if (route.query.item)
     selected.value = items.value.find(i => i.number === Number(route.query.item)) ?? null
 })
-const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
+const noun = computed(() => resource.value
+  ? resourceLabel(resource.value).toLowerCase()
+  : '')
 const searchLabel = computed(() => resource.value?.key === 'arcs'
   ? 'Search ARCs'
   : `Search ${noun.value}`)
@@ -438,7 +440,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
 <template>
   <PagePanel
     :id="`settings-${String(route.params.resource)}`"
-    :title="resource?.label ?? 'Settings'"
+    :title="resource ? resourceLabel(resource) : 'Settings'"
     :icon="view.icon"
     :description="view.description"
   >

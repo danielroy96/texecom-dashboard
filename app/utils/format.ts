@@ -64,7 +64,10 @@ export function areaLetter(n: number) {
 
 /** Per resource: where it sits in the navigation, the table's columns, what counts as in use. */
 export interface ResourceView {
-  group: NavGroup
+  /** The sidebar section it's in; none for the panel-wide lists, which their topics' pages link to. */
+  group?: NavGroup
+  /** Its name in the app, where the panel's own (the schema's label) needs a word more. */
+  label?: string
   icon: string
   description: string
   /** Table columns: field key, and a short heading (the editor keeps the manual's full names). */
@@ -82,11 +85,12 @@ export interface ResourceView {
 
 // The sidebar's sections, by task rather than by the panel's menus: what someone wants to do
 // ("make the bell quieter") finds its section without knowing the keypad's menu numbers. The
-// panel-wide lists (System timers, config and options, Area options) are split across them by
-// topic (TOPICS), and kept whole, in the manual's order, under As on the keypad. A section with
-// one page shows as that page.
+// panel-wide lists (System timers, config and options) are split across them by topic (TOPICS),
+// and Area options sit on each area's page. The whole lists, in the manual's order, aren't in the
+// sidebar: a topic page's "View all", ⌘K and help-text links ("System config option 05") open
+// them. A section with one page shows as that page.
 export type NavGroup = 'Zones' | 'Areas' | 'People' | 'Devices' | 'Bells and sounds'
-  | 'Detection and arming' | 'Schedules' | 'Communications' | 'Panel' | 'As on the keypad'
+  | 'Detection and arming' | 'Schedules' | 'Communications' | 'Panel'
 export const NAV_GROUPS: NavGroup[] = [
   'Zones',
   'Areas',
@@ -97,7 +101,6 @@ export const NAV_GROUPS: NavGroup[] = [
   'Schedules',
   'Communications',
   'Panel',
-  'As on the keypad',
 ]
 
 /** Each section's icon, for the sidebar. */
@@ -111,7 +114,6 @@ export const NAV_GROUP_ICONS: Record<NavGroup, string> = {
   'Schedules': 'i-lucide-calendar-clock',
   'Communications': 'i-lucide-send',
   'Panel': 'i-lucide-server',
-  'As on the keypad': 'i-lucide-keyboard',
 }
 
 /** A page gathering one topic's settings from the panel-wide lists, by their sections. */
@@ -290,9 +292,8 @@ export const VIEWS: Record<string, ResourceView> = {
       : `Area ${areaLetter(n)}`,
   },
   area_options: {
-    group: 'As on the keypad',
     icon: 'i-lucide-sliders-horizontal',
-    description: 'Which areas each option applies to, as on the keypad\'s Area options menu.',
+    description: 'Which areas each option applies to, all in one list as on the keypad\'s Area options menu. Each area\'s options are also on a tab of its page under Areas.',
     columns: [],
     title: () => 'Area options',
   },
@@ -378,23 +379,20 @@ export const VIEWS: Record<string, ResourceView> = {
     title: n => `Output ${n}`,
   },
   system_timers: {
-    group: 'As on the keypad',
     icon: 'i-lucide-timer',
-    description: 'Delays and durations for the whole panel, numbered as on the keypad\'s System timers menu.',
+    description: 'Every delay and duration for the whole panel in one list, numbered as on the keypad\'s System timers menu. The same settings are also grouped by topic in the sidebar.',
     columns: [],
     title: () => 'System timers',
   },
   system_config: {
-    group: 'As on the keypad',
     icon: 'i-lucide-toggle-right',
-    description: 'Two-way choices for how the whole panel behaves, numbered as on the keypad\'s System config menu.',
+    description: 'Every two-way choice for how the whole panel behaves in one list, numbered as on the keypad\'s System config menu. The same settings are also grouped by topic in the sidebar.',
     columns: [],
     title: () => 'System config',
   },
   system_options: {
-    group: 'As on the keypad',
     icon: 'i-lucide-settings-2',
-    description: 'Volumes, alarm limits, the clock and the panel\'s speaker, numbered as on the keypad\'s System options menu.',
+    description: 'Volumes, alarm limits, the clock and the panel\'s speaker in one list, numbered as on the keypad\'s System options menu. The same settings are also grouped by topic in the sidebar.',
     columns: [],
     title: () => 'System options',
   },
@@ -437,10 +435,11 @@ export const VIEWS: Record<string, ResourceView> = {
   },
   messages: {
     group: 'Panel',
+    label: 'Keypad text',
     icon: 'i-lucide-message-square-text',
     description: 'The text the keypads show.',
     columns: [],
-    title: () => 'Text',
+    title: () => 'Keypad text',
   },
   comms: {
     group: 'Communications',
@@ -499,6 +498,11 @@ export function viewFor(key: string): ResourceView {
     columns: [],
     title: n => `${key} ${n}`,
   }
+}
+
+/** A settings page's name: the view's, else the panel's own. */
+export function resourceLabel(resource: Resource) {
+  return VIEWS[resource.key]?.label ?? resource.label
 }
 
 /** An item's name: its bank name when the resource has them ("Digi output 3"), else the view's. */
@@ -908,7 +912,9 @@ export function settingPlace(resource: Resource, field: Field, item?: number) {
   const topic = Object.entries(TOPICS)
     .find(([, t]) => t.parts.some(p => p.resource === resource.key && p.sections.includes(field.section ?? '')))?.[0]
   return {
-    label: topic ? TOPICS[topic]!.label : resource.label,
+    label: topic
+      ? TOPICS[topic]!.label
+      : resourceLabel(resource),
     to: {
       path: topic
         ? `/settings/topic/${topic}`

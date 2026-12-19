@@ -99,11 +99,11 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="font-semibold text-highlighted">
-              {{ part.resource.label }}
+              {{ resourceLabel(part.resource) }}
             </h2>
             <UButton
               :to="`/settings/${part.resource.key}`" size="sm" variant="ghost" color="neutral"
-              class="-me-2" label="View all" :aria-label="`View all ${part.resource.label}`" trailing-icon="i-lucide-arrow-right"
+              class="-me-2" label="View all" :aria-label="`View all ${resourceLabel(part.resource)}`" trailing-icon="i-lucide-arrow-right"
             />
           </div>
         </template>

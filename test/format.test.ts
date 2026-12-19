@@ -1,6 +1,6 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, bitsOn, csvCell, formatTime, helpParts, namesFirst, NAV_GROUPS, notFittedNote, sameValue, settingPlace, systemAlerts, TOPICS } from '~/utils/format'
+import { areasInUse, bitsOn, csvCell, formatTime, helpParts, namesFirst, NAV_GROUPS, notFittedNote, sameValue, settingPlace, systemAlerts, TOPICS, VIEWS } from '~/utils/format'
 
 describe('csvCell', () => {
   it('quotes, and doubles quotes', () => {
@@ -134,6 +134,17 @@ describe('topics', () => {
   it('sit in a section of the sidebar', () => {
     for (const t of Object.values(TOPICS))
       expect(NAV_GROUPS).toContain(t.group)
+  })
+  it('leave only the whole panel-wide lists out of the sidebar', () => {
+    const outside = Object.entries(VIEWS).filter(([, v]) => !v.group).map(([k]) => k)
+    expect(outside.sort()).toEqual([
+      'area_options',
+      'system_config',
+      'system_options',
+      'system_timers',
+    ])
+    for (const v of Object.values(VIEWS).filter(v => v.group))
+      expect(NAV_GROUPS).toContain(v.group)
   })
 })
 

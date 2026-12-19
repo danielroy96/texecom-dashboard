@@ -51,7 +51,7 @@ const settingPages = computed(() => {
     group,
     pages: [
       ...resources.filter(r => viewFor(r.key).group === group && !fitted.isHidden(r.key)).map(r => ({
-        label: r.label,
+        label: resourceLabel(r),
         icon: viewFor(r.key).icon,
         to: `/settings/${r.key}`,
       })),
@@ -62,6 +62,16 @@ const settingPages = computed(() => {
     ],
   })).filter(g => g.pages.length)
 })
+
+// The panel-wide lists whole (System timers and the rest), which aren't in the sidebar: their
+// settings are on the topic pages, which link to them. ⌘K still finds them by name.
+const listPages = computed(() => (panel.schema.value?.resources ?? [])
+  .filter(r => VIEWS[r.key] && !VIEWS[r.key]!.group)
+  .map(r => ({
+    label: resourceLabel(r),
+    icon: viewFor(r.key).icon,
+    to: `/settings/${r.key}`,
+  })))
 
 // The sidebar: the everyday pages, then the settings sections (a section with one page is that
 // page; the others fold, open where the current page is), then the logs. Folded to icons, a
@@ -114,7 +124,10 @@ const nav = computed<NavigationMenuItem[][]>(() => [
 // for the panel-wide lists) with the setting's name in the page's filter.
 const searchGroups = computed(() => {
   const resources = panel.schema.value?.resources ?? []
-  const pages = nav.value.flat().flatMap(i => i.children ?? [i]).filter(i => i.to) as Array<{ label: string, icon: string, to: string }>
+  const pages = [
+    ...nav.value.flat().flatMap(i => i.children ?? [i]).filter(i => i.to) as Array<{ label: string, icon: string, to: string }>,
+    ...listPages.value,
+  ]
   const dark = colorMode.value === 'dark'
   return [
     {
@@ -219,11 +232,15 @@ function focusSearch(e: Event) {
   focus()
 }
 
-// The tab's title: the page's name from the sidebar. The overview sets its own.
+// The tab's title: the page's name from the sidebar (or the lists outside it). The overview sets
+// its own.
 const title = computed(() => {
   if (route.path === '/')
     return undefined
-  const page = nav.value.flat().flatMap(i => i.children ?? [i]).find(i => i.to === route.path)
+  const page = [
+    ...nav.value.flat().flatMap(i => i.children ?? [i]),
+    ...listPages.value,
+  ].find(i => i.to === route.path)
   return typeof page?.label === 'string'
     ? page.label
     : 'Texecom Dashboard'
