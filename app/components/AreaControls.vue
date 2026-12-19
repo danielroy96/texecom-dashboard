@@ -17,6 +17,7 @@ const { info, state } = usePanel()
 const toast = useToast()
 const areaName = useAreaName()
 
+const live = useLivePanel()
 const control = computed(() => !!info.value?.controls?.control)
 const { omittable, load: loadOmittable, setOmitted, explain: explainOmit } = useOmit()
 const lockout = useCodeLockout()
@@ -214,6 +215,8 @@ function startArm(area: number, mode: ArmMode) {
 }
 
 async function arm() {
+  if (!live.value)
+    return
   if (!arming.value)
     return
   const { area, mode } = arming.value
@@ -267,6 +270,8 @@ async function arm() {
 const omitCode = ref('')
 
 async function omitAndArm() {
+  if (!live.value)
+    return
   if (!/^\d{4,6}$/.test(omitCode.value))
     return
   armBusy.value = true
@@ -312,6 +317,8 @@ async function loadChime() {
   }
 }
 async function setChime(area: number, on: boolean) {
+  if (!live.value)
+    return
   chimeBusy.value = area
   try {
     await api(`areas/${area}/chime`, {
@@ -347,6 +354,8 @@ function startDisarm(area: number) {
 }
 
 async function disarm() {
+  if (!live.value)
+    return
   const area = disarming.value
   if (area === null || !/^\d{4,6}$/.test(code.value))
     return
@@ -396,9 +405,14 @@ const setStates = new Set([
         <div class="flex min-w-0 flex-wrap items-center gap-2">
           <span class="truncate text-sm font-medium">{{ areaName(a.n) }}</span>
           <UBadge v-if="a.state && AREA_STATES[a.state]" :color="AREA_STATES[a.state]!.color" variant="subtle" :icon="AREA_STATES[a.state]!.icon" :label="AREA_STATES[a.state]!.label" />
-          <UTooltip v-if="a.ready === false && a.state === 'disarmed'" :text="notReadyText(a.n)">
-            <UBadge color="neutral" variant="outline" label="Not ready" />
-          </UTooltip>
+          <UPopover v-if="a.ready === false && a.state === 'disarmed'">
+            <UButton size="xs" color="neutral" variant="outline" label="Not ready" icon="i-lucide-info" />
+            <template #content>
+              <p class="max-w-xs p-3 text-sm">
+                {{ notReadyText(a.n) }}
+              </p>
+            </template>
+          </UPopover>
           <span v-if="a.state === 'arming' && exitText(a.n)" class="text-sm text-warning tabular-nums">
             {{ exitText(a.n) }}
           </span>
@@ -406,22 +420,22 @@ const setStates = new Set([
             {{ exitWait(a.n) }}
           </span>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
           <USwitch
             v-if="chime?.mapped && chime.areas && chime.areas[a.n] !== undefined"
             :model-value="chime.areas[a.n]"
             label="Chime"
             size="sm"
-            :disabled="!chime.chime || a.state !== 'disarmed' || chimeBusy !== null"
+            :disabled="!live || !chime.chime || a.state !== 'disarmed' || chimeBusy !== null"
             :loading="chimeBusy === a.n"
             @update:model-value="v => setChime(a.n, !!v)"
           />
           <div v-if="control" class="flex gap-1">
             <template v-if="a.state === 'disarmed'">
               <UFieldGroup size="sm">
-                <UButton color="primary" variant="subtle" icon="i-lucide-shield-check" label="Full arm" @click="startArm(a.n, 'full')" />
+                <UButton color="primary" variant="subtle" icon="i-lucide-shield-check" label="Full arm" :disabled="!live" :aria-label="`Full arm ${areaName(a.n)}`" @click="startArm(a.n, 'full')" />
                 <UDropdownMenu :items="armItems(a.n)">
-                  <UButton color="primary" variant="outline" icon="i-lucide-shield-half" trailing-icon="i-lucide-chevron-down" label="Part arm" />
+                  <UButton color="primary" variant="outline" icon="i-lucide-shield-half" trailing-icon="i-lucide-chevron-down" label="Part arm" :disabled="!live" :aria-label="`Part arm ${areaName(a.n)}`" />
                 </UDropdownMenu>
               </UFieldGroup>
             </template>
@@ -432,7 +446,7 @@ const setStates = new Set([
               variant="subtle"
               icon="i-lucide-shield-off"
               :label="a.state === 'arming' ? 'Cancel arming' : 'Disarm'"
-              @click="startDisarm(a.n)"
+              :disabled="!live" @click="startDisarm(a.n)"
             />
           </div>
         </div>
@@ -448,7 +462,7 @@ const setStates = new Set([
     <UModal
       :open="arming !== null"
       :title="arming ? `${partNames[arming.mode]}: ${areaName(arming.area)}?` : ''"
-      description="The panel starts its exit delay, with the exit tones, as at a keypad."
+      description="Arming may be immediate or silent, depending on the area and panel settings."
       @update:open="v => { if (!v) arming = null }"
     >
       <template #body>
@@ -478,7 +492,7 @@ const setStates = new Set([
               icon="i-lucide-eye-off"
               :label="arming.mode === 'full' ? 'Omit and arm' : 'Omit and part arm'"
               :loading="armBusy"
-              :disabled="omitCode.length < 4 || lockout.left.value > 0"
+              :disabled="!live || omitCode.length < 4 || lockout.left.value > 0"
               class="self-start"
             />
           </form>
@@ -487,7 +501,7 @@ const setStates = new Set([
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="arming = null" />
-          <UButton color="primary" icon="i-lucide-shield-check" :label="arming?.mode === 'full' ? 'Full arm' : 'Part arm'" :loading="armBusy" @click="arm" />
+          <UButton color="primary" icon="i-lucide-shield-check" :label="arming?.mode === 'full' ? 'Full arm' : 'Part arm'" :loading="armBusy" :disabled="!live" @click="arm" />
         </div>
       </template>
     </UModal>
@@ -521,7 +535,7 @@ const setStates = new Set([
             icon="i-lucide-shield-off"
             label="Disarm"
             :loading="disarmBusy"
-            :disabled="code.length < 4 || lockout.left.value > 0"
+            :disabled="!live || code.length < 4 || lockout.left.value > 0"
             @click="disarm"
           />
         </div>

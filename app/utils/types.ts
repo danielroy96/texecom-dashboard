@@ -30,6 +30,7 @@ export interface Field {
   /** Groups fields in the editor. */
   section?: string
   /** Only applies to items where another field has this value (wiring: wired zones only). */
+  exclude_when?: { field: string, in: FieldValue[] }
   when?: { field: string, equals: FieldValue }
   /** What each option means, by value (JSON keys are strings). */
   option_help?: Record<string, string>
@@ -75,6 +76,7 @@ export interface LogInfo {
 }
 
 export interface Schema {
+  walk_types?: number[]
   panel: string
   firmware: string
   writes: boolean
@@ -93,11 +95,13 @@ export type FieldValue = string | number | boolean | number[]
 export type Values = Record<string, FieldValue>
 
 export interface Item {
+  available?: boolean
   number: number
   values: Values
 }
 
 export interface PanelInfo {
+  time_zone?: string
   link: boolean
   panel: { model: string, zones: number, firmware: string } | null
   memory_map: { panel: string, firmware: string } | null

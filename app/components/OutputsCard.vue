@@ -92,7 +92,10 @@ function timerDrives(t: Outputs['control_timers'][number]) {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+const live = useLivePanel()
 async function setTimer(n: number, on: boolean) {
+  if (!live.value)
+    return
   switching.value = 100 + n
   try {
     await api(`timers/${n}`, {
@@ -119,6 +122,8 @@ async function setTimer(n: number, on: boolean) {
 }
 
 async function setPC(n: number, on: boolean) {
+  if (!live.value)
+    return
   switching.value = n
   try {
     await api(`outputs/pc/${n}`, {
@@ -304,7 +309,7 @@ const tableUI = { td: 'py-2 empty:p-0', th: 'py-2' }
               v-if="data.pc_control && p.on !== null"
               :model-value="p.on"
               :loading="switching === p.number"
-              :disabled="switching !== null"
+              :disabled="!live || switching !== null"
               :aria-label="`PC output ${p.number}`"
               class="justify-end"
               @update:model-value="v => setPC(p.number, v)"
@@ -336,7 +341,7 @@ const tableUI = { td: 'py-2 empty:p-0', th: 'py-2' }
               v-if="data.pc_control && !t.arms.length && !t.disarms.length && !data.timers_error"
               :model-value="t.on"
               :loading="switching === 100 + t.number"
-              :disabled="switching !== null"
+              :disabled="!live || switching !== null"
               :aria-label="`Control timer ${t.number}`"
               class="justify-end"
               @update:model-value="v => setTimer(t.number, v)"

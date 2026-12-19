@@ -15,11 +15,11 @@ interface Clipboard {
 const clipboard = ref<Clipboard | null>(null)
 
 export function useCopy() {
-  const { stage, current } = useChanges()
+  const { stage, current, effective } = useChanges()
 
   /** The fields that can be copied: writable, not text, and applying to this item. */
   function copyable(resource: Resource, item: Item) {
-    return resource.fields.filter(f => f.writable && f.kind !== 'text' && applies(f, item.values))
+    return resource.fields.filter(f => f.writable && f.kind !== 'text' && f.kind !== 'secret' && applies(f, effective(resource.key, item)))
   }
 
   function copy(resource: Resource, item: Item, title: string) {
@@ -43,22 +43,36 @@ export function useCopy() {
     return !!c && c.resource === resource.key && c.from !== item.number
   }
 
-  /** Stages the copied values on this item; returns how many settings that changes. */
-  function paste(resource: Resource, item: Item, title: string) {
+  function preview(resource: Resource, item: Item) {
     const c = clipboard.value
     if (!c || !canPaste(resource, item))
-      return 0
-    let n = 0
-    for (const f of copyable(resource, item)) {
-      if (!(f.key in c.values))
-        continue
-      const v = c.values[f.key]!
-      if (!sameValue(current(resource.key, item, f.key), v))
-        n++
-      stage(resource, item, title, f.key, v)
+      return []
+    const target = {
+      ...effective(resource.key, item),
+      ...c.values,
     }
-    return n
+    return resource.fields.flatMap((f) => {
+      const v = c.values[f.key]
+      const before = current(resource.key, item, f.key)
+      return f.writable && v !== undefined && applies(f, target) && !sameValue(before, v)
+        ? [
+            { field: f, before, value: v },
+          ]
+        : []
+    })
   }
 
-  return { clipboard, copy, canPaste, paste }
+  function paste(resource: Resource, item: Item, title: string) {
+    const plan = preview(resource, item)
+    for (const p of plan) stage(resource, item, title, p.field.key, p.value)
+    return plan.length
+  }
+
+  return {
+    clipboard,
+    copy,
+    canPaste,
+    paste,
+    preview,
+  }
 }

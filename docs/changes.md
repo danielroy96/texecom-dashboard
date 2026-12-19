@@ -1,16 +1,27 @@
 # How changes work
 
-Nothing you edit goes to the panel straight away.
+## Review and send
 
-1. **Staged:** edits collect as staged changes, and the header counts them.
-2. **Reviewed:** "Review and send" lists every change, before and after.
-3. **Sent:** each item goes with the values it had when you started editing. If someone changed it at the keypad in the meantime, the service refuses it and the review says so.
-4. **Recorded:** the service journals every write with the signed-in user's name and the bytes it replaced. Settings history lists them under "Changes sent from the app", and **Undo** puts one back, but only while the panel still holds what that write sent.
+Settings edits stay in this browser tab until you send them. The number on **Review** counts changed settings. Reloading the tab keeps your draft. Signing out discards it.
 
-**Copy and paste:** "Copy settings" on any item (a zone, an area, a keypad...) and "Paste from …" on another of the same kind stages the copied settings there, for review like any edit. Names and other text aren't copied.
+1. Select **Review** and check each item, its original values and the proposed changes. Use **Edit** or select a setting name to return to it. **Discard item** removes every change to that item.
+2. Resolve any settings that no longer apply. For example, switching an output from Area to System can leave a pending Area type. Discard that field or switch the group back.
+3. Read any warnings and confirm the risks for this selection. Changing the draft or reopening review requires fresh confirmation.
+4. Select **Send to panel** and keep the tab open. The service checks the expected values and sends each item separately. Submitted writes cannot be cancelled. Successful items leave the queue. Failed items stay in review with the reason.
 
-**What can change:** only fields whose memory location has been checked against the real panel can be edited. The rest show read-only, marked "Unconfirmed". The service also refuses any change while the alarm is set, and only writes while `gateway.writes` is on in its config. A change that never reached the panel shows as "Not sent" in Settings history, with no Undo. Settings that are confirmed but deliberately held back (users' permissions, outputs, the no-touch options) show read-only.
+If another operator changed a value, compare **When editing began**, **Now on panel** and **Your change**. **Use panel value** drops that edit. **Review my change against the new value** keeps your proposal and updates the expected value. The service checks again when you send.
 
-**What's never shown:** user codes, only whether one is set. The service never sends them out.
+With history enabled, **Settings history** records writes. **Undo** restores the previous value only while the panel still holds the value written. For a snapshot, choose **Compare and restore…**, check the source and time, then select the items to restore. Take a new snapshot with **Read again** in Settings history if the panel has changed since the comparison.
 
-**Users and codes:** users' names, areas, options, config and time lock are edited like any setting. A user's code has its own **Set code** and **Clear code**, when the service allows it (`gateway.codes`). Clear code is all the keypad's Delete User does. New codes are 4 to 6 digits: the new code typed twice and the code of a user with Setup Users who has the user's areas, as at the keypad. The code goes to the panel and nowhere else; the app never gets it back. The engineer's and master's codes are only changed at a keypad.
+## Editing several items
+
+- **Edit together** preserves differences between items. A dash on a checkbox means some selected items have that option. Changing one flag leaves the others alone. **Undo bulk edit** restores each item’s draft from when the bulk editor opened.
+- **Copy settings** and **Paste from…** preview applicable changes across the whole item, including fields outside a search filter. Check the differences before staging. Names, other text and codes are excluded.
+
+## Users and codes
+
+**Add a user** opens an available slot. A draft reserves its slot in this tab. Use **Continue** to return to it. Send any intended access changes before setting a code if those permissions should take effect first.
+
+**Set code now**, **Change code now** and **Clear code now** act immediately using the permissions already saved on the panel. They require `gateway.codes`. Enter a new 4–6 digit code twice and authorise the change with a user who has Setup Users and the relevant areas. Only the presence of a code is shown. Codes stay out of drafts and history values. Change engineer and master codes at the keypad.
+
+The service decides which fields are writable. It requires `gateway.writes` for settings changes and refuses them while an area is armed, arming, in entry or in alarm.

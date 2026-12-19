@@ -62,6 +62,10 @@ const defaultsFile = computed(() => {
 })
 
 async function compare(from: { snapshot: number } | { file: File }) {
+  if (restoring.value || comparing.value)
+    return
+  if ('snapshot' in from)
+    file.value = null
   comparing.value = true
   error.value = null
   stopped.value = null
@@ -81,10 +85,18 @@ async function compare(from: { snapshot: number } | { file: File }) {
   }
 }
 
+// Changing the source invalidates both the comparison and its approval.
+watch(chosenSnapshot, () => {
+  result.value = null
+  file.value = null
+}, { flush: 'sync' })
+
 // A file dropped or chosen is compared at once.
 watch(file, (f) => {
   if (f)
     void compare({ file: f })
+  else if (result.value?.file.kind !== 'snapshot')
+    result.value = null
 })
 
 const fileTitle = computed(() => {
@@ -137,14 +149,16 @@ function pickAll(on: boolean) {
 
 const chosen = computed(() => result.value?.plan.filter(p => picked.value.has(keyOf(p))) ?? [])
 const risky = computed(() => chosen.value.some(p => p.risks && Object.keys(p.risks).length))
-watch(risky, (r) => {
-  if (!r)
-    riskAccepted.value = false
+watch([picked, result], () => {
+  riskAccepted.value = false
+}, { flush: 'sync',
 })
+const live = useLivePanel()
 
 const HELD: Record<string, string> = {
   'read-only': 'Read-only: set by the panel',
   'secret': 'A secret',
+  'inapplicable': 'Does not apply to the restored configuration',
   'protected': 'Protected by the alarm service',
 }
 const heldReason = (r: string) => HELD[r] ?? `Not checked at a keypad yet, so the app doesn't change it (${r.replace(/^not verified \((.*)\)$/, '$1')})`
@@ -172,8 +186,11 @@ const heldColumns: TableColumn<Held>[] = [
 
 /** Sends the chosen items a few at a time, so a long restore shows how it's going. */
 async function restore() {
+  if (restoring.value || !chosen.value.length || !live.value || (risky.value && !riskAccepted.value))
+    return
   confirming.value = false
   const items = chosen.value
+  const approved = riskAccepted.value
   restoring.value = true
   stopped.value = null
   lastRestore.value = null
@@ -185,7 +202,7 @@ async function restore() {
       try {
         const res = await api<{ group?: string }>('backups/restore', {
           method: 'POST',
-          body: { plan: chunk, confirm_risk: riskAccepted.value, group },
+          body: { plan: chunk, confirm_risk: approved, group },
         })
         group = res.group ?? group
         progress.value.done += chunk.length
@@ -202,8 +219,8 @@ async function restore() {
     }
     toast.add({
       title: items.length === 1
-        ? '1 item put back'
-        : `${items.length} items put back`,
+        ? '1 item restored'
+        : `${items.length} items restored`,
       description: 'Each change is in Settings history, where it can be undone.',
       color: 'success',
       icon: 'i-lucide-check',
@@ -236,12 +253,12 @@ const steps = [
   },
   {
     title: 'Choose',
-    description: 'Tick what to put back',
+    description: 'Choose items to restore',
     icon: 'i-lucide-list-checks',
     value: 'choose',
   },
   {
-    title: 'Put back',
+    title: 'Restore',
     description: 'One item at a time, recorded',
     icon: 'i-lucide-archive-restore',
     value: 'restore',
@@ -256,7 +273,9 @@ const planGroups = computed(() => (result.value?.plan ?? []).map(p => ({
   key: keyOf(p),
   title: title(p.resource, p.number, p.item),
   rows: Object.entries(p.values).map(([k, v]) => ({
-    label: field(p.resource, k)?.label ?? k,
+    label: field(p.resource, k)
+      ? fieldLabel(field(p.resource, k)!)
+      : k,
     ref: field(p.resource, k)?.ref,
     before: shown(p.resource, k, p.expect[k]!),
     after: shown(p.resource, k, v),
@@ -266,7 +285,7 @@ const planGroups = computed(() => (result.value?.plan ?? []).map(p => ({
 
 /** Puts back what the panel held before the last restore, newest change first. */
 async function undoRestore() {
-  if (!lastRestore.value)
+  if (!lastRestore.value || !live.value || restoring.value || undoingRestore.value)
     return
   undoingRestore.value = true
   try {
@@ -278,6 +297,8 @@ async function undoRestore() {
       ? 'item'
       : 'items'} put back as they were`, color: 'success', icon: 'i-lucide-undo-2' })
     lastRestore.value = null
+    savedAt.value = Date.now()
+    result.value = null
   }
   catch (err) {
     // A stopped undo reports what it had undone as done: [{ undone: [...] }].
@@ -320,7 +341,7 @@ async function undoRestore() {
     <template v-else>
       <UStepper :items="steps" :model-value="step" disabled size="sm" class="w-full" />
 
-      <div class="grid gap-4 lg:grid-cols-2">
+      <div class="grid gap-4 lg:grid-cols-2" :inert="restoring || comparing">
         <UCard>
           <template #header>
             <h2 class="font-semibold text-highlighted">
@@ -331,7 +352,7 @@ async function undoRestore() {
             One of the copies in Settings history, to undo what's changed since.
           </p>
           <UFieldGroup class="w-full">
-            <USelect v-model="chosenSnapshot" :items="snapshotItems" placeholder="Choose a snapshot" class="min-w-0 flex-1" />
+            <USelect v-model="chosenSnapshot" aria-label="Backup snapshot" :items="snapshotItems" placeholder="Choose a snapshot" class="min-w-0 flex-1" />
             <UButton
               label="Compare"
               icon="i-lucide-git-compare"
@@ -363,7 +384,7 @@ async function undoRestore() {
     </template>
 
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't compare" :description="error" />
-    <UAlert v-if="stopped" color="error" variant="subtle" icon="i-lucide-circle-x" title="Not all put back" :description="stopped" />
+    <UAlert v-if="stopped" color="error" variant="subtle" icon="i-lucide-circle-x" title="Restore stopped" :description="stopped" />
     <UAlert
       v-if="lastRestore"
       color="neutral"
@@ -371,7 +392,7 @@ async function undoRestore() {
       icon="i-lucide-undo-2"
       :title="`${lastRestore.count} ${lastRestore.count === 1 ? 'item' : 'items'} put back from the backup`"
       description="Undo puts every one back as the panel had it, as long as nothing has changed them since."
-      :actions="[{ label: 'Undo this restore', color: 'neutral', variant: 'outline', loading: undoingRestore, onClick: undoRestore }]"
+      :actions="[{ label: 'Undo this restore', color: 'neutral', variant: 'outline', loading: undoingRestore, disabled: !live || restoring, onClick: undoRestore }]"
     />
 
     <UCard v-if="result">
@@ -380,7 +401,7 @@ async function undoRestore() {
           {{ fileTitle }}
         </h2>
         <p class="mt-1 text-sm text-muted">
-          Compared with the panel as the snapshot of {{ when(result.panel.taken) }} has it.
+          Latest panel snapshot · {{ when(result.panel.taken) }}, updated with subsequent dashboard writes. The service rechecks each proposed change.
           If something has changed since, take a new snapshot first (Settings history, Read again).
         </p>
       </template>
@@ -411,21 +432,21 @@ async function undoRestore() {
           variant="naked"
         />
 
-        <div v-if="result.plan.length" class="space-y-2">
+        <div v-if="result.plan.length" class="space-y-2" :inert="restoring">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="text-sm">
-              {{ result.plan.length }} {{ result.plan.length === 1 ? 'item differs' : 'items differ' }}. Tick what to put back.
+              {{ result.plan.length }} {{ result.plan.length === 1 ? 'item differs' : 'items differ' }}. Select the items to restore.
             </p>
             <div class="flex gap-1">
               <UButton size="xs" color="neutral" variant="ghost" label="All" @click="pickAll(true)" />
               <UButton size="xs" color="neutral" variant="ghost" label="None" @click="pickAll(false)" />
             </div>
           </div>
-          <DiffList :groups="planGroups" before-label="On the panel" after-label="From the backup">
+          <DiffList :groups="planGroups" before-label="Latest panel snapshot" after-label="Selected backup">
             <template #leading="{ group }">
               <UCheckbox
                 :model-value="picked.has(group.key)"
-                :aria-label="`Put back ${group.title}`"
+                :aria-label="`Restore ${group.title}`"
                 @update:model-value="v => toggle(result!.plan.find(p => keyOf(p) === group.key)!, v === true)"
               />
             </template>
@@ -465,8 +486,8 @@ async function undoRestore() {
           <UAlert v-if="!info?.writes" color="neutral" variant="subtle" icon="i-lucide-lock" title="Changes are turned off on the service" description="Sending changes is turned off in the alarm service's settings, so this can be compared but not put back." />
           <UAlert v-else-if="risky" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Some of these are risky settings">
             <template #description>
-              <p>Read what each risks, above.</p>
-              <UCheckbox v-model="riskAccepted" class="mt-2" label="I understand, put them back anyway" />
+              <p>Review the effects shown under each change.</p>
+              <UCheckbox v-model="riskAccepted" :disabled="restoring" class="mt-2" label="I understand the effects of restoring these settings" />
             </template>
           </UAlert>
           <div class="flex items-center justify-end gap-3">
@@ -474,8 +495,8 @@ async function undoRestore() {
             <UButton
               color="primary"
               icon="i-lucide-archive-restore"
-              :label="chosen.length === 1 ? 'Put back 1 item' : `Put back ${chosen.length} items`"
-              :disabled="!chosen.length || !info?.writes || (risky && !riskAccepted)"
+              :label="chosen.length === 1 ? 'Restore 1 item' : `Restore ${chosen.length} items`"
+              :disabled="!live || !chosen.length || !info?.writes || (risky && !riskAccepted)"
               :loading="restoring"
               @click="confirming = true"
             />
@@ -486,21 +507,20 @@ async function undoRestore() {
 
     <UModal
       :open="confirming"
-      title="Put these back on the panel?"
+      title="Restore these settings to the panel?"
       :description="`${chosen.length} ${chosen.length === 1 ? 'item' : 'items'} · ${fileTitle}`"
       @update:open="v => { if (!v) confirming = false }"
     >
       <template #body>
         <p class="text-sm">
           The panel's settings change to the backup's, one item at a time, with every area disarmed.
-          Each change is recorded in Settings history and can be undone there. If the panel no longer
-          holds what the snapshot says, it stops rather than overwrite something newer.
+          Each change is recorded in Settings history and can be undone there. The restore stops if a value has changed since comparison.
         </p>
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = false" />
-          <UButton color="primary" icon="i-lucide-archive-restore" label="Put back" @click="restore" />
+          <UButton color="primary" icon="i-lucide-archive-restore" :label="`Restore ${chosen.length} ${chosen.length === 1 ? 'item' : 'items'}`" :disabled="!live" @click="restore" />
         </div>
       </template>
     </UModal>

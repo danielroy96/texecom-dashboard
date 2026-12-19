@@ -33,7 +33,10 @@ onBeforeUnmount(() => clearInterval(timer))
 
 const off = computed(() => !!clock.value && Math.abs(clock.value.drift_seconds) > 60)
 
+const live = useLivePanel()
 async function setNow() {
+  if (!live.value)
+    return
   setting.value = true
   setError.value = null
   try {
@@ -102,7 +105,7 @@ async function setNow() {
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = false" />
-          <UButton color="primary" icon="i-lucide-clock" label="Set to now" :loading="setting" @click="setNow" />
+          <UButton color="primary" icon="i-lucide-clock" label="Set to now" :disabled="!live" :loading="setting" @click="setNow" />
         </div>
       </template>
     </UModal>

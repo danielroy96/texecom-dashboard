@@ -7,9 +7,11 @@ const info = shallowRef<PanelInfo | null>(null)
 const state = ref<StateSnapshot | null>(null)
 const schema = shallowRef<Schema | null>(null)
 const recent = ref<Array<PanelEvent & { at: Date }>>([])
+const updatedAt = ref(0)
 const streaming = ref(false)
 const loadError = ref<string | null>(null)
 let started = false
+let revision = 0
 let streamAbort: AbortController | null = null
 let refresher: ReturnType<typeof setInterval> | undefined
 
@@ -21,6 +23,10 @@ function apply(ev: PanelEvent) {
     },
     ...recent.value,
   ].slice(0, 50)
+  updateState(ev)
+}
+
+function updateState(ev: PanelEvent) {
   const s = state.value
   if (!s)
     return
@@ -59,7 +65,7 @@ function apply(ev: PanelEvent) {
  * `signal` aborts. A 401 ends the sign-in. `reconnected` runs each time the stream comes back after
  * dropping: events sent meanwhile (an area finishing its exit, say) are gone.
  */
-async function stream(token: () => Promise<string>, expired: () => void, reconnected: () => void, signal: AbortSignal) {
+async function stream(token: () => Promise<string>, expired: () => void, reconnected: () => Promise<void>, signal: AbortSignal) {
   let connects = 0
   while (!signal.aborted) {
     try {
@@ -73,9 +79,11 @@ async function stream(token: () => Promise<string>, expired: () => void, reconne
       }
       if (!res.ok || !res.body)
         throw new Error(`event stream: ${res.status}`)
+      if (connects++ > 0 || !updatedAt.value)
+        await reconnected()
+      if (signal.aborted)
+        return
       streaming.value = true
-      if (connects++ > 0)
-        reconnected()
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
       let buf = ''
       for (;;) {
@@ -96,9 +104,10 @@ async function stream(token: () => Promise<string>, expired: () => void, reconne
     catch {
       // dropped, refused or stopped: wait, then try again (unless stopped)
     }
+    if (signal.aborted)
+      return
     streaming.value = false
-    if (!signal.aborted)
-      await new Promise(r => setTimeout(r, 5000))
+    await new Promise(r => setTimeout(r, 5000))
   }
 }
 
@@ -107,19 +116,38 @@ export function usePanel() {
   const { token, expired } = useAuth()
 
   async function refresh() {
+    const request = ++revision
+    const previous = recent.value[0]
     try {
       const [i, s] = await Promise.all([
         api<PanelInfo>('panel'),
         api<StateSnapshot>('state'),
       ])
+      if (request !== revision)
+        return
+      if (i.link && s.link)
+        updatedAt.value = Date.now()
       info.value = i
       state.value = s
-      if (!schema.value && i.memory_map)
-        schema.value = await api<Schema>('schema')
+      // Keep events received while the state request was in flight, especially arming.
+      const index = previous
+        ? recent.value.indexOf(previous)
+        : -1
+      for (const ev of recent.value.slice(0, index < 0
+        ? undefined
+        : index).reverse())
+        updateState(ev)
+      if (!schema.value && i.memory_map) {
+        const fresh = await api<Schema>('schema')
+        if (request !== revision)
+          return
+        schema.value = fresh
+      }
       loadError.value = null
     }
     catch (err) {
-      loadError.value = (err as Error).message
+      if (request === revision)
+        loadError.value = (err as Error).message
     }
   }
 
@@ -128,17 +156,23 @@ export function usePanel() {
       return
     started = true
     streamAbort = new AbortController()
+    const signal = streamAbort.signal
     await refresh()
-    void stream(token, expired, () => void refresh(), streamAbort.signal)
+    if (signal.aborted)
+      return
+    void stream(token, expired, refresh, signal)
     refresher = setInterval(refresh, 60_000) // power and anything the stream can't carry
   }
 
   /** Stops the stream and the refreshes, and forgets the panel: on signing out. */
   function stop() {
+    revision++
     streamAbort?.abort()
     streamAbort = null
     clearInterval(refresher)
     started = false
+    updatedAt.value = 0
+    streaming.value = false
     info.value = null
     state.value = null
     schema.value = null
@@ -169,6 +203,7 @@ export function usePanel() {
     schema,
     recent,
     streaming,
+    updatedAt,
     loadError,
     start,
     stop,

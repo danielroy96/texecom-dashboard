@@ -77,6 +77,9 @@ function toggle(f: Field, value: boolean) {
           <p v-if="f.help" class="text-sm text-muted">
             {{ f.help }}
           </p>
+          <p v-if="f.writable && f.risk" class="text-xs text-warning">
+            {{ f.risk }}
+          </p>
         </div>
         <USwitch
           :model-value="on(f)"

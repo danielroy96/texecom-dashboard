@@ -16,6 +16,10 @@ const devices = ref<DeviceDiagnostics | null>(null)
 const wireless = ref<WirelessDiagnostics | null>(null)
 const zones = ref<ZonesDiagnostics | null>(null)
 const error = ref<string | null>(null)
+const attentionOnly = ref(false)
+function jump(section: string) {
+  document.getElementById(section.replace(' ', '-'))?.scrollIntoView({ block: 'start' })
+}
 const loading = ref(false)
 
 async function load() {
@@ -251,6 +255,10 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
       <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load" />
     </template>
 
+    <div class="flex flex-wrap items-center gap-2">
+      <UButton v-for="section in ['Wireless', 'Zone activity', 'Outputs']" :key="section" :label="section" variant="soft" @click="jump(section)" />
+      <USwitch v-model="attentionOnly" label="Needs attention" description="Wireless and zone activity" />
+    </div>
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the diagnostics" :description="error" />
     <UAlert
       v-else-if="configError"
@@ -280,7 +288,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
             <dt class="text-muted">
               Mains
             </dt>
-            <dd><UBadge :color="mains === false ? 'error' : 'success'" variant="subtle" :label="mains === false ? 'Off: on battery' : mains === null ? 'Unknown' : 'On'" /></dd>
+            <dd><UBadge :color="mains === null ? 'neutral' : mains === false ? 'error' : 'success'" variant="subtle" :label="mains === false ? 'Off: on battery' : mains === null ? 'Unknown' : 'On'" /></dd>
           </div>
           <div class="flex justify-between">
             <dt class="text-muted">
@@ -412,7 +420,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <UIcon name="i-lucide-radio" class="size-5 text-muted" />
+            <span id="Wireless" /><UIcon name="i-lucide-radio" class="size-5 text-muted" />
             Wireless
           </h2>
           <div class="flex gap-2">
@@ -427,7 +435,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         <USkeleton v-for="n in 3" :key="n" class="h-8" />
       </div>
       <div v-else-if="wireless" class="space-y-3">
-        <UTable :data="wireless.zones" :columns="wirelessColumns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
+        <UTable :data="attentionOnly ? wireless.zones.filter(z => z.supervision_fault || lowBattery(z) || z.radio?.tamper) : wireless.zones" :columns="wirelessColumns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
           <template #empty>
             <UEmpty icon="i-lucide-radio" title="No wireless zones" variant="naked" size="sm" />
           </template>
@@ -499,7 +507,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <UIcon name="i-lucide-scan-eye" class="size-5 text-muted" />
+            <span id="Zone-activity" /><UIcon name="i-lucide-scan-eye" class="size-5 text-muted" />
             Zone activity
           </h2>
           <UButton to="/walk-test" color="neutral" variant="ghost" size="sm" icon="i-lucide-footprints" label="Walk test" />
@@ -509,7 +517,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         <USkeleton v-for="n in 4" :key="n" class="h-8" />
       </div>
       <div v-else-if="zones" class="space-y-3">
-        <UTable :data="zones.zones" :columns="zoneColumns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
+        <UTable :data="attentionOnly ? zones.zones.filter(z => quiet(z.last_active) || zoneNow(z).color !== 'success') : zones.zones" :columns="zoneColumns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
           <template #zone-cell="{ row: { original: z } }">
             <span class="font-medium text-highlighted">{{ z.name || `Zone ${z.zone}` }}</span>
             <span class="text-muted"> · {{ z.zone }} · {{ z.type_name }}{{ z.wireless ? ' · wireless' : '' }}</span>
@@ -544,6 +552,8 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
       </div>
     </UCard>
 
-    <OutputsCard />
+    <div id="Outputs">
+      <OutputsCard />
+    </div>
   </PagePanel>
 </template>

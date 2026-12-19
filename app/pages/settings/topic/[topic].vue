@@ -8,7 +8,7 @@ import type { Item, Resource } from '~/utils/types'
 const route = useRoute()
 const { schema } = usePanel()
 const { api } = useApi()
-const { savedAt } = useChanges()
+const { savedAt, find } = useChanges()
 
 const topic = computed(() => TOPICS[String(route.params.topic)])
 const parts = computed(() => (topic.value?.parts ?? [])
@@ -19,10 +19,21 @@ const parts = computed(() => (topic.value?.parts ?? [])
   .filter((p): p is { resource: Resource, sections: string[] } => !!p.resource
     && p.resource.fields.some(f => p.sections.includes(f.section ?? ''))))
 const filter = ref('')
-// While finding a setting, only the parts that have it.
-const shownParts = computed(() => filter.value
-  ? parts.value.filter(p => p.resource.fields.some(f => p.sections.includes(f.section ?? '') && matches(f, filter.value)))
-  : parts.value)
+const onlyChanged = ref(false)
+watch([filter, topic], () => {
+  onlyChanged.value = false
+})
+const shownParts = computed(() => {
+  const exact = filter.value && filter.value === route.query.find && route.query.field
+  return parts.value.filter(({ resource, sections }) => {
+    const draft = find(resource.key, resource.first)
+    return resource.fields.some(f => sections.includes(f.section ?? '')
+      && (!onlyChanged.value || (draft && f.key in draft.after))
+      && (exact
+        ? f.key === exact
+        : matches(f, filter.value)))
+  })
+})
 const items = ref<Record<string, Item>>({})
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -65,6 +76,7 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
     :description="topic?.description"
   >
     <template v-if="topic" #filters>
+      <USwitch v-if="!filter" v-model="onlyChanged" label="Changed only" />
       <UInput v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-56" aria-label="Find a setting" />
     </template>
     <template v-if="topic" #actions>
@@ -77,10 +89,10 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
 
       <UEmpty
-        v-if="filter && !shownParts.length"
+        v-if="(filter || onlyChanged) && !shownParts.length"
         icon="i-lucide-search-x"
-        :title="`No settings match “${filter}”`"
-        :actions="[{ label: 'Show every setting', color: 'neutral', variant: 'outline', onClick: () => { filter = '' } }]"
+        :title="onlyChanged ? 'No changes in this topic' : `No settings match “${filter}”`"
+        :actions="[{ label: 'Show every setting', color: 'neutral', variant: 'outline', onClick: () => { filter = ''; onlyChanged = false } }]"
       />
 
       <UCard v-for="part in shownParts" :key="part.resource.key" class="max-w-3xl">
@@ -103,7 +115,7 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
             variant="naked"
           />
         </div>
-        <ItemEditor v-else :resource="part.resource" :item="items[part.resource.key]!" :filter="filter" :only="part.sections" />
+        <ItemEditor v-else :resource="part.resource" :item="items[part.resource.key]!" :filter="filter" :only="part.sections" :only-changed="onlyChanged" @clear="filter = ''" />
       </UCard>
     </template>
   </PagePanel>

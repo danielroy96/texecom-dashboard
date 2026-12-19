@@ -41,6 +41,10 @@ services:
       NUXT_HA_INTERNAL_URL: http://homeassistant.local:8123 # ...and as this server reaches it
 ```
 
+When upgrading, update texecom-service first. Passive walk checks and **Add a user** rely on
+the service reporting eligible zone types and available user slots. Both features stay unavailable
+if the service cannot supply those details.
+
 Then, in Home Assistant, add the dashboard's address to the allowed origins (Settings → System →
 Network), put a TLS proxy in front of port 8080, and sign in with a Home Assistant admin account.
 Keep it on your LAN or behind a VPN, not on the open internet.

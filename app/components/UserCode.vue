@@ -7,6 +7,9 @@ import type { Item } from '~/utils/types'
 // and master's codes are only changed at a keypad.
 
 const props = defineProps<{ item: Item }>()
+const live = useLivePanel()
+const { savedAt, find } = useChanges()
+const userTitle = computed(() => viewFor('users').title(props.item.number, props.item.values))
 const { api } = useApi()
 const { info } = usePanel()
 const toast = useToast()
@@ -25,9 +28,13 @@ const busy = ref(false)
 const error = ref<string | null>(null)
 const lockout = useCodeLockout()
 
-function digits(v: unknown) {
-  return String(v).replace(/\D/g, '').slice(0, 6)
-}
+watch(open, (visible) => {
+  if (!visible) {
+    code.value = ''
+    again.value = ''
+    authority.value = ''
+  }
+})
 
 function start(clear: boolean) {
   clearing.value = clear
@@ -51,7 +58,7 @@ function explain(err: unknown): string {
 }
 
 async function send() {
-  if (!ready.value)
+  if (!live.value || !ready.value || busy.value || lockout.left.value > 0)
     return
   busy.value = true
   error.value = null
@@ -66,6 +73,7 @@ async function send() {
       },
     })
     isSet.value = res.set
+    savedAt.value = Date.now()
     open.value = false
     toast.add({
       color: 'success',
@@ -97,15 +105,15 @@ async function send() {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <p class="text-sm font-medium text-highlighted">
-          User code
+          User code · Changes immediately
         </p>
         <p class="text-sm text-muted">
           {{ isSet ? 'Set.' : 'Not set.' }} Never shown, here or anywhere.
         </p>
       </div>
       <div v-if="enabled && !protectedUser" class="flex gap-2">
-        <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-key-round" :label="isSet ? 'Change code' : 'Set code'" @click="start(false)" />
-        <UButton v-if="isSet" size="xs" color="error" variant="ghost" icon="i-lucide-x" label="Clear code" @click="start(true)" />
+        <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-key-round" :label="isSet ? 'Change code now' : 'Set code now'" :disabled="!live" @click="start(false)" />
+        <UButton v-if="isSet" size="xs" color="error" variant="ghost" icon="i-lucide-x" label="Clear code now" :disabled="!live" @click="start(true)" />
       </div>
     </div>
     <p v-if="protectedUser" class="text-xs text-muted">
@@ -116,36 +124,25 @@ async function send() {
     </p>
 
     <UModal
-      v-model:open="open"
+      v-model:open="open" :dismissible="!busy" :close="!busy"
       :title="clearing ? 'Clear this user\'s code' : 'Set this user\'s code'"
-      :description="clearing ? 'They won\'t be able to use a code until a new one is set.' : 'Typed here once and sent to the panel. It\'s never shown or kept anywhere else.'"
+      :description="clearing ? 'They won\'t be able to use a code until a new one is set.' : 'Enter the new code twice. It takes effect immediately and is never displayed.'"
     >
       <template #body>
+        <p class="mb-3 font-semibold">
+          {{ userTitle }}
+        </p>
+        <p class="mb-3 text-sm">
+          Saved access · {{ item.values.type }} · Areas {{ (item.values.areas as number[])?.map(areaLetter).join(', ') || 'None' }}
+        </p>
+        <UAlert v-if="find('users', item.number)" title="Pending access changes do not apply until sent." color="warning" class="mb-3" />
         <form class="space-y-3" autocomplete="off" @submit.prevent="send">
           <template v-if="!clearing">
             <UFormField label="New code" help="4 to 6 digits">
-              <UInput
-                v-model="code"
-                type="password"
-                inputmode="numeric"
-                autocomplete="new-password"
-                maxlength="6"
-                class="w-full"
-                :ui="{ base: 'tracking-[0.5em] tabular-nums' }"
-                @update:model-value="v => (code = digits(v))"
-              />
+              <CodeInput v-model="code" new-code placeholder="" />
             </UFormField>
             <UFormField label="New code again" :error="again.length >= 4 && again !== code ? 'Doesn\'t match' : undefined">
-              <UInput
-                v-model="again"
-                type="password"
-                inputmode="numeric"
-                autocomplete="new-password"
-                maxlength="6"
-                class="w-full"
-                :ui="{ base: 'tracking-[0.5em] tabular-nums' }"
-                @update:model-value="v => (again = digits(v))"
-              />
+              <CodeInput v-model="again" new-code placeholder="" />
             </UFormField>
           </template>
           <UFormField label="Your code" help="A user with Setup Users and this user's areas, as at the keypad.">
@@ -165,13 +162,13 @@ async function send() {
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
-          <UButton color="neutral" variant="ghost" label="Cancel" @click="open = false" />
+          <UButton color="neutral" variant="ghost" label="Cancel" :disabled="busy" @click="open = false" />
           <UButton
             :color="clearing ? 'error' : 'primary'"
             :icon="clearing ? 'i-lucide-x' : 'i-lucide-key-round'"
-            :label="clearing ? 'Clear code' : 'Set code'"
+            :label="clearing ? 'Clear code now' : 'Set code now'"
             :loading="busy"
-            :disabled="!ready || lockout.left.value > 0"
+            :disabled="!live || !ready || lockout.left.value > 0"
             @click="send"
           />
         </div>

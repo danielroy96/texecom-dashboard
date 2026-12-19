@@ -13,7 +13,8 @@ withDefaults(defineProps<{
   narrow?: boolean
 }>(), { icon: undefined, description: undefined, narrow: false })
 
-const { info, state, loadError } = usePanel()
+const live = useLivePanel()
+const { info, state, loadError, updatedAt, streaming } = usePanel()
 const { count } = useChanges()
 const reviewing = useReviewing()
 
@@ -54,12 +55,12 @@ const offline = computed(() => !!info.value && !info.value.link)
         :title="`Can't reach the alarm service: ${loadError}`"
       />
       <UBanner
-        v-else-if="offline"
+        v-else-if="info && !live"
         color="error"
         icon="i-lucide-unplug"
-        title="The alarm service has lost its link to the panel. What's shown may be out of date."
+        :title="`${offline ? 'Panel offline' : !streaming ? 'Reconnecting to event stream' : 'Refreshing panel status'} · Last known values${updatedAt ? ` from ${formatTime(new Date(updatedAt), { seconds: true })}` : ''}. Use a physical keypad for immediate control.`"
       />
-      <UDashboardNavbar :title="title">
+      <UDashboardNavbar :title="title" :ui="{ root: 'h-auto min-h-16 flex-wrap py-2', left: 'min-w-fit', right: 'flex-wrap' }">
         <template #leading="{ ui }">
           <UDashboardSidebarCollapse />
           <UIcon v-if="icon" :name="icon" :class="ui.icon()" />
@@ -67,7 +68,7 @@ const offline = computed(() => !!info.value && !info.value.link)
         <template #right>
           <slot v-if="!$slots.filters" name="actions" />
           <UBadge
-            v-if="houseState"
+            v-if="houseState && live"
             :color="houseState.color"
             variant="subtle"
             :icon="houseState.icon"
@@ -78,12 +79,13 @@ const offline = computed(() => !!info.value && !info.value.link)
             color="warning"
             variant="subtle"
             icon="i-lucide-git-compare"
-            :label="count === 1 ? '1 change to review' : `${count} changes to review`"
+            :aria-label="`Review (${count}) · ${count} ${count === 1 ? 'change' : 'changes'} to review`"
+            :label="`Review (${count})`"
             @click="reviewing = true"
           />
         </template>
       </UDashboardNavbar>
-      <UDashboardToolbar v-if="$slots.filters">
+      <UDashboardToolbar v-if="$slots.filters" :ui="{ root: 'flex-wrap overflow-visible py-2', left: 'flex-wrap min-w-0', right: 'flex-wrap' }">
         <template #left>
           <slot name="filters" />
         </template>

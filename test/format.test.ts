@@ -156,8 +156,8 @@ describe('formatTime', () => {
 
 describe('notFittedNote', () => {
   it('says what\'s hidden and why', () => {
-    expect(notFittedNote(new Set(['arcs']))).toBe('1 hidden: no ARC set up')
-    expect(notFittedNote(new Set(['wireless', 'arcs', 'expanders']))).toBe('3 hidden: no wireless devices learned, no ARC set up and no expanders fitted')
+    expect(notFittedNote(new Set(['arcs']))).toBe('1 page hidden because no alarm receiving centre (ARC) is configured')
+    expect(notFittedNote(new Set(['wireless', 'arcs', 'expanders']))).toBe('3 pages hidden because no wireless devices are learned, no alarm receiving centre (ARC) is configured and no expanders are fitted')
   })
 })
 

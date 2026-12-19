@@ -1,5 +1,17 @@
 import type { Field, FieldValue, Resource, StateSnapshot, SystemFlag, Values, ZoneState } from './types'
 
+export function formatSchedule(value: number) {
+  if (!Number.isInteger(value) || value < 0 || value > 2359 || value % 100 > 59)
+    return `Invalid time (${value})`
+  return `${String(Math.floor(value / 100)).padStart(2, '0')}:${String(value % 100).padStart(2, '0')}`
+}
+
+export function fieldLabel(f: Field) {
+  return f.section?.startsWith('Period ')
+    ? `${f.section.slice(0, -1) + f.section.slice(-1).toUpperCase()} · ${f.label}`
+    : f.label
+}
+
 /** A field's value in words, for tables and the review list. */
 export function formatValue(field: Field, value: FieldValue | undefined): string {
   if (value === undefined || value === null)
@@ -20,6 +32,8 @@ export function formatValue(field: Field, value: FieldValue | undefined): string
         : 'None'
     }
     case 'int':
+      if (field.unit === 'hhmm')
+        return formatSchedule(Number(value))
       return field.unit
         ? `${value} ${field.unit}`
         : String(value)
@@ -37,6 +51,8 @@ export const AREA_STATES: Record<string, { label: string, color: 'success' | 'wa
 
 /** Whether a field applies to an item (see Field.when). */
 export function applies(field: Field, values: Values) {
+  if (field.exclude_when?.in.includes(values[field.exclude_when.field]!))
+    return false
   return !field.when || values[field.when.field] === field.when.equals
 }
 
@@ -55,6 +71,7 @@ export interface ResourceView {
   columns: Array<[string, string]>
   inUse?: (v: Values) => boolean
   inUseLabel?: string
+  empty?: string
   /**
    * Items are free to take (users, not zones, whose numbers are wiring): "Add a user" picks the
    *  first one not in use.
@@ -253,6 +270,7 @@ export const VIEWS: Record<string, ResourceView> = {
       ['attributes_1', 'Attributes'],
     ],
     inUse: v => v.type !== 0,
+    empty: 'No zones in use',
     inUseLabel: 'In use',
     title: named('Zone'),
   },
@@ -289,6 +307,7 @@ export const VIEWS: Record<string, ResourceView> = {
     inUse: v => !!v.name,
     inUseLabel: 'Named',
     add: 'Add a suite',
+    empty: 'No arm suites have names',
     title: named('Arm suite'),
   },
   users: {
@@ -303,9 +322,10 @@ export const VIEWS: Record<string, ResourceView> = {
       ['tag', 'Tag'],
       ['keyfob', 'Keyfob'],
     ],
-    inUse: v => !!v.name,
+    inUse: v => !!(v.name || v.code || v.tag || v.keyfob),
     add: 'Add a user',
-    inUseLabel: 'Named',
+    empty: 'No users in use',
+    inUseLabel: 'In use',
     title: named('User'),
   },
   keypads: {
@@ -340,6 +360,7 @@ export const VIEWS: Record<string, ResourceView> = {
     ],
     inUse: v => !!v.device_id,
     inUseLabel: 'Learned',
+    empty: 'No wireless devices learned',
     title: n => `Wireless device ${n}`,
   },
   outputs: {
@@ -352,6 +373,7 @@ export const VIEWS: Record<string, ResourceView> = {
       ['attributes', 'Attributes'],
     ],
     inUse: v => v.group !== 0,
+    empty: 'No outputs in use',
     inUseLabel: 'In use',
     title: n => `Output ${n}`,
   },
@@ -381,19 +403,25 @@ export const VIEWS: Record<string, ResourceView> = {
     icon: 'i-lucide-alarm-clock',
     description: 'Two on and off times a day for each timer, which can arm and disarm areas, lock users out and switch outputs.',
     columns: [
-      ['a_on', 'On (a)'],
-      ['a_off', 'Off (a)'],
-      ['a_on_days', 'Days (a)'],
+      ['a_on', 'On (A)'],
+      ['a_off', 'Off (A)'],
+      ['a_on_days', 'On days (A)'],
+      ['a_off_days', 'Off days (A)'],
+      ['b_on', 'On (B)'],
+      ['b_off', 'Off (B)'],
+      ['b_on_days', 'On days (B)'],
+      ['b_off_days', 'Off days (B)'],
     ],
     inUse: v => (v.a_on_days as number[]).length > 0 || (v.a_off_days as number[]).length > 0
       || (v.b_on_days as number[]).length > 0 || (v.b_off_days as number[]).length > 0,
     inUseLabel: 'Has days',
+    empty: 'No control timers have days selected',
     title: n => `Control timer ${n}`,
   },
   holidays: {
     group: 'Schedules',
     icon: 'i-lucide-calendar-off',
-    description: 'Days the control timers don\'t run, such as bank holidays.',
+    description: 'Control timers skip these dates unless Holidays is selected for that time.',
     columns: [
       ['day', 'Day'],
       ['month', 'Month'],
@@ -402,6 +430,7 @@ export const VIEWS: Record<string, ResourceView> = {
     inUse: v => v.day !== 0,
     add: 'Add a holiday',
     inUseLabel: 'Dated',
+    empty: 'No holiday dates configured',
     title: (n, v) => v.day
       ? `Holiday ${n} · ${String(v.day).padStart(2, '0')}/${String(v.month).padStart(2, '0')}/${String(v.year).padStart(2, '0')}`
       : `Holiday ${n}`,
@@ -420,16 +449,42 @@ export const VIEWS: Record<string, ResourceView> = {
     columns: [],
     title: () => 'Communications',
   },
+  zone_reports: {
+    group: 'Communications',
+    icon: 'i-lucide-radio-tower',
+    description: 'Wintex reporting codes by zone type. Bypass and unbypass correspond to omit and reinstate.',
+    columns: [
+      ['contact_id', 'Contact ID'],
+      ['sia_alarm', 'SIA alarm'],
+      ['sia_restore', 'SIA restore'],
+      ['contact_id_bypass', 'Contact ID bypass'],
+      ['sia_bypass', 'SIA bypass'],
+      ['sia_unbypass', 'SIA unbypass'],
+    ],
+    title: n => `Zone type ${n}`,
+  },
+  event_reports: {
+    group: 'Communications',
+    icon: 'i-lucide-radio-tower',
+    description: 'Wintex reporting codes for panel events sent to the alarm receiving centre (ARC).',
+    columns: [
+      ['contact_id', 'Contact ID'],
+      ['sia_alarm', 'SIA alarm'],
+      ['sia_restore', 'SIA restore'],
+    ],
+    title: n => `Event ${n}`,
+  },
   arcs: {
     group: 'Communications',
     icon: 'i-lucide-radio-tower',
-    description: 'The alarm receiving centres the panel reports to: numbers, protocol and what each is sent. Only used with a communicator fitted.',
+    description: 'The alarm receiving centres (ARCs) the panel reports to: numbers, protocol and what each is sent. Only used with a communicator fitted.',
     columns: [
       ['protocol', 'Protocol'],
       ['primary_number', 'Primary number'],
     ],
     inUse: v => v.protocol !== 0,
     inUseLabel: 'Set up',
+    empty: 'No alarm receiving centres configured',
     title: n => `ARC ${n}`,
   },
 }
@@ -797,15 +852,17 @@ export function formatTime(t: string | Date | null | undefined, opts: { seconds?
 /** The hidden-settings note: what wasn't found, from the pages hidden (useFitted). */
 export function notFittedNote(hidden: Set<string>): string {
   const what = [
-    hidden.has('wireless') && 'no wireless devices learned',
-    hidden.has('arcs') && 'no ARC set up',
-    hidden.has('expanders') && 'no expanders fitted',
+    hidden.has('wireless') && 'no wireless devices are learned',
+    hidden.has('arcs') && 'no alarm receiving centre (ARC) is configured',
+    hidden.has('expanders') && 'no expanders are fitted',
   ].filter(Boolean) as string[]
   const list = what.length > 1
     ? `${what.slice(0, -1).join(', ')} and ${what.at(-1)}`
     : what[0] ?? ''
-  return `${hidden.size} hidden${list
-    ? `: ${list}`
+  return `${hidden.size} ${hidden.size === 1
+    ? 'page'
+    : 'pages'} hidden${list
+    ? ` because ${list}`
     : ''}`
 }
 
@@ -847,7 +904,7 @@ export function helpParts(help: string, resources: Resource[]): Array<{ text: st
 }
 
 /** Where a setting is shown: its topic page (for the panel-wide lists) or its own page. */
-export function settingPlace(resource: Resource, field: Field) {
+export function settingPlace(resource: Resource, field: Field, item?: number) {
   const topic = Object.entries(TOPICS)
     .find(([, t]) => t.parts.some(p => p.resource === resource.key && p.sections.includes(field.section ?? '')))?.[0]
   return {
@@ -856,7 +913,15 @@ export function settingPlace(resource: Resource, field: Field) {
       path: topic
         ? `/settings/topic/${topic}`
         : `/settings/${resource.key}`,
-      query: { find: field.label },
+      query: {
+        find: field.label,
+        field: field.key,
+        ...(item !== undefined && resource.count > 1
+          ? {
+              item: String(item),
+            }
+          : {}),
+      },
     },
   }
 }
@@ -865,13 +930,21 @@ export function settingPlace(resource: Resource, field: Field) {
  * ⌘K's order for what it found: those whose name has every word typed first, then the rest
  * (found by their options, help or place), each in the order they were found.
  */
-export function namesFirst<T extends { label?: string }>(query: string, items: T[]): T[] {
+export function namesFirst<T extends { label?: string, fieldName?: string, refText?: string, options?: string[] }>(query: string, items: T[]): T[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length)
     return items
+  const q = words.join(' ')
+  const exact = (i: T) => [
+    i.label,
+    i.fieldName,
+    i.refText,
+    ...(i.options ?? []),
+  ].some(s => s?.toLowerCase().split(/ \(|\)$/).includes(q))
   const named = (i: T) => words.every(w => i.label?.toLowerCase().includes(w))
   return [
-    ...items.filter(named),
-    ...items.filter(i => !named(i)),
+    ...items.filter(exact),
+    ...items.filter(i => !exact(i) && named(i)),
+    ...items.filter(i => !exact(i) && !named(i)),
   ]
 }

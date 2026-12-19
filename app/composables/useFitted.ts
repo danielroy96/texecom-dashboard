@@ -32,8 +32,8 @@ export function useFitted() {
   }
 
   /** Check once per sign-in, after the schema has loaded. */
-  async function check() {
-    if (checked || !schema.value)
+  async function check(force = false) {
+    if ((checked && !force) || !schema.value)
       return
     checked = true
     const out = new Set<string>()

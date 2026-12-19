@@ -1,5 +1,6 @@
 import type { FieldValue, Item, Resource, Values } from '~/utils/types'
-import { sameValue } from '~/utils/format'
+import { ApiError, explainError } from '~/utils/errors'
+import { applies, sameValue } from '~/utils/format'
 
 // Edits are staged, not sent: every change across the app collects here, the header shows how
 // many, and "Review and send" shows them side by side before anything reaches the panel. Each
@@ -10,6 +11,9 @@ export interface Change {
   resource: Resource
   number: number
   title: string
+  observed?: Values
+  dependencies?: Values
+  failure?: string
   before: Values
   after: Values
 }
@@ -20,6 +24,8 @@ export interface SendResult {
   message: string
 }
 
+const sending = ref(false)
+const progress = ref<Record<string, 'Waiting' | 'Sending' | 'Saved' | 'Failed'>>({})
 const changes = ref<Change[]>([])
 
 // Bumped after a send saves anything, so pages showing settings read them again.
@@ -55,6 +61,21 @@ function keyOf(resource: string, number: number) {
   return `${resource}/${number}`
 }
 
+export function conflicts(c: Change) {
+  return Object.keys(c.before).filter(k => c.observed && k in c.observed && !sameValue(c.observed[k], c.before[k]))
+}
+
+export function inactiveKeys(c: Change) {
+  const values = {
+    ...c.dependencies,
+    ...c.after,
+  }
+  return c.resource.fields.filter((f) => {
+    const condition = f.when ?? f.exclude_when
+    return f.key in c.after && condition && condition.field in values && !applies(f, values)
+  }).map(f => f.key)
+}
+
 export function useChanges() {
   const { api } = useApi()
   keep()
@@ -67,7 +88,11 @@ export function useChanges() {
 
   /** Stage a field's new value; staging the original value again drops it. */
   function stage(resource: Resource, item: Item, title: string, field: string, value: FieldValue) {
+    if (sending.value)
+      return
     let change = find(resource.key, item.number)
+    if (!change && sameValue(item.values[field], value))
+      return
     if (!change) {
       change = {
         resource,
@@ -78,12 +103,21 @@ export function useChanges() {
       }
       changes.value.push(change)
     }
+    change.dependencies = Object.fromEntries(resource.fields.flatMap((f) => {
+      const condition = f.when ?? f.exclude_when
+      return condition
+        ? [
+            [condition.field, item.values[condition.field]!],
+          ]
+        : []
+    }))
+    change.failure = undefined
     if (sameValue(item.values[field], value)) {
       delete change.after[field]
       delete change.before[field]
     }
     else {
-      change.before[field] = item.values[field]!
+      change.before[field] ??= item.values[field]!
       change.after[field] = value
     }
     if (!Object.keys(change.after).length)
@@ -98,11 +132,41 @@ export function useChanges() {
       : item.values[field]
   }
 
+  function effective(resource: string, item: Item): Values {
+    return {
+      ...item.values,
+      ...find(resource, item.number)?.after,
+    }
+  }
+
+  function resolveConflict(change: Change, key: string, keepMine: boolean) {
+    if (!change.observed || sending.value)
+      return
+    if (keepMine && !sameValue(change.after[key], change.observed[key])) {
+      change.before[key] = change.observed[key]!
+    }
+    else {
+      delete change.before[key]
+      delete change.after[key]
+    }
+    if (!Object.keys(change.after).length)
+      discard(change)
+    if (!conflicts(change).length) {
+      change.observed = undefined
+      change.failure = undefined
+    }
+    savedAt.value = Date.now()
+  }
+
   function discard(change?: Change) {
+    if (sending.value)
+      return
     changes.value = change
       ? changes.value.filter(c => c !== change)
       : []
   }
+
+  const blocked = computed(() => changes.value.some(c => conflicts(c).length || inactiveKeys(c).length))
 
   /** Whether a staged change touches a risky field: sending it needs confirmRisk. */
   const risky = computed(() => changes.value.some(c => Object.keys(c.after)
@@ -113,40 +177,69 @@ export function useChanges() {
    * confirmRisk accepts the risk of any risky setting among them (the service refuses otherwise).
    */
   async function send(confirmRisk = false): Promise<SendResult[]> {
+    if (sending.value || !changes.value.length || (risky.value && !confirmRisk) || blocked.value)
+      return []
     const results: SendResult[] = []
-    for (const change of [...changes.value]) {
-      try {
-        await api(`config/${change.resource.key}/${change.number}`, {
-          method: 'PATCH',
-          body: { values: change.after, expect: change.before, confirm_risk: confirmRisk },
-        })
-        results.push({ change, ok: true, message: 'Saved' })
-        discard(change)
-      }
-      catch (err) {
-        const status = err instanceof ApiError
-          ? err.status
-          : 0
-        const message = status === 409
-          ? 'Changed on the panel since you started editing. Review it again.'
-          : status === 423
-            ? 'The alarm is armed. Disarm it, then send again.'
-            : explainError(err)
-        results.push({ change, ok: false, message })
+    const queue = changes.value.map(change => ({
+      change,
+      key: keyOf(change.resource.key, change.number),
+      body: JSON.parse(JSON.stringify({ values: change.after, expect: change.before, confirm_risk: confirmRisk })),
+    }))
+    sending.value = true
+    progress.value = Object.fromEntries(queue.map(q => [q.key, 'Waiting']))
+    try {
+      for (const { change, key, body } of queue) {
+        if (!changes.value.includes(change))
+          break // signed out
+        progress.value[key] = 'Sending'
+        try {
+          await api(`config/${key}`, { method: 'PATCH', body })
+          progress.value[key] = 'Saved'
+          results.push({ change, ok: true, message: 'Saved' })
+          changes.value = changes.value.filter(c => c !== change)
+        }
+        catch (err) {
+          progress.value[key] = 'Failed'
+          const status = err instanceof ApiError
+            ? err.status
+            : 0
+          if (err instanceof ApiError && status === 409) {
+            const item = err.data.current as Item | undefined
+            if (item?.values) {
+              change.observed = Object.fromEntries(Object.keys(change.before).map(k => [k, item.values[k]!]))
+            }
+          }
+          const message = status === 409
+            ? 'The panel changed. Review the new values before sending again.'
+            : status === 423
+              ? 'The alarm is armed. Disarm it, then send again.'
+              : explainError(err)
+          change.failure = message
+          results.push({ change, ok: false, message })
+        }
       }
     }
-    if (results.some(r => r.ok))
-      savedAt.value = Date.now()
+    finally {
+      sending.value = false
+      if (results.some(r => r.ok || r.change.observed))
+        savedAt.value = Date.now()
+    }
     return results
   }
 
   return {
     changes,
+    sending,
+    progress,
+    effective,
+    blocked,
+    resolveConflict,
     count,
     risky,
     stage,
     current,
     discard,
+    clearOnSignOut: () => { changes.value = [] },
     send,
     find,
     savedAt,

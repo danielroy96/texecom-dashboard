@@ -7,6 +7,7 @@ import type { TableColumn } from '@nuxt/ui'
 
 export interface DiffRow {
   label: string
+  to?: DiffGroup['to']
   /** Its manual reference, shown small. */
   ref?: string
   before: string
@@ -53,8 +54,8 @@ const ui = {
   base: 'table-fixed',
   // A note's row sits with the row it belongs to: no line or gap between them.
   tbody: '[&>tr[data-expanded=true]]:border-b-0 [&>tr[data-expanded=true]+tr>td]:pt-0',
-  th: 'px-4 pt-2 pb-1 text-xs font-normal text-dimmed',
-  td: 'px-4 py-2 align-top whitespace-normal break-words',
+  th: 'whitespace-normal px-2 sm:px-4 pt-2 pb-1 text-xs font-normal text-dimmed',
+  td: 'px-2 sm:px-4 py-2 align-top whitespace-normal break-words',
 }
 </script>
 
@@ -68,7 +69,9 @@ const ui = {
       </div>
       <UTable :data="g.rows" :columns="columns" :expanded="risky(g.rows)" :ui="ui">
         <template #label-cell="{ row: { original: r } }">
-          {{ r.label }}
+          <slot name="setting" :row="r">
+            {{ r.label }}
+          </slot>
           <span v-if="r.ref" class="block text-xs text-dimmed">{{ r.ref }}</span>
         </template>
         <template #before-cell="{ row: { original: r } }">

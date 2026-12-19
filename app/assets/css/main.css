@@ -39,3 +39,22 @@ html {
     inset: 0 0 auto;
   }
 }
+
+/* Semantic foregrounds also need contrast on subtle badge and alert fills. */
+:root:not(.dark) {
+  --ui-primary: var(--color-blue-700);
+  --ui-secondary: var(--color-purple-800);
+  --ui-success: var(--color-green-800);
+  --ui-error: var(--color-red-800);
+  --ui-warning: var(--color-amber-900);
+  --ui-info: var(--color-blue-800);
+  --ui-text-dimmed: var(--color-slate-600);
+  --ui-text-muted: var(--color-slate-600);
+}
+:root.dark {
+  --ui-text-dimmed: var(--color-slate-400);
+  --ui-primary: var(--color-blue-300);
+  --ui-secondary: var(--color-purple-300);
+  --ui-error: var(--color-red-300);
+  --ui-warning: var(--color-amber-300);
+}

@@ -97,7 +97,10 @@ const confirming = ref<number | null>(null)
 const resetting = ref(false)
 const resetError = ref<string | null>(null)
 
+const live = useLivePanel()
 async function reset() {
+  if (!live.value)
+    return
   const area = confirming.value
   if (area === null)
     return
@@ -228,7 +231,7 @@ async function reset() {
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = null" />
-          <UButton color="primary" icon="i-lucide-rotate-ccw" label="Reset" :loading="resetting" @click="reset" />
+          <UButton color="primary" icon="i-lucide-rotate-ccw" label="Reset" :disabled="!live" :loading="resetting" @click="reset" />
         </div>
       </template>
     </UModal>

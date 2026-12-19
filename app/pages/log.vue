@@ -2,11 +2,11 @@
 import type { TableColumn } from '@nuxt/ui'
 import type { DateRange } from 'reka-ui'
 import type { Item, LogEntry, LogPage } from '~/utils/types'
-import { parseDate } from '@internationalized/date'
+import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
 
 // The panel's own stored logs (system, mandatory, alarm), newest first, searchable.
 
-const { log, state, schema } = usePanel()
+const { log, state, schema, info } = usePanel()
 const route = useRoute()
 const router = useRouter()
 
@@ -40,7 +40,7 @@ const search = ref('')
 const from = ref('')
 const to = ref('')
 const PAGE = 200
-
+let epoch = 0
 // The date range as the date picker takes it; from and to stay plain YYYY-MM-DD for the service.
 const range = computed<DateRange>({
   get: () => ({
@@ -57,25 +57,29 @@ const range = computed<DateRange>({
   },
 })
 
+function recentDays(days: number) {
+  const end = today(info.value?.time_zone || getLocalTimeZone())
+  range.value = {
+    start: end.subtract({ days: days - 1 }),
+    end,
+  }
+}
+
 const panelBusy = usePanelBusy(() => load())
 
-function take(page: LogPage, append: boolean) {
+function take(page: LogPage) {
   archive.value = page.archive
   readAt.value = page.read_at ?? null
   next.value = page.next ?? ''
   total.value = page.total ?? null
-  const got = page.ordered
+  entries.value = page.ordered
     ? page.entries
     : [...page.entries].sort((a, b) => b.panel_time.localeCompare(a.panel_time))
-  entries.value = append
-    ? [
-        ...entries.value,
-        ...got,
-      ]
-    : got
 }
 
 async function load(fresh = false) {
+  const request = ++epoch
+  loadingOlder.value = false
   loading.value = true
   try {
     const [page, users] = await Promise.all([
@@ -87,7 +91,9 @@ async function load(fresh = false) {
       }),
       api<{ items: Item[] }>('config/users'),
     ])
-    take(page, false)
+    if (request !== epoch)
+      return
+    take(page)
     // Names from the panel's user table: the live state only knows users seen since startup.
     userNames.value = Object.fromEntries(users.items.filter(u => u.values.name).map(u => [
       u.number,
@@ -97,33 +103,53 @@ async function load(fresh = false) {
     panelBusy.clear()
   }
   catch (err) {
+    if (request !== epoch)
+      return
     if (panelBusy.handle(err))
       error.value = null
     else
       error.value = (err as Error).message
   }
   finally {
-    loading.value = false
+    if (request === epoch)
+      loading.value = false
   }
 }
 
 async function loadOlder() {
-  if (!next.value)
+  if (!next.value || loadingOlder.value || loading.value)
     return
+  const request = epoch
   loadingOlder.value = true
+  const older: LogEntry[] = []
+  let cursor = next.value
   try {
-    take(await log(current.value, {
-      from: from.value,
-      to: to.value,
-      cursor: next.value,
-      limit: PAGE,
-    }), true)
+    do {
+      const page = await log(current.value, {
+        from: from.value,
+        to: to.value,
+        cursor,
+        limit: search.value ? 5000 : PAGE,
+      })
+      if (request !== epoch)
+        return
+      older.push(...page.entries)
+      cursor = page.next ?? ''
+    } while (search.value && cursor)
+    entries.value = [
+      ...entries.value,
+      ...older,
+    ]
+    next.value = cursor
+    error.value = null
   }
   catch (err) {
-    error.value = (err as Error).message
+    if (request === epoch)
+      error.value = (err as Error).message
   }
   finally {
-    loadingOlder.value = false
+    if (request === epoch)
+      loadingOlder.value = false
   }
 }
 
@@ -177,7 +203,7 @@ const rows = computed(() => entries.value.map(e => ({
 })))
 function matches(r: { event: string, detail: string, panel_time: string }) {
   const q = search.value.trim().toLowerCase()
-  return !q || `${r.event} ${r.detail} ${r.panel_time}`.toLowerCase().includes(q)
+  return !q || `${r.event} ${r.detail} ${r.panel_time} ${formatTime(r.panel_time, { seconds: true })}`.toLowerCase().includes(q)
 }
 const filtered = computed(() => rows.value.filter(matches))
 
@@ -221,6 +247,8 @@ function fromAppText(e: LogEntry) {
 
 /** Everything in the date range (every page, with the archive) that matches the search. */
 async function exportCsv() {
+  const request = epoch
+  const query = search.value
   exporting.value = true
   try {
     let all = entries.value
@@ -234,6 +262,8 @@ async function exportCsv() {
           cursor,
           limit: 5000,
         })
+        if (request !== epoch || query !== search.value)
+          throw new Error('The filters changed. Export again.')
         all.push(...page.entries)
         cursor = page.next ?? ''
       } while (cursor)
@@ -298,12 +328,23 @@ const readAtText = computed(() => readAt.value
     <template #filters>
       <UInput v-model="search" icon="i-lucide-search" placeholder="Search the log" class="w-56" aria-label="Search the log" />
       <template v-if="archive">
+        <UPopover>
+          <UButton icon="i-lucide-calendar" color="neutral" variant="outline" aria-label="Choose panel dates" />
+          <template #content>
+            <div class="p-3">
+              <div class="flex gap-2">
+                <UButton label="Today" variant="soft" @click="recentDays(1)" />
+                <UButton label="Last 7 days" variant="soft" @click="recentDays(7)" />
+              </div><UCalendar v-model="range" range />
+            </div>
+          </template>
+        </UPopover>
         <UInputDate v-model="range" range locale="en-GB" class="w-64" aria-label="Dates" />
         <UButton v-if="from || to" color="neutral" variant="ghost" size="sm" icon="i-lucide-x" label="All dates" @click="from = ''; to = ''" />
       </template>
     </template>
     <template #actions>
-      <UButton color="neutral" variant="outline" icon="i-lucide-download" label="Export" :loading="exporting" :disabled="!filtered.length" @click="exportCsv" />
+      <UButton color="neutral" variant="outline" icon="i-lucide-download" label="Export" :loading="exporting" :disabled="loading || (!next && !filtered.length)" @click="exportCsv" />
       <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
     </template>
 
@@ -334,14 +375,14 @@ const readAtText = computed(() => readAt.value
         <template #empty>
           <UEmpty
             :icon="error ? 'i-lucide-circle-x' : 'i-lucide-scroll-text'"
-            :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : search ? `No events match “${search}”` : 'No events'"
+            :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : search ? next ? `No matches in ${entries.length} loaded events` : `No events match “${search}”` : 'No events'"
             variant="naked"
           />
         </template>
       </UTable>
       <div v-if="next" class="flex items-center justify-center gap-3 border-t border-default p-3">
-        <span v-if="search" class="text-xs text-muted">The search covers the {{ entries.length }} loaded so far.</span>
-        <UButton color="neutral" variant="ghost" icon="i-lucide-chevrons-down" label="Load older" :loading="loadingOlder" @click="loadOlder" />
+        <span v-if="search" class="text-xs text-muted">Showing matches in {{ entries.length }} loaded events. Export covers all matching dates.</span>
+        <UButton color="neutral" variant="ghost" icon="i-lucide-chevrons-down" :label="search ? 'Search older events' : 'Load older'" :disabled="loading" :loading="loadingOlder" @click="loadOlder" />
       </div>
     </UCard>
   </PagePanel>

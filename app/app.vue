@@ -3,7 +3,7 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 
 const auth = useAuth()
 const panel = usePanel()
-const { discard, count } = useChanges()
+const { clearOnSignOut, count, savedAt } = useChanges()
 const fitted = useFitted()
 const reviewing = useReviewing()
 const route = useRoute()
@@ -26,10 +26,11 @@ watch(() => auth.status.value, (s) => {
     // Staged changes survive a reload (the sign-in is checked again first), but not a sign-out
     // or a refused sign-in.
     if (s === 'signed-out' || s === 'forbidden')
-      discard()
+      clearOnSignOut()
   }
 })
 
+watch(savedAt, () => void fitted.check(true))
 watch(() => panel.schema.value, s => s && void fitted.check(), { immediate: true })
 
 // What needs someone now, for the Overview's badge: areas in alarm, and the panel's faults and
@@ -143,8 +144,8 @@ const searchGroups = computed(() => {
           ? [
               {
                 label: fitted.showAll.value
-                  ? 'Hide settings for things not fitted'
-                  : 'Show settings for things not fitted',
+                  ? 'Hide unconfigured settings'
+                  : 'Show hidden settings',
                 icon: fitted.showAll.value ? 'i-lucide-eye-off' : 'i-lucide-eye',
                 onSelect: () => {
                   fitted.showAll.value = !fitted.showAll.value
@@ -165,12 +166,21 @@ const searchGroups = computed(() => {
       items: resources.flatMap(r => r.fields.filter(f => !f.detail).map((f) => {
         const place = settingPlace(r, f)
         return {
-          label: f.label,
-          suffix: [place.label, f.ref].filter(Boolean).join(' · '),
+          label: fieldLabel(f),
+          fieldName: f.label,
+          suffix: [
+            place.label,
+            fieldLabel(f) === f.label
+              ? f.section
+              : undefined,
+            f.ref,
+          ].filter(Boolean).join(' · '),
           icon: viewFor(r.key).icon,
           to: place.to,
           // Searched too (searchFuse), not shown.
           searchOptions: f.options?.map(o => o.label).join(' · '),
+          refText: f.ref,
+          options: f.options?.map(o => o.label),
           searchHelp: f.help,
         }
       })),
@@ -182,7 +192,12 @@ const searchGroups = computed(() => {
 // searched as well as each one's name and place.
 const searchFuse = {
   fuseOptions: {
-    keys: ['searchOptions', 'searchHelp'],
+    keys: [
+      'fieldName',
+      'searchOptions',
+      'searchHelp',
+      'refText',
+    ],
   },
   resultLimit: 50,
 }
@@ -264,7 +279,7 @@ const menu = computed(() => [
           <UDashboardSearchButton :collapsed="collapsed" label="Find a setting" class="mb-2" />
           <UNavigationMenu
             v-for="(group, i) in nav"
-            :key="i"
+            :key="`${i}-${i === 1 ? route.path : ''}`"
             :items="group"
             orientation="vertical"
             :collapsed="collapsed"
@@ -276,7 +291,7 @@ const menu = computed(() => [
             v-model="fitted.showAll.value"
             size="xs"
             class="mt-2 px-2.5"
-            label="Show settings for things not fitted"
+            label="Show hidden settings"
             :description="fitted.showAll.value ? undefined : notFittedNote(fitted.hidden.value)"
           />
         </template>

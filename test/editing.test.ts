@@ -1,0 +1,189 @@
+import type { AreaState, Field, Item, Resource } from '~/utils/types'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed, ref } from 'vue'
+import { toggleFlag, walkExclusion } from '~/utils/editing'
+import { ApiError } from '~/utils/errors'
+import { applies, fieldLabel, formatSchedule, namesFirst, settingPlace } from '~/utils/format'
+
+const field: Field = {
+  key: 'name',
+  kind: 'text',
+  label: 'Name',
+  size: 8,
+  status: 'verified',
+  writable: true,
+}
+const resource: Resource = {
+  key: 'zones',
+  label: 'Zones',
+  first: 1,
+  count: 64,
+  fields: [field],
+}
+const zone: Item = {
+  number: 9,
+  values: { name: 'Door' },
+}
+const api = vi.fn()
+vi.stubGlobal('ref', ref)
+vi.stubGlobal('computed', computed)
+vi.stubGlobal('useApi', () => ({ api }))
+const { useChanges } = await import('~/composables/useChanges')
+const drafts = useChanges()
+beforeEach(() => {
+  drafts.discard()
+  api.mockReset()
+})
+
+describe('passive activity checks', () => {
+  const safe: AreaState = { state: 'disarmed', ready: null, reset_required: null }
+  const z = { areas: 3, type: 1 }
+  it('requires a supported type and all assigned areas to be known and disarmed', () => {
+    const areas = { 1: safe, 2: safe }
+    expect(walkExclusion(z, areas, [1])).toBe('')
+    expect(walkExclusion(z, areas, [])).toBeTruthy()
+    expect(walkExclusion({ ...z, type: 9 }, areas, [1, 2, 3, 4])).toBeTruthy()
+    expect(walkExclusion({ ...z, areas: 0 }, areas, [1])).toBeTruthy()
+    expect(walkExclusion(z, { 1: safe }, [1])).toBeTruthy()
+    for (const state of [
+      null,
+      'armed_home',
+      'armed_away',
+      'arming',
+      'pending',
+      'triggered',
+    ]) {
+      expect(walkExclusion(z, {
+        1: safe,
+        2: { ...safe, state },
+      }, [1])).toBeTruthy()
+    }
+  })
+})
+
+describe('staged changes', () => {
+  it('edits mixed flags independently and restores earlier drafts in either order', () => {
+    const flags = {
+      ...resource,
+      fields: [
+        { ...field, key: 'flags', kind: 'bitmask' as const },
+      ],
+    }
+    const items = [
+      {
+        number: 9,
+        values: { flags: [] },
+      },
+      {
+        number: 10,
+        values: {
+          flags: [1],
+        },
+      },
+    ]
+    drafts.stage(flags, items[0]!, 'Door', 'flags', [3])
+    for (const rows of [
+      items,
+      [...items].reverse(),
+    ]) {
+      const initial = rows.map(i => drafts.effective('zones', i).flags!)
+      rows.forEach((i, n) => drafts.stage(flags, i, 'Zone', 'flags', toggleFlag(initial[n], 2, true)))
+      expect(drafts.current('zones', items[1]!, 'flags')).toEqual([1, 2])
+      rows.forEach((i, n) => drafts.stage(flags, i, 'Zone', 'flags', initial[n]!))
+      expect(drafts.count.value).toBe(1)
+      expect(drafts.current('zones', items[0]!, 'flags')).toEqual([3])
+      expect(drafts.current('zones', items[1]!, 'flags')).toEqual([1])
+    }
+  })
+  it('keeps the reviewed queue stable and retries only failures', async () => {
+    let finish!: () => void
+    api.mockReturnValueOnce(new Promise<void>((resolve) => {
+      finish = resolve
+    })).mockRejectedValueOnce(new ApiError(423, 'locked'))
+    for (const number of [9, 10, 11])
+      drafts.stage(resource, { ...zone, number }, 'Zone', 'name', 'New')
+    const pending = drafts.send()
+    drafts.discard(drafts.changes.value[1])
+    drafts.discard()
+    drafts.stage(resource, zone, 'Door', 'name', 'Later')
+    expect(await drafts.send()).toEqual([])
+    expect(drafts.count.value).toBe(3)
+    finish()
+    await pending
+    expect(api.mock.calls.map(c => c[0])).toEqual(['config/zones/9', 'config/zones/10', 'config/zones/11'])
+    expect(drafts.count.value).toBe(1)
+    expect(drafts.progress.value['zones/10']).toBe('Failed')
+    await drafts.send()
+    expect(api.mock.calls[3]?.[0]).toBe('config/zones/10')
+    expect(drafts.count.value).toBe(0)
+  })
+  it('requires a deliberate conflict decision before replacing expect', async () => {
+    drafts.stage(resource, zone, 'Door', 'name', 'Mine')
+    api.mockRejectedValueOnce(new ApiError(409, 'conflict', {
+      current: {
+        values: { name: 'Theirs' },
+      },
+    }))
+    await drafts.send()
+    expect(drafts.blocked.value).toBe(true)
+    await drafts.send()
+    expect(api).toHaveBeenCalledTimes(1)
+    drafts.resolveConflict(drafts.changes.value[0]!, 'name', true)
+    await drafts.send()
+    expect(api.mock.calls[1]?.[1].body.expect.name).toBe('Theirs')
+  })
+  it('blocks a hidden staged output and recognises keyswitch exclusions', () => {
+    const type = {
+      ...field,
+      key: 'area_type',
+      when: { field: 'group', equals: 2 },
+    }
+    const r = {
+      ...resource,
+      key: 'outputs',
+      fields: [
+        type,
+        { ...field, key: 'group' },
+      ],
+    }
+    const item = {
+      number: 2,
+      values: { group: 2, area_type: 4 },
+    }
+    drafts.stage(r, item, 'Output', 'area_type', 5)
+    drafts.stage(r, item, 'Output', 'group', 1)
+    expect(drafts.blocked.value).toBe(true)
+    drafts.stage(r, item, 'Output', 'group', 2)
+    expect(drafts.blocked.value).toBe(false)
+    expect(applies({
+      ...field,
+      exclude_when: {
+        field: 'type',
+        in: [15, 16],
+      },
+    }, { type: 15 })).toBe(false)
+  })
+})
+
+it('keeps period and item identity and prioritises manual terminology', () => {
+  expect([0, 905, 2359, 1265].map(formatSchedule)).toEqual([
+    '00:00',
+    '09:05',
+    '23:59',
+    'Invalid time (1265)',
+  ])
+  expect(fieldLabel({ ...field, label: 'On at', section: 'Period b' })).toBe('Period B · On at')
+  expect(settingPlace(resource, field, 9).to.query).toMatchObject({ field: 'name', item: '9' })
+  expect(namesFirst('On at', [
+    { label: 'Zone attributes' },
+    { label: 'Period A · On at', fieldName: 'On at' },
+    { label: 'Period B · On at', fieldName: 'On at' },
+  ]).slice(0, 2).map(i => i.label)).toEqual(['Period A · On at', 'Period B · On at'])
+  expect(namesFirst('Guard Access', [
+    { label: 'Access' },
+    {
+      label: 'Zone type',
+      options: ['Guard Access (Perimeter)'],
+    },
+  ])[0]?.label).toBe('Zone type')
+})

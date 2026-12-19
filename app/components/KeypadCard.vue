@@ -122,7 +122,8 @@ const indicators = computed(() => {
 })
 
 const busyError = computed(() => errorCode.value === 'udl_busy')
-const live = computed(() => !!screen.value && connected.value && !error.value && !paused.value)
+const panelLive = useLivePanel()
+const live = computed(() => panelLive.value && !!screen.value && connected.value && !error.value && !paused.value)
 const canPress = computed(() => live.value && current.value.keys)
 function keyTitle(name: string) {
   if (!current.value.keys)
@@ -189,6 +190,8 @@ const tryItems = computed(() => [
 ])
 
 const status = computed(() => {
+  if (!panelLive.value)
+    return { text: 'Last known', detail: 'Waiting for fresh panel status', colour: 'neutral' as const }
   if (paused.value)
     return { text: 'Paused', detail: 'Not reading the panel while this tab is in the background.', colour: 'neutral' as const }
   if (busyError.value)
@@ -197,7 +200,7 @@ const status = computed(() => {
     return { text: 'The keypad isn\'t answering', detail: error.value, colour: 'warning' as const }
   if (screen.value && connected.value) {
     return {
-      text: 'Live',
+      text: current.value.keys ? 'Live' : 'Read only',
       detail: current.value.keys
         ? 'Read from the panel every second while this page is open.'
         : `${current.value.label}'s screen, read from the panel every second while this page is open. Its keys can only be pressed on the keypad itself.`,
@@ -503,7 +506,7 @@ const ledUnlit: Record<string, Record<string, string>> = {
             <button
               type="button"
               :disabled="!canPress"
-              :aria-label="k.name"
+              :aria-label="k.letters ? `${k.name}${k.letters}` : `Keypad ${k.name}`"
               class="flex items-center justify-center rounded-md transition-[filter] enabled:cursor-pointer enabled:hover:brightness-95 enabled:active:brightness-85 disabled:cursor-not-allowed disabled:opacity-55"
               :class="pressing === (k.key ?? k.label) ? 'brightness-85' : ''"
               :style="{ ...keyStyle, gridColumn: k.col, gridRow: `${k.row} / span 1`, gap: '0.8cqw' }"

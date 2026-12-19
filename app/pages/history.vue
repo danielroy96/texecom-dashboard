@@ -10,6 +10,7 @@ const { api } = useApi()
 const { info, schema } = usePanel()
 const toast = useToast()
 const snapshots = ref<Snapshot[]>([])
+const live = useLivePanel()
 const selected = ref<number | null>(null)
 const diff = ref<SnapshotDiff | null>(null)
 const loading = ref(false)
@@ -119,7 +120,9 @@ function writeChanges(w: WriteEntry) {
   return Object.entries(w.values).map(([k, v]) => {
     const f = field(w.resource, k)
     return {
-      label: f?.label ?? k,
+      label: f
+        ? fieldLabel(f)
+        : k,
       old: f
         ? formatValue(f, v.old)
         : String(v.old),
@@ -285,7 +288,9 @@ const groups = computed(() => {
     }
     const f = field(c.resource, c.field)
     g.rows.push({
-      label: f?.label ?? c.field,
+      label: f
+        ? fieldLabel(f)
+        : c.field,
       ref: f?.ref,
       before: f
         ? formatValue(f, c.old)
@@ -414,6 +419,7 @@ async function exportWintex() {
         />
         <UListbox
           v-else
+          aria-label="Settings snapshots"
           :model-value="selected ?? undefined"
           :items="snapshotItems"
           value-key="value"
@@ -442,7 +448,7 @@ async function exportWintex() {
                     color="neutral"
                     variant="outline"
                     icon="i-lucide-archive-restore"
-                    label="Put back…"
+                    label="Compare and restore…"
                     :to="`/backups?snapshot=${selected}`"
                   />
                 </UTooltip>
@@ -595,7 +601,7 @@ async function exportWintex() {
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirmingGroup = null" />
-          <UButton color="primary" icon="i-lucide-undo-2" label="Undo the restore" @click="undoGroup" />
+          <UButton color="primary" icon="i-lucide-undo-2" label="Undo the restore" :disabled="!live" @click="undoGroup" />
         </div>
       </template>
     </UModal>
@@ -626,7 +632,7 @@ async function exportWintex() {
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = null" />
-          <UButton color="primary" icon="i-lucide-undo-2" label="Undo" @click="undo" />
+          <UButton color="primary" icon="i-lucide-undo-2" label="Undo" :disabled="!live" @click="undo" />
         </div>
       </template>
     </UModal>

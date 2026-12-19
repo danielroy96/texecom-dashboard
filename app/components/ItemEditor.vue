@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Field, Item, Resource, Values } from '~/utils/types'
+import type { Field, Item, Resource } from '~/utils/types'
 
 // Every field of one item (a zone, a user...), in the manual's sections, editable where the
 // service allows. Edits go to the staged changes, not the panel.
@@ -10,9 +10,18 @@ const props = defineProps<{
   filter?: string
   /** Only these sections (a topic page's part of a panel-wide list). */
   only?: string[]
+  onlyChanged?: boolean
 }>()
-const { stage, current } = useChanges()
-const { clipboard, copy, canPaste, paste } = useCopy()
+const emit = defineEmits<{ clear: [] }>()
+const route = useRoute()
+const exact = computed(() => props.filter && props.filter === route.query.find
+  ? route.query.field
+  : undefined)
+const { stage, current, effective } = useChanges()
+const { clipboard, copy, canPaste, paste, preview } = useCopy()
+const previewOpen = ref(false)
+const plan = computed(() => preview(props.resource, props.item))
+const changedOnly = ref(false)
 const toast = useToast()
 const title = computed(() => itemTitle(props.resource, props.item.number, props.item.values))
 // Copying only helps when there's another one to paste onto.
@@ -24,6 +33,7 @@ function doCopy() {
 }
 
 function doPaste() {
+  previewOpen.value = false
   const n = paste(props.resource, props.item, title.value)
   toast.add(n
     ? {
@@ -42,17 +52,15 @@ const mixed = computed(() => props.resource.fields.some(f => f.status === 'verif
   && props.resource.fields.some(f => f.status !== 'verified'))
 // The values with this item's staged changes, so a field that depends on another (an output's
 // type on its group) follows the change before it's sent.
-const staged = computed(() => Object.fromEntries(props.resource.fields
-  .map(f => [
-    f.key,
-    current(props.resource.key, props.item, f.key),
-  ])) as Values)
+const staged = computed(() => effective(props.resource.key, props.item))
 // A user's code has its own control (UserCode, in the code's place), which stays current after a
 // change.
 const isUserCode = (f: Field) => props.resource.key === 'users' && f.key === 'code'
 const shownFields = computed(() => props.resource.fields
   .filter(f => !props.only || props.only.includes(f.section ?? ''))
-  .filter(f => applies(f, staged.value) && matches(f, props.filter ?? '')))
+  .filter(f => applies(f, staged.value) && (exact.value
+    ? exact.value === f.key
+    : matches(f, props.filter ?? '')) && (!(props.onlyChanged || changedOnly.value) || !sameValue(staged.value[f.key], props.item.values[f.key]))))
 // Fields few people need (a record of what the keypad was last told) go under More, unless
 // they're what was searched for. A section whose settings share one manual reference (Zone setup
 // (5.1)) shows it once, by its heading, unless it only repeats the heading.
@@ -76,6 +84,23 @@ const details = computed(() => props.filter
 
 // Presets (user types) for items that can take them: every field they set must be writable.
 // The engineer and master users keep theirs (users 0 and 1).
+const sectionID = (name: string) => `section-${props.resource.key}-${encodeURIComponent(name)}`
+function jump(name: string) {
+  document.getElementById(sectionID(name))?.scrollIntoView({ block: 'start' })
+}
+const reason = computed(() => {
+  const field = props.resource.fields.find(f => f.key === exact.value)
+  if (field?.exclude_when)
+    return 'Keyswitch attributes have different meanings. Check them at the keypad.'
+  const w = field?.when
+  const f = props.resource.fields.find(f => f.key === w?.field)
+  return f && w
+    ? `Requires ${f.label} · ${formatValue(f, w.equals)}. Current value · ${formatValue(f, staged.value[f.key])}.`
+    : undefined
+})
+watch(() => props.filter, () => {
+  changedOnly.value = false
+})
 const presets = computed(() => (props.resource.presets ?? []).filter(p => !(props.resource.key === 'users' && props.item.number <= 1)
   && Object.keys(p.values).every(k => props.resource.fields.some(f => f.key === k && f.writable))))
 const presetMatch = computed(() => presets.value.find(p => Object.entries(p.values).every(([k, v]) => sameValue(staged.value[k], v)))?.name)
@@ -84,7 +109,7 @@ const presetItems = computed(() => presets.value.map(p => ({ label: p.name, desc
 // options it sets.
 const blocks = computed(() => {
   const list: Array<{ key: string, group?: typeof groups.value[number] }> = groups.value.map(g => ({ key: `group-${g.name}`, group: g }))
-  if (presets.value.length && !props.filter) {
+  if (presets.value.length && !props.filter && !changedOnly.value) {
     const keys = new Set(presets.value.flatMap(p => Object.keys(p.values)))
     const at = list.findIndex(b => b.group?.fields.some(f => keys.has(f.key)))
     list.splice(at < 0
@@ -103,7 +128,26 @@ function applyPreset(name: string | undefined) {
 </script>
 
 <template>
-  <div class="space-y-8">
+  <div v-if="resource.key === 'holidays'">
+    <HolidayEditor :item="item" :resource="resource" />
+  </div>
+  <div v-else class="space-y-8">
+    <div v-if="!filter && resource.fields.length > 8" class="flex flex-wrap items-center gap-2">
+      <USwitch v-if="!only" v-model="changedOnly" label="Changed only" size="sm" />
+      <UButton v-for="g in groups.filter(g => g.name && groups.length > 2)" :key="g.name" size="xs" variant="soft" :label="g.name" @click="jump(g.name)" />
+    </div>
+    <UButton v-if="filter" label="Show all settings" variant="outline" @click="emit('clear')" />
+    <UModal v-model:open="previewOpen" :title="`Paste settings into ${title}`" description="Includes all applicable copied settings, even when a filter is active.">
+      <template #body>
+        <DiffList v-if="plan.length" :groups="[{ key: 'preview', title, rows: plan.map(p => ({ label: fieldLabel(p.field), before: formatValue(p.field, p.before), after: formatValue(p.field, p.value), risk: p.field.risk })) }]" before-label="Current draft" after-label="After paste" />
+        <p v-else>
+          These settings already match.
+        </p>
+      </template>
+      <template #footer>
+        <UButton :disabled="!plan.length" label="Stage these changes" @click="doPaste" />
+      </template>
+    </UModal>
     <div v-if="anyWritable" class="flex flex-wrap justify-end gap-2">
       <UTooltip text="Copy this one's settings (not its name) to paste onto another">
         <UButton
@@ -122,7 +166,7 @@ function applyPreset(name: string | undefined) {
           variant="outline"
           icon="i-lucide-clipboard-paste"
           :label="`Paste from ${clipboard?.title}`"
-          @click="doPaste"
+          @click="previewOpen = true"
         />
       </UTooltip>
     </div>
@@ -143,7 +187,7 @@ function applyPreset(name: string | undefined) {
           @update:model-value="v => applyPreset(v as string)"
         />
       </section>
-      <section v-else class="space-y-5">
+      <section v-else :id="sectionID(block.group.name)" class="scroll-mt-4 space-y-5">
         <h3 v-if="block.group.name && (groups.length > 1 || only)" class="flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
           {{ block.group.name }}
           <span v-if="block.group.shownRef" class="text-xs font-normal text-dimmed">{{ block.group.shownRef }}</span>
@@ -156,6 +200,7 @@ function applyPreset(name: string | undefined) {
             :value="current(resource.key, item, field.key)"
             :original="item.values[field.key]"
             :values="staged"
+            :saved-summary="field.key === 'function' || (resource.key === 'users' && field.key === 'type')"
             :show-status="mixed"
             :hide-ref="!!block.group.ref && (groups.length > 1 || !!only)"
             @change="v => stage(resource, item, title, field.key, v)"
@@ -163,9 +208,8 @@ function applyPreset(name: string | undefined) {
         </template>
       </section>
     </template>
-    <UCollapsible v-if="details.length" class="space-y-4">
-      <UButton color="neutral" variant="link" size="xs" trailing-icon="i-lucide-chevron-down" label="More" class="p-0" />
-      <template #content>
+    <UAccordion v-if="details.length" :items="[{ label: 'More details' }]">
+      <template #body>
         <div class="space-y-5 pt-2">
           <FieldControl
             v-for="field in details"
@@ -178,15 +222,16 @@ function applyPreset(name: string | undefined) {
           />
         </div>
       </template>
-    </UCollapsible>
+    </UAccordion>
     <p v-if="anyWritable && !filter" class="text-xs text-muted">
-      Back to factory settings: compare with Wintex's default file in
-      <NuxtLink to="/backups" class="text-primary">Backup and restore</NuxtLink>, then put back just what you choose.
+      Compare with Wintex’s factory defaults in
+      <NuxtLink to="/backups" class="text-primary">Backup and restore</NuxtLink>, then restore only the settings you choose.
     </p>
     <UEmpty
       v-if="!groups.length && !details.length"
       icon="i-lucide-search-x"
-      :title="`No settings match “${filter}”`"
+      :title="changedOnly ? 'No changes in this section' : exact ? `“${filter}” does not apply to this item` : `No settings match “${filter}”`"
+      :description="exact ? reason : undefined"
       variant="naked"
     />
   </div>

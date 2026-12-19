@@ -7,6 +7,7 @@ const { info, state } = usePanel()
 const { omittable, load, setOmitted, explain } = useOmit()
 const toast = useToast()
 
+const live = useLivePanel()
 const control = computed(() => !!info.value?.controls?.control)
 watch(control, (on) => {
   if (on)
@@ -26,7 +27,7 @@ function disarmed(z: Zone) {
     .every(([, a]) => a.state === 'disarmed')
 }
 function canOmit(z: Zone) {
-  return control.value && !!omittable.value?.has(z.n) && disarmed(z)
+  return live.value && control.value && !!omittable.value?.has(z.n) && disarmed(z)
 }
 
 // ------------------------------------------------------------------ the code
@@ -49,7 +50,7 @@ function start(z: Zone) {
 
 async function submit() {
   const t = target.value
-  if (!t || !/^\d{4,6}$/.test(code.value))
+  if (!live.value || !t || !/^\d{4,6}$/.test(code.value))
     return
   busy.value = true
   error.value = null
@@ -85,7 +86,7 @@ async function submit() {
       </div>
     </template>
     <div class="grid gap-2 sm:grid-cols-2">
-      <div v-for="z in zones" :key="z.n" class="flex items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
+      <div v-for="z in zones" :id="`zone-${z.n}`" :key="z.n" tabindex="-1" class="flex items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
         <div class="min-w-0 flex-1">
           <UTooltip :text="z.name || `Zone ${z.n}`">
             <p class="truncate text-sm font-medium">
@@ -144,7 +145,7 @@ async function submit() {
             :icon="target?.omit ? 'i-lucide-eye-off' : 'i-lucide-eye'"
             :label="target?.omit ? 'Omit' : 'Reinstate'"
             :loading="busy"
-            :disabled="code.length < 4 || lockout.left.value > 0"
+            :disabled="!live || code.length < 4 || lockout.left.value > 0"
             @click="submit"
           />
         </div>

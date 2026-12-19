@@ -6,7 +6,9 @@ import type { TableColumn } from '@nuxt/ui'
 // live zone events. Finish to see what was missed, and print the result. The last result is
 // kept in this browser.
 
-const { state, recent, streaming } = usePanel()
+const { state, recent, schema, refresh } = usePanel()
+const live = useLivePanel()
+const checking = ref(false)
 
 interface Tick {
   zone: number
@@ -25,22 +27,23 @@ interface Result {
 
 const STORAGE_KEY = 'texecom-dashboard:walk-test'
 
-/** Zone types a walk can set off: entry/exit, interior and perimeter. */
-const WALKABLE = new Set([1, 2, 3, 4])
-
 const zones = computed(() => Object.entries(state.value?.zones ?? {})
   .map(([n, z]) => ({
     zone: Number(n),
     name: z.name || `Zone ${n}`,
-    type: z.type,
+    reason: walkExclusion(z, state.value!.areas, schema.value?.walk_types ?? []),
     type_name: z.type_name,
   }))
   .sort((a, b) => a.zone - b.zone))
 
 const chosen = ref<number[]>([])
-watch(zones, (list) => {
-  if (!chosen.value.length)
-    chosen.value = list.filter(z => WALKABLE.has(z.type)).map(z => z.zone)
+const eligible = computed(() => zones.value.filter(z => !z.reason).map(z => z.zone))
+let initialised = false
+watch(eligible, (list) => {
+  if (!initialised && list.length) {
+    initialised = true
+    chosen.value = list
+  }
 }, { immediate: true })
 
 function toggle(zone: number, on: boolean) {
@@ -69,9 +72,19 @@ onMounted(() => {
   }
 })
 
-function start() {
+const ready = computed(() => live.value && !!chosen.value.length && chosen.value.every(n => eligible.value.includes(n)))
+const selection = ref<Result['zones']>([])
+async function start() {
+  if (!ready.value || checking.value)
+    return
+  checking.value = true
+  await refresh()
+  checking.value = false
+  if (!ready.value)
+    return
+  selection.value = zones.value.filter(z => chosen.value.includes(z.zone)).map(({ zone, name, type_name }) => ({ zone, name, type_name }))
   ticks.value = {}
-  dropped.value = !streaming.value
+  dropped.value = false
   startedAt.value = new Date()
   result.value = null
   running.value = true
@@ -89,9 +102,18 @@ watch(() => recent.value[0], (ev) => {
         count: 1,
       }
 })
-watch(streaming, (up) => {
-  if (running.value && !up)
+watch(ready, (ok) => {
+  if (ok)
+    return
+  if (running.value) {
     dropped.value = true
+    finish()
+  }
+  chosen.value = chosen.value.filter(n => eligible.value.includes(n))
+}, { flush: 'sync' })
+watch(eligible, (list) => {
+  if (!running.value)
+    chosen.value = chosen.value.filter(n => list.includes(n))
 })
 
 function finish() {
@@ -99,7 +121,7 @@ function finish() {
   result.value = {
     started: startedAt.value!.toISOString(),
     finished: new Date().toISOString(),
-    zones: zones.value.filter(z => chosen.value.includes(z.zone)).map(({ zone, name, type_name }) => ({ zone, name, type_name })),
+    zones: selection.value,
     ticks: Object.values(ticks.value),
     dropped: dropped.value,
   }
@@ -129,7 +151,7 @@ const resultColumns: TableColumn<Result['zones'][number]>[] = [
   { id: 'zone', header: 'Zone' },
   {
     id: 'tick',
-    header: 'Active at',
+    header: 'Activity detected',
     meta: {
       class: { th: 'text-right', td: 'text-right whitespace-nowrap tabular-nums' },
     },
@@ -138,7 +160,12 @@ const resultColumns: TableColumn<Result['zones'][number]>[] = [
 function printResult() {
   window.print()
 }
-const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getTime() - new Date(r.started).getTime()) / 60_000))
+function duration(r: Result) {
+  const seconds = Math.round((Date.parse(r.finished) - Date.parse(r.started)) / 1000)
+  return seconds < 60
+    ? `${seconds} s`
+    : `${Math.floor(seconds / 60)} min ${seconds % 60} s`
+}
 </script>
 
 <template>
@@ -147,27 +174,21 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
     title="Walk test"
     icon="i-lucide-footprints"
     narrow
-    description="Walk past every detector and open every door and window. Each zone ticks as the panel reports it active. Nothing sounds and nothing is armed: this only listens. (The panel's own walk test, which beeps at the keypads, is separate.)"
+    description="This check records live zone activity. Normal alarm operation continues. For the panel’s own test, use Walk Test at the keypad."
   >
-    <UAlert
-      v-if="running && dropped"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-unplug"
-      title="The live connection dropped during the test"
-      description="A zone active while it was down won't have ticked. Walk past anything still unticked again."
-    />
+    <UAlert v-if="!live" color="warning" title="Waiting for current area and zone status" />
+    <UAlert v-if="result?.dropped" color="warning" title="Listening interrupted" description="The connection or zone eligibility changed. Activity may have been missed." />
 
     <UCard v-if="!running">
       <template #header>
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="font-semibold text-highlighted">
             Zones to walk <span class="font-normal text-muted tabular-nums">· {{ chosen.length }} of {{ zones.length }}</span>
           </h2>
-          <div class="flex items-center gap-1">
-            <UButton size="sm" color="neutral" variant="ghost" label="All" @click="chosen = zones.map(z => z.zone)" />
-            <UButton size="sm" color="neutral" variant="ghost" label="None" @click="chosen = []" />
-            <UButton icon="i-lucide-play" label="Start" :disabled="!chosen.length || !state" @click="start" />
+          <div class="flex flex-wrap items-center gap-1">
+            <UButton size="sm" color="neutral" variant="ghost" label="All eligible" :disabled="!live || checking" @click="chosen = [...eligible]" />
+            <UButton size="sm" color="neutral" variant="ghost" label="None" @click="initialised = true; chosen = []" />
+            <UButton icon="i-lucide-play" label="Start listening" :loading="checking" :disabled="!ready" @click="start" />
           </div>
         </div>
       </template>
@@ -180,13 +201,14 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
           :key="z.zone"
           :model-value="chosen.includes(z.zone)"
           :label="z.name"
-          :description="`Zone ${z.zone} · ${z.type_name}`"
+          :description="[`Zone ${z.zone} · ${z.type_name}`, z.reason].filter(Boolean).join(' · ')"
+          :disabled="!live || checking || !!z.reason"
           @update:model-value="v => toggle(z.zone, !!v)"
         />
       </div>
       <template #footer>
         <p class="text-xs text-muted">
-          Entry/exit, interior and perimeter zones are picked to start with; 24-hour, fire and the like can't be walked.
+          Only eligible detectors in disarmed areas are included. Listening stops if the connection or area status changes.
         </p>
       </template>
     </UCard>
@@ -199,7 +221,7 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
             <span class="font-normal text-muted tabular-nums">· {{ elapsed }}</span>
           </h2>
           <div class="flex items-center gap-2">
-            <UBadge :color="streaming ? 'success' : 'warning'" variant="subtle" :label="streaming ? 'Listening' : 'Reconnecting'" />
+            <UBadge :color="live ? 'success' : 'warning'" variant="subtle" :label="live ? 'Listening' : 'Reconnecting'" />
             <UButton color="neutral" icon="i-lucide-square" label="Finish" @click="finish" />
           </div>
         </div>
@@ -209,7 +231,7 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
         <div
           v-for="z in walking"
           :key="z.zone"
-          class="flex items-center justify-between gap-2 rounded-md px-3 py-2 transition-colors"
+          class="flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 transition-colors"
           :class="ticks[z.zone] ? 'bg-success/10' : 'bg-elevated/50'"
         >
           <div class="min-w-0">
@@ -234,10 +256,10 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="font-semibold text-highlighted">
-              Walk test: {{ missed.length ? `${missed.length} missed` : 'every zone passed' }}
+              Walk test: {{ missed.length ? `No activity recorded for ${missed.length}` : 'activity detected in every selected zone' }}
             </h2>
             <p class="text-xs text-muted">
-              {{ day(result.started) }}, {{ minutes(result) }} min, {{ passed.length }} of {{ result.zones.length }} zones
+              {{ day(result.started) }}, {{ duration(result) }}, {{ passed.length }} of {{ result.zones.length }} zones
             </p>
           </div>
           <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-printer" label="Print" class="print:hidden" @click="printResult" />
@@ -249,11 +271,11 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
           color="warning"
           variant="subtle"
           icon="i-lucide-circle-x"
-          :title="`Didn't trigger: ${missed.map(z => z.name).join(', ')}`"
-          description="Walk past it again. If it still doesn't trigger, check the detector's LED, its battery (wireless) or its wiring."
+          :title="`No activity recorded for ${missed.map(z => z.name).join(', ')}`"
+          description="Missing activity alone does not confirm a detector fault."
         />
         <p v-if="result.dropped" class="text-warning">
-          The live connection dropped during this test: a missed zone may have triggered unseen.
+          Listening was interrupted. Some activity may be missing.
         </p>
         <UTable :data="result.zones" :columns="resultColumns" :ui="{ td: 'py-1.5', th: 'py-1.5' }">
           <template #zone-cell="{ row: { original: z } }">
@@ -265,7 +287,7 @@ const minutes = (r: Result) => Math.max(1, Math.round((new Date(r.finished).getT
               <UIcon name="i-lucide-circle-check" class="size-4" />
             </span>
             <span v-else class="inline-flex items-center gap-1 text-warning">
-              Missed
+              No activity recorded
               <UIcon name="i-lucide-circle-x" class="size-4" />
             </span>
           </template>

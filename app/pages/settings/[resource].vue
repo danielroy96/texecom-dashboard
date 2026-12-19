@@ -3,6 +3,7 @@ import type { TableColumn } from '@nuxt/ui'
 import type { Column } from '@tanstack/vue-table'
 import type { Item, Resource } from '~/utils/types'
 import { getGroupedRowModel } from '@tanstack/vue-table'
+import { useMediaQuery } from '@vueuse/core'
 
 // One kind of setting (zones, users...), built from the service's schema: a table of every
 // item, and an editor for the one you pick. A panel-wide list (System timers...) has one item,
@@ -16,7 +17,7 @@ const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
 const UIcon = resolveComponent('UIcon')
 const { api } = useApi()
-const { current, find, savedAt } = useChanges()
+const { current, find, savedAt, effective } = useChanges()
 
 const resource = computed<Resource | undefined>(() => schema.value?.resources.find(r => r.key === route.params.resource))
 const view = computed(() => viewFor(String(route.params.resource)))
@@ -28,17 +29,19 @@ const selected = ref<Item | null>(null)
 const single = computed(() => resource.value?.count === 1)
 
 // Rows ticked for editing together (the table's own row selection, by item number).
+const table = useTemplateRef('table')
 const rowSelection = ref<Record<string, boolean>>({})
 const ticked = computed(() => Object.keys(rowSelection.value).filter(k => rowSelection.value[k]).map(Number))
+const hiddenSelections = computed(() => ticked.value.length - (table.value?.tableApi.getFilteredSelectedRowModel().flatRows.filter(row => !row.getIsGrouped()).length ?? 0))
 const tickedItems = computed(() => items.value.filter(i => ticked.value.includes(i.number)))
 const bulkOpen = ref(false)
 
-const canEdit = computed(() => !!resource.value?.fields.some(f => f.writable && f.kind !== 'text' && f.kind !== 'secret'))
+const canEdit = computed(() => resource.value?.key !== 'holidays' && !!resource.value?.fields.some(f => f.writable && f.kind !== 'text' && f.kind !== 'secret'))
 // "Add a user": the first one not in use, opened for editing.
 const free = computed(() => {
   const inUse = view.value.inUse
   return view.value.add && inUse && resource.value?.fields.some(f => f.writable)
-    ? items.value.find(i => !inUse(i.values) && !(resource.value?.key === 'users' && i.number <= 1))
+    ? items.value.find(i => !inUse(i.values) && !find(resource.value!.key, i.number) && (resource.value?.key !== 'users' || i.available === true))
     : undefined
 })
 
@@ -63,12 +66,24 @@ const NARROW_HIDDEN: Record<string, string[]> = {
   zones: ['wiring', 'chime'],
   users: ['keyfob'],
 }
+const compact = useMediaQuery('(max-width: 1100px)')
+const userColumns = ref<Record<string, boolean>>({})
 const columnVisibility = ref<Record<string, boolean>>({})
-watch(() => resource.value?.key, (key) => {
-  const narrow = !window.matchMedia('(min-width: 1024px)').matches
-  columnVisibility.value = narrow
-    ? Object.fromEntries((NARROW_HIDDEN[key ?? ''] ?? []).map(k => [k, false]))
-    : {}
+watch(() => resource.value?.key, () => {
+  userColumns.value = {}
+})
+watch([
+  () => resource.value?.key,
+  compact,
+  userColumns,
+], ([key]) => {
+  const narrow = compact.value
+  columnVisibility.value = {
+    ...(narrow
+      ? Object.fromEntries((NARROW_HIDDEN[key ?? ''] ?? []).map(k => [k, false]))
+      : {}),
+    ...userColumns.value,
+  }
 }, { immediate: true })
 
 async function load(fresh = false) {
@@ -108,23 +123,43 @@ function clearFind() {
   findSetting.value = ''
   if (route.query.find) {
     void router.replace({
-      query: { ...route.query, find: undefined },
+      query: { ...route.query, find: undefined, field: undefined },
     })
   }
 }
 
 // An area's options (kept per option, as lists of areas) get a tab on the area's own page.
 const hasAreaOptions = computed(() => !!schema.value?.resources.some(r => r.key === 'area_options'))
-const shown = computed(() => {
+type TableItem = Item & { searchValues?: Item['values'], liveLabel?: string }
+const shown = computed<TableItem[]>(() => {
   const inUse = view.value.inUse
-  return onlyInUse.value && inUse
-    ? items.value.filter(i => inUse(i.values))
+  // TanStack caches accessor values per row. Rebuild the search index when a draft
+  // or a live zone label changes while a filter is active.
+  const visible = onlyInUse.value && inUse
+    ? items.value.filter(i => inUse(i.values) || !!find(resource.value!.key, i.number))
     : items.value
+  if (!search.value || !resource.value)
+    return visible
+  const r = resource.value
+  return visible.map((i) => {
+    const draft = find(r.key, i.number)
+    const z = r.key === 'zones' && state.value?.zones[String(i.number)]
+    return {
+      ...i,
+      searchValues: {
+        ...i.values,
+        ...draft?.after,
+      },
+      liveLabel: z
+        ? zoneLiveBadge(z).label
+        : undefined,
+    }
+  })
 })
 
 // Banks of items (outputs: Panel output 1, Digi output 3...) are grouped by bank.
 const bankOf = (r: Resource, n: number) => r.names?.[n - r.first]?.replace(/\s*\d+$/, '')
-const grouped = computed(() => !!resource.value?.names)
+const grouped = computed(() => resource.value?.key === 'outputs' && !!resource.value.names)
 const grouping = computed(() => grouped.value
   ? ['bank']
   : [])
@@ -188,20 +223,27 @@ const columns = computed<TableColumn<Item>[]>(() => {
     header,
   })).filter(c => !!c.field).map(({ field: f, header }) => ({
     id: f!.key,
-    accessorFn: (i: Item) => applies(f!, i.values)
-      ? formatValue(f!, current(r.key, i, f!.key))
-      : '',
+    accessorFn: (i: TableItem) => {
+      const values = i.searchValues ?? effective(r.key, i)
+      if (applies(f!, values))
+        return formatValue(f!, values[f!.key])
+      return f!.key === 'wiring' && values.wireless
+        ? 'Wireless'
+        : ''
+    },
     header: sortHeader(header),
     cell: ({ row }: { row: any }) => {
       if (row.getIsGrouped())
         return ''
-      if (!applies(f!, row.original.values)) {
+      if (!applies(f!, effective(r.key, row.original))) {
         return f!.key === 'wiring' && row.original.values.wireless === true
           ? 'Wireless'
           : '—'
       }
       const shownValue = formatValue(f!, current(r.key, row.original, f!.key))
       const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
+      if ((f!.key === 'function' || (r.key === 'users' && f!.key === 'type')) && find(r.key, row.original.number))
+        return `${shownValue} (on panel)`
       return staged
         ? h('span', { class: 'inline-flex items-center gap-1.5' }, [
             shownValue,
@@ -227,6 +269,14 @@ const columns = computed<TableColumn<Item>[]>(() => {
     fieldColumns.splice(fieldColumns.findIndex(c => c.id === 'name') + 1, 0, {
       id: 'live',
       header: 'Now',
+      accessorFn: (i: TableItem) => {
+        if (i.liveLabel)
+          return i.liveLabel
+        const z = state.value?.zones[String(i.number)]
+        return z
+          ? zoneLiveBadge(z).label
+          : ''
+      },
       enableSorting: false,
       cell: ({ row }: { row: any }) => {
         const z = state.value?.zones[String(row.original.number)]
@@ -279,7 +329,11 @@ const columns = computed<TableColumn<Item>[]>(() => {
       ? {
           id: 'item',
           accessorFn: (i: Item) => itemTitle(r, i.number, i.values),
-          header: 'Output',
+          header: r.key === 'zone_reports'
+            ? 'Zone type'
+            : r.key === 'event_reports'
+              ? 'Event'
+              : 'Output',
           cell: ({ row }: { row: any }) => row.getIsGrouped()
             ? bankLabel(row)
             : itemTitle(r, row.original.number, row.original.values),
@@ -315,7 +369,9 @@ const columns = computed<TableColumn<Item>[]>(() => {
       enableHiding: false,
       cell: ({ row }: { row: any }) => row.getIsGrouped()
         ? ''
-        : h(UIcon, { name: 'i-lucide-chevron-right', class: 'size-4 text-dimmed' }),
+        : find(r.key, row.original.number)
+          ? h(UBadge, { label: 'Pending', color: 'warning', variant: 'subtle' })
+          : h(UIcon, { name: 'i-lucide-chevron-right', class: 'size-4 text-dimmed' }),
       meta: {
         class: { td: 'w-8' },
       },
@@ -330,22 +386,46 @@ const columnItems = computed(() => [
       label: header,
       type: 'checkbox' as const,
       checked: columnVisibility.value[key] !== false,
-      onUpdateChecked: (v: boolean) => (columnVisibility.value = { ...columnVisibility.value, [key]: v }),
+      onUpdateChecked: (v: boolean) => (userColumns.value = { ...userColumns.value, [key]: v }),
       onSelect: (e: Event) => e.preventDefault(),
     })),
+])
+
+const moreItems = computed(() => [
+  { label: 'Columns', icon: 'i-lucide-columns-3', children: columnItems.value },
+  {
+    label: 'Read again',
+    icon: 'i-lucide-refresh-cw',
+    disabled: loading.value,
+    onSelect: () => void load(true),
+  },
 ])
 
 const editorOpen = computed({
   get: () => !!selected.value,
   set: (v) => {
-    if (!v)
+    if (!v) {
       selected.value = null
+      if (route.query.item) {
+        void router.replace({
+          query: { ...route.query, item: undefined },
+        })
+      }
+    }
   },
 })
 function open(_e: Event, row: { original: Item, getIsGrouped: () => boolean }) {
   if (!row.getIsGrouped())
     selected.value = row.original
 }
+watch([
+  items,
+  () => route.query.item,
+  () => route.query.field,
+], () => {
+  if (route.query.item)
+    selected.value = items.value.find(i => i.number === Number(route.query.item)) ?? null
+})
 const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
 </script>
 
@@ -387,12 +467,23 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
         <UButton color="neutral" variant="ghost" label="Clear" @click="rowSelection = {}" />
       </template>
       <UButton v-else-if="free" icon="i-lucide-plus" :label="view.add" @click="selected = free" />
-      <UDropdownMenu v-if="!single && columnItems[0]?.length" :items="columnItems" :content="{ align: 'end' }">
-        <UButton color="neutral" variant="outline" icon="i-lucide-columns-3" label="Columns" />
+      <UDropdownMenu v-if="compact && !single && columnItems[0]?.length" :items="moreItems" :content="{ align: 'end' }">
+        <UButton color="neutral" variant="outline" icon="i-lucide-ellipsis" label="More" aria-label="More table actions" />
       </UDropdownMenu>
-      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
+      <template v-else>
+        <UDropdownMenu v-if="!single && columnItems[0]?.length" :items="columnItems" :content="{ align: 'end' }">
+          <UButton color="neutral" variant="outline" icon="i-lucide-columns-3" label="Columns" />
+        </UDropdownMenu>
+        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
+      </template>
     </template>
 
+    <div v-if="view.add && resource" class="flex flex-wrap gap-2">
+      <UButton
+        v-for="draft in items.filter(i => find(resource!.key, i.number))" :key="draft.number" variant="subtle"
+        :label="`Continue ${itemTitle(resource, draft.number, effective(resource.key, draft))}`" @click="selected = draft"
+      />
+    </div>
     <UEmpty v-if="!resource" :loading="!schema" icon="i-lucide-settings" :title="schema ? 'No such setting' : 'Loading…'" />
     <template v-else>
       <UAlert
@@ -436,11 +527,12 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
             variant="naked"
           />
         </div>
-        <ItemEditor v-else :resource="resource" :item="items[0]" :filter="findSetting" />
+        <ItemEditor v-else :resource="resource" :item="items[0]" :filter="findSetting" @clear="clearFind" />
       </UCard>
 
       <UCard v-else :ui="{ body: 'p-0 sm:p-0' }">
         <UTable
+          ref="table"
           v-model:row-selection="rowSelection"
           v-model:global-filter="search"
           v-model:column-visibility="columnVisibility"
@@ -461,7 +553,7 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
           <template #empty>
             <UEmpty
               :icon="error ? 'i-lucide-circle-x' : panelBusy.busy.value ? 'i-lucide-hourglass' : 'i-lucide-inbox'"
-              :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : search ? `No ${noun} match “${search}”` : `No ${noun} ${view.inUse && onlyInUse ? (view.inUseLabel ?? 'in use').toLowerCase() : ''}`"
+              :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : search ? `No ${noun} match “${search}”` : view.empty && onlyInUse ? view.empty : `No ${noun}`"
               :actions="view.inUse && onlyInUse && !search && !loading ? [{ label: 'Show all', color: 'neutral', variant: 'outline', onClick: () => { onlyInUse = false } }] : undefined"
               variant="naked"
             />
@@ -472,18 +564,18 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
       <USlideover
         v-model:open="bulkOpen"
         :title="`${tickedItems.length} ${noun} together`"
-        description="Changes are staged until you review and send them."
+        :description="resource.key === 'users' ? 'Settings are staged. Code changes take effect immediately.' : 'Changes are staged until you review and send them.'"
         :ui="{ content: 'sm:max-w-xl' }"
       >
         <template #body>
-          <BulkEditor v-if="bulkOpen" :resource="resource" :items="tickedItems" />
+          <BulkEditor v-if="bulkOpen" :resource="resource" :items="tickedItems" :hidden="hiddenSelections" />
         </template>
       </USlideover>
 
       <USlideover
         v-model:open="editorOpen"
         :title="selected ? itemTitle(resource, selected.number, selected.values) : ''"
-        description="Changes are staged until you review and send them."
+        :description="resource.key === 'users' ? 'Settings are staged. Code changes take effect immediately.' : 'Changes are staged until you review and send them.'"
         :ui="{ content: 'sm:max-w-xl' }"
       >
         <template #body>
@@ -493,13 +585,13 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
             variant="link"
           >
             <template #area>
-              <ItemEditor :resource="resource" :item="selected" :filter="findSetting" class="pt-4" />
+              <ItemEditor :resource="resource" :item="selected" :filter="findSetting" class="pt-4" @clear="clearFind" />
             </template>
             <template #options>
               <AreaOptions :area="selected.number" class="pt-4" />
             </template>
           </UTabs>
-          <ItemEditor v-else-if="selected" :resource="resource" :item="selected" :filter="findSetting" />
+          <ItemEditor v-else-if="selected" :resource="resource" :item="selected" :filter="findSetting" @clear="clearFind" />
         </template>
       </USlideover>
     </template>

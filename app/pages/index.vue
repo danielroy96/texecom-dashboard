@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import type { PanelEvent } from '~/utils/types'
+import { useLocalStorage } from '@vueuse/core'
 
 const { info, state, recent, streaming } = usePanel()
 
+const live = useLivePanel()
+const keypadOpen = useLocalStorage('texecom-show-keypad', true)
+const attention = computed(() => Object.entries(state.value?.zones ?? {}).filter(([,z]) => z.active || z.bypassed || z.fault || z.masked || z.condition === 'tamper' || z.condition === 'short'))
+function showZone(n: string) {
+  document.getElementById(`zone-${n}`)?.focus()
+}
 // The sidebar's name for the page (the Panel card shows the model).
 useHead({ title: 'Overview · Texecom Dashboard' })
 
@@ -83,7 +90,15 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
 
         <AreaControls />
 
-        <KeypadCard />
+        <div v-if="attention.length" class="flex flex-wrap gap-2">
+          <UButton v-for="[n, z] in attention" :key="n" :label="`${z.name || `Zone ${n}`} · ${zoneLiveBadge(z).label}`" variant="subtle" color="neutral" @click="showZone(n)" />
+        </div>
+        <UCollapsible v-model:open="keypadOpen">
+          <UButton variant="ghost" icon="i-lucide-keyboard" :label="keypadOpen ? 'Hide keypad' : 'Show keypad'" :trailing-icon="keypadOpen ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" />
+          <template #content>
+            <KeypadCard />
+          </template>
+        </UCollapsible>
 
         <ZonesCard />
       </div>
@@ -111,7 +126,8 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
                 Mains
               </dt>
               <dd>
-                <UBadge :color="conditions?.mains === false ? 'error' : 'success'" variant="subtle" :label="conditions?.mains === false ? 'Off: on battery' : 'On'" />
+                <UBadge v-if="conditions?.mains == null" color="neutral" label="Unknown" />
+                <UBadge v-else :color="conditions?.mains === false ? 'error' : 'success'" variant="subtle" :label="conditions?.mains === false ? 'Off: on battery' : 'On'" />
               </dd>
             </div>
             <div v-if="state.power" class="flex justify-between gap-2">
@@ -144,7 +160,7 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
               <h2 class="font-semibold text-highlighted">
                 Live
               </h2>
-              <UBadge :color="streaming ? 'success' : 'neutral'" variant="subtle" :label="streaming ? 'Connected' : 'Reconnecting'" />
+              <UBadge :color="live ? 'success' : 'neutral'" variant="subtle" :label="live ? 'Connected' : streaming ? 'Last known' : 'Reconnecting'" />
             </div>
           </template>
           <UEmpty

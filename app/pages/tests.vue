@@ -48,6 +48,7 @@ const enabled = computed(() => data.value?.enabled ?? info.value?.controls?.test
 
 // ------------------------------------------------------------------ starting
 
+const live = useLivePanel()
 const choosing = ref<SystemTest | null>(null)
 const seconds = ref(30)
 const outputs = ref<number[]>([])
@@ -55,6 +56,10 @@ const here = ref(false)
 const busy = ref(false)
 const startError = ref<string | null>(null)
 const now = useNow()
+
+// Panel output 1 drives the bell: choosing it is like the bell test.
+const outsideNow = computed(() => !!choosing.value?.outside
+  && (choosing.value.key !== 'panel_outputs' || outputs.value.includes(1)))
 
 function choose(t: SystemTest) {
   choosing.value = t
@@ -78,7 +83,7 @@ function explain(err: unknown): string {
 
 async function startTest() {
   const t = choosing.value
-  if (!t || (t.outputs && !outputs.value.length))
+  if (!live.value || (outsideNow.value && !here.value) || !t || (t.outputs && !outputs.value.length))
     return
   busy.value = true
   startError.value = null
@@ -204,10 +209,6 @@ function toggleOutput(n: number, on: boolean | 'indeterminate') {
       ]
     : outputs.value.filter(o => o !== n)
 }
-
-// Panel output 1 drives the bell: choosing it is like the bell test.
-const outsideNow = computed(() => !!choosing.value?.outside
-  && (choosing.value.key !== 'panel_outputs' || outputs.value.includes(1)))
 
 function durations(t: SystemTest) {
   return [
@@ -357,13 +358,19 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="font-semibold text-highlighted">
-              {{ running.label }} running
+              {{ running.label }} · {{ live && !error ? 'Running' : 'Last reported running' }}
             </h2>
             <p class="text-sm text-muted">
               <template v-if="detail(running)">
                 {{ detail(running) }}.
               </template>
-              {{ startedText }} Stops by itself in {{ remaining }}.
+              {{ startedText }}
+              <template v-if="live && !error && remaining !== '0:00'">
+                Automatic stop in {{ remaining }}.
+              </template>
+              <template v-else>
+                Stop unconfirmed. Check the panel.
+              </template>
             </p>
           </div>
           <UButton color="error" size="lg" icon="i-lucide-square" label="Stop" :loading="stopping" @click="stopTest" />
@@ -402,7 +409,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
             variant="outline"
             icon="i-lucide-play"
             label="Start"
-            :disabled="!enabled || !!running"
+            :aria-label="`Start ${t.label}`" :disabled="!live || !enabled || !!running"
             @click="choose(t)"
           />
         </li>
@@ -479,7 +486,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
       <template #body>
         <form v-if="choosing" class="space-y-3" @submit.prevent="startTest">
           <UAlert
-            v-if="choosing.outside || choosing.outputs"
+            v-if="choosing.loud || choosing.outside || choosing.outputs"
             color="warning"
             variant="subtle"
             :icon="choosing.outside ? 'i-lucide-megaphone' : 'i-lucide-zap'"
@@ -499,7 +506,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
           <UFormField label="Run for">
             <USelect v-model="seconds" :items="durations(choosing)" class="w-full" />
           </UFormField>
-          <UCheckbox v-if="outsideNow" v-model="here" label="I know this is heard outside, by the neighbours too." />
+          <UCheckbox v-if="outsideNow" v-model="here" :label="choosing.key === 'strobe' ? 'I understand the strobe will be visible outside' : 'I understand the external bell will be audible outside'" />
           <UAlert
             v-if="startError"
             color="error"
@@ -517,7 +524,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
             icon="i-lucide-play"
             label="Start"
             :loading="busy"
-            :disabled="(outsideNow && !here) || (!!choosing?.outputs && !outputs.length)"
+            :disabled="!live || (outsideNow && !here) || (!!choosing?.outputs && !outputs.length)"
             @click="startTest"
           />
         </div>

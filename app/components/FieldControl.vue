@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Field, FieldValue, Values } from '~/utils/types'
+import { Time } from '@internationalized/date'
 
 // One setting, as the control that suits its kind. Fields the service can't write (not yet
 // checked on the panel, or writes off) show their value read-only, with why. Risky ones say what
@@ -8,11 +9,13 @@ import type { Field, FieldValue, Values } from '~/utils/types'
 
 const props = defineProps<{
   field: Field
+  mixed?: boolean
   value: FieldValue | undefined
   original: FieldValue | undefined
   /** The item's values with its staged changes, for settings that depend on another of its own. */
   values?: Values
   /** Mark unconfirmed fields (when the page mixes them with confirmed ones). */
+  savedSummary?: boolean
   showStatus?: boolean
   /** Leave the manual reference out (its section heading shows it). */
   hideRef?: boolean
@@ -51,7 +54,7 @@ const bitmaskItems = computed(() => props.field.options?.map(o => ({
   description: props.field.option_help?.[String(o.value)],
 })) ?? [])
 // What the chosen option does, for a list of choices.
-const chosenHelp = computed(() => props.field.kind === 'enum'
+const chosenHelp = computed(() => !props.mixed && props.field.kind === 'enum'
   ? props.field.option_help?.[String(props.value)]
   : undefined)
 
@@ -112,18 +115,26 @@ const CHIPS: Record<string, number[]> = {
 const chips = computed(() => (CHIPS[props.field.unit ?? ''] ?? [])
   .filter(v => (props.field.min ?? 0) <= v && v <= (props.field.max ?? Infinity)))
 const bitmaskValue = computed(() => ((props.value as number[] | undefined) ?? []).map(String))
+const schedule = computed(() => {
+  const v = Number(props.value)
+  return props.mixed || formatSchedule(v).startsWith('Invalid')
+    ? undefined
+    : new Time(Math.floor(v / 100), v % 100)
+})
 const textLength = computed(() => String(props.value ?? '').length)
 </script>
 
 <template>
   <UFormField
     :label="field.label"
-    :class="unused ? 'opacity-70' : ''"
+    :error="field.unit === 'hhmm' && !mixed && !schedule ? 'Enter a valid 24-hour time' : undefined"
     :hint="field.kind === 'text' && field.writable ? `${textLength}/${field.size}` : undefined"
   >
     <template #label>
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
         {{ field.label }}
+        <UBadge v-if="savedSummary" color="neutral" variant="subtle" label="On panel" />
+        <UBadge v-if="mixed" color="neutral" label="Mixed values" />
         <UBadge v-if="changed" color="warning" variant="subtle" size="sm" label="Changed" />
         <UTooltip v-if="showStatus && field.status === 'inferred'" text="Where this lives in the panel's memory hasn't been checked yet, so it's read-only">
           <UBadge color="neutral" variant="subtle" size="sm" icon="i-lucide-flask-conical" label="Unconfirmed" />
@@ -134,7 +145,7 @@ const textLength = computed(() => String(props.value ?? '').length)
         <UTooltip v-if="field.writable && field.risk" :text="field.risk">
           <UBadge color="warning" variant="outline" size="sm" icon="i-lucide-triangle-alert" label="Risky" />
         </UTooltip>
-        <UTooltip v-if="shownRef" text="Its name and number in the installation manual and the keypad's programming menu">
+        <UTooltip v-if="shownRef" :text="shownRef.includes('Wintex') ? 'Wintex reference' : 'Manual section or keypad menu reference'">
           <span class="text-xs font-normal text-dimmed">{{ shownRef }}</span>
         </UTooltip>
       </span>
@@ -178,7 +189,7 @@ const textLength = computed(() => String(props.value ?? '').length)
     <template v-else-if="field.kind === 'enum'">
       <USelectMenu
         v-if="searchable"
-        :model-value="value as number"
+        :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
         :items="options"
         value-key="value"
         :search-input="{ placeholder: 'Search' }"
@@ -187,16 +198,20 @@ const textLength = computed(() => String(props.value ?? '').length)
       />
       <USelect
         v-else
-        :model-value="value as number"
+        :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
         :items="options"
         class="w-full"
         @update:model-value="v => emit('change', v as number)"
       />
     </template>
+    <UInputTime
+      v-else-if="field.unit === 'hhmm'" :model-value="schedule" :hour-cycle="24" granularity="minute" locale="en-GB"
+      :aria-label="fieldLabel(field)" @update:model-value="v => v && 'hour' in v && emit('change', v.hour * 100 + v.minute)"
+    />
     <div v-else-if="field.kind === 'int'" class="flex flex-wrap items-center gap-2">
       <UFieldGroup>
         <UInputNumber
-          :model-value="value as number"
+          :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
           :min="field.min"
           :max="field.max"
           class="w-36"
@@ -209,13 +224,14 @@ const textLength = computed(() => String(props.value ?? '').length)
           v-for="c in chips"
           :key="c"
           size="xs"
-          :color="value === c ? 'primary' : 'neutral'"
-          :variant="value === c ? 'soft' : 'outline'"
+          :color="!mixed && value === c ? 'primary' : 'neutral'"
+          :variant="!mixed && value === c ? 'soft' : 'outline'"
           :label="`${c} ${field.unit}`"
           @click="emit('change', c)"
         />
       </div>
     </div>
+    <USelect v-else-if="field.kind === 'bool' && mixed" placeholder="Mixed values" :items="['Yes', 'No']" @update:model-value="v => emit('change', v === 'Yes')" />
     <USwitch
       v-else-if="field.kind === 'bool'"
       :model-value="value as boolean"
@@ -228,6 +244,9 @@ const textLength = computed(() => String(props.value ?? '').length)
       orientation="horizontal"
       @update:model-value="v => emit('change', (v as string[]).map(Number))"
     />
+    <ULink v-if="field.key === 'attributes_2'" to="/tests" class="text-sm text-primary">
+      View area soak tests
+    </ULink>
     <p v-if="chosenHelp" class="mt-1.5 text-xs text-muted">
       {{ chosenHelp }}
     </p>
@@ -236,7 +255,7 @@ const textLength = computed(() => String(props.value ?? '').length)
       <UButton size="xs" color="neutral" variant="link" icon="i-lucide-undo-2" label="Undo" class="p-0" @click="emit('change', original as FieldValue)" />
     </p>
     <UAlert
-      v-if="changed && field.writable && field.risk"
+      v-if="field.writable && field.risk"
       class="mt-2"
       color="warning"
       variant="subtle"

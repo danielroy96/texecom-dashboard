@@ -22,7 +22,10 @@ function clean(v: unknown) {
 const empty = computed(() => !(line1.value + line2.value).trim())
 const clearing = ref(false)
 
+const live = useLivePanel()
 async function send(clear = false) {
+  if (!live.value)
+    return
   if (empty.value && !clear)
     return
   busy.value = true
@@ -98,8 +101,8 @@ async function send(clear = false) {
         </p>
         <div class="flex shrink-0 gap-2">
           <UButton color="neutral" variant="ghost" size="sm" label="Cancel" @click="open = false" />
-          <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-eraser" label="Clear" :loading="busy && clearing" :disabled="busy" @click="send(true)" />
-          <UButton type="submit" color="primary" size="sm" icon="i-lucide-send" label="Show" :loading="busy && !clearing" :disabled="empty || busy" />
+          <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-eraser" label="Clear" :loading="busy && clearing" :disabled="!live || busy" @click="send(true)" />
+          <UButton type="submit" color="primary" size="sm" icon="i-lucide-send" label="Show" :loading="busy && !clearing" :disabled="!live || empty || busy" />
         </div>
       </div>
     </form>
