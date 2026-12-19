@@ -45,6 +45,11 @@ const options = computed(() => props.field.options?.map(o => ({
   label: optionLabel(o),
   value: o.value,
 })) ?? [])
+// Two options can start with the same words. Show the full choice even on a narrow screen.
+const optionUI = {
+  value: 'whitespace-normal text-start wrap-anywhere',
+  itemLabel: 'whitespace-normal wrap-anywhere',
+}
 // Long lists (zone types, output types) get a search.
 const searchable = computed(() => options.value.length > 8)
 // UCheckboxGroup works in strings; the gateway in numbers.
@@ -153,7 +158,7 @@ const textLength = computed(() => String(props.value ?? '').length)
     <template v-if="field.help" #description>
       <span>
         <template v-for="(p, i) in helpShown" :key="i">
-          <ULink v-if="p.link" :to="settingPlace(p.link.resource, p.link.field).to" class="text-primary underline-offset-2 hover:underline">{{ p.text }}</ULink>
+          <ULink v-if="p.link" :to="settingPlace(p.link.resource, p.link.field).to" class="text-primary underline underline-offset-2">{{ p.text }}</ULink>
           <template v-else>{{ p.text }}</template>
         </template>
       </span>
@@ -170,7 +175,7 @@ const textLength = computed(() => String(props.value ?? '').length)
     <p v-if="unused" class="mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
       <UIcon name="i-lucide-info" class="size-3.5 shrink-0" />
       {{ unused.text }}
-      <ULink v-if="unused.link" :to="unused.link.to" class="text-primary">
+      <ULink v-if="unused.link" :to="unused.link.to" class="text-primary underline underline-offset-2">
         {{ unused.link.label }}
       </ULink>
     </p>
@@ -191,6 +196,7 @@ const textLength = computed(() => String(props.value ?? '').length)
         v-if="searchable"
         :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
         :items="options"
+        :ui="optionUI"
         value-key="value"
         :search-input="{ placeholder: 'Search' }"
         class="w-full"
@@ -200,6 +206,7 @@ const textLength = computed(() => String(props.value ?? '').length)
         v-else
         :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
         :items="options"
+        :ui="optionUI"
         class="w-full"
         @update:model-value="v => emit('change', v as number)"
       />
@@ -208,7 +215,7 @@ const textLength = computed(() => String(props.value ?? '').length)
       v-else-if="field.unit === 'hhmm'" :model-value="schedule" :hour-cycle="24" granularity="minute" locale="en-GB"
       :aria-label="fieldLabel(field)" @update:model-value="v => v && 'hour' in v && emit('change', v.hour * 100 + v.minute)"
     />
-    <div v-else-if="field.kind === 'int'" class="flex flex-wrap items-center gap-2">
+    <div v-else-if="field.kind === 'int'" class="@container/timer flex flex-wrap items-center gap-2">
       <UFieldGroup>
         <UInputNumber
           :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
@@ -226,9 +233,11 @@ const textLength = computed(() => String(props.value ?? '').length)
           size="xs"
           :color="!mixed && value === c ? 'primary' : 'neutral'"
           :variant="!mixed && value === c ? 'soft' : 'outline'"
-          :label="`${c} ${field.unit}`"
+          class="min-w-8 justify-center"
           @click="emit('change', c)"
-        />
+        >
+          <span>{{ c }}<span class="sr-only @min-[26rem]/timer:not-sr-only">{{ ` ${field.unit}` }}</span></span>
+        </UButton>
       </div>
     </div>
     <USelect v-else-if="field.kind === 'bool' && mixed" placeholder="Mixed values" :items="['Yes', 'No']" @update:model-value="v => emit('change', v === 'Yes')" />

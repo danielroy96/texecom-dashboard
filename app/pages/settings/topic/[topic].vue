@@ -76,11 +76,11 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
     :description="topic?.description"
   >
     <template v-if="topic" #filters>
-      <USwitch v-if="!filter" v-model="onlyChanged" label="Changed only" />
-      <UInput v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="w-56" aria-label="Find a setting" />
+      <UInput v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="min-w-0 max-w-64 flex-[1_1_8rem]" aria-label="Find a setting" />
+      <USwitch v-if="!filter" v-model="onlyChanged" label="Changed only" class="shrink-0 @max-[22rem]/panel:order-last @max-[22rem]/panel:basis-full" />
     </template>
     <template v-if="topic" #actions>
-      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
+      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="load(true)" />
     </template>
 
     <UEmpty v-if="!topic" icon="i-lucide-settings" title="No such setting" />
@@ -97,11 +97,14 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
 
       <UCard v-for="part in shownParts" :key="part.resource.key" class="max-w-3xl">
         <template #header>
-          <div class="flex items-baseline justify-between gap-2">
-            <span class="text-xs text-muted">From {{ part.resource.label }}, as on the keypad</span>
-            <ULink :to="`/settings/${part.resource.key}`" class="text-xs text-primary">
-              All of {{ part.resource.label }}
-            </ULink>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-semibold text-highlighted">
+              {{ part.resource.label }}
+            </h2>
+            <UButton
+              :to="`/settings/${part.resource.key}`" size="sm" variant="ghost" color="neutral"
+              class="-me-2" label="View all" :aria-label="`View all ${part.resource.label}`" trailing-icon="i-lucide-arrow-right"
+            />
           </div>
         </template>
         <div v-if="!items[part.resource.key]">

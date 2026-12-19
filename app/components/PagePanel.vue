@@ -85,7 +85,14 @@ const offline = computed(() => !!info.value && !info.value.link)
           />
         </template>
       </UDashboardNavbar>
-      <UDashboardToolbar v-if="$slots.filters" :ui="{ root: 'flex-wrap overflow-visible py-2', left: 'flex-wrap min-w-0', right: 'flex-wrap' }">
+      <UDashboardToolbar
+        v-if="$slots.filters"
+        :ui="{
+          root: 'flex-wrap justify-start gap-2 overflow-visible py-2',
+          left: 'contents',
+          right: 'ms-auto max-w-full flex-wrap justify-end gap-2',
+        }"
+      >
         <template #left>
           <slot name="filters" />
         </template>

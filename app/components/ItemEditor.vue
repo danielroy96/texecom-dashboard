@@ -82,12 +82,12 @@ const details = computed(() => props.filter
   ? []
   : shownFields.value.filter(f => f.detail))
 
-// Presets (user types) for items that can take them: every field they set must be writable.
-// The engineer and master users keep theirs (users 0 and 1).
 const sectionID = (name: string) => `section-${props.resource.key}-${encodeURIComponent(name)}`
-function jump(name: string) {
-  document.getElementById(sectionID(name))?.scrollIntoView({ block: 'start' })
-}
+const sectionLinks = computed(() => groups.value.filter(g => g.name).map(g => ({
+  label: g.name,
+  target: sectionID(g.name),
+})))
+const showChangedOnly = computed(() => !props.only && props.resource.fields.length > 8)
 const reason = computed(() => {
   const field = props.resource.fields.find(f => f.key === exact.value)
   if (field?.exclude_when)
@@ -101,6 +101,7 @@ const reason = computed(() => {
 watch(() => props.filter, () => {
   changedOnly.value = false
 })
+// Presets apply only when every field is writable. Engineer and master users keep theirs.
 const presets = computed(() => (props.resource.presets ?? []).filter(p => !(props.resource.key === 'users' && props.item.number <= 1)
   && Object.keys(p.values).every(k => props.resource.fields.some(f => f.key === k && f.writable))))
 const presetMatch = computed(() => presets.value.find(p => Object.entries(p.values).every(([k, v]) => sameValue(staged.value[k], v)))?.name)
@@ -131,12 +132,33 @@ function applyPreset(name: string | undefined) {
   <div v-if="resource.key === 'holidays'">
     <HolidayEditor :item="item" :resource="resource" />
   </div>
-  <div v-else class="space-y-8">
-    <div v-if="!filter && resource.fields.length > 8" class="flex flex-wrap items-center gap-2">
-      <USwitch v-if="!only" v-model="changedOnly" label="Changed only" size="sm" />
-      <UButton v-for="g in groups.filter(g => g.name && groups.length > 2)" :key="g.name" size="xs" variant="soft" :label="g.name" @click="jump(g.name)" />
+  <div v-else class="@container/editor space-y-6">
+    <div v-if="filter || showChangedOnly || sectionLinks.length > 2 || anyWritable" class="flex flex-wrap items-center gap-2">
+      <UButton v-if="filter" label="Show all settings" size="sm" variant="outline" @click="emit('clear')" />
+      <template v-else>
+        <USwitch v-if="showChangedOnly" v-model="changedOnly" label="Changed only" size="sm" />
+        <JumpMenu v-if="sectionLinks.length > 2" :links="sectionLinks">
+          <UButton size="sm" color="neutral" variant="outline" label="Sections" trailing-icon="i-lucide-chevron-down" />
+        </JumpMenu>
+      </template>
+      <div v-if="anyWritable" class="ms-auto flex max-w-full flex-wrap justify-end gap-2">
+        <UTooltip text="Copy settings to another item. Names aren't copied.">
+          <UButton
+            size="sm" color="neutral" variant="outline" icon="i-lucide-copy"
+            label="Copy settings" aria-label="Copy settings" :ui="{ label: 'hidden @sm/editor:inline' }"
+            @click="doCopy"
+          />
+        </UTooltip>
+        <UTooltip v-if="canPaste(resource, item)" text="Review the copied settings before staging them">
+          <UButton
+            size="sm" color="neutral" variant="outline" icon="i-lucide-clipboard-paste"
+            class="min-w-0 max-w-full" :ui="{ label: 'text-start whitespace-normal wrap-anywhere' }"
+            :label="`Paste from ${clipboard?.title}`"
+            @click="previewOpen = true"
+          />
+        </UTooltip>
+      </div>
     </div>
-    <UButton v-if="filter" label="Show all settings" variant="outline" @click="emit('clear')" />
     <UModal v-model:open="previewOpen" :title="`Paste settings into ${title}`" description="Includes all applicable copied settings, even when a filter is active.">
       <template #body>
         <DiffList v-if="plan.length" :groups="[{ key: 'preview', title, rows: plan.map(p => ({ label: fieldLabel(p.field), before: formatValue(p.field, p.before), after: formatValue(p.field, p.value), risk: p.field.risk })) }]" before-label="Current draft" after-label="After paste" />
@@ -148,28 +170,6 @@ function applyPreset(name: string | undefined) {
         <UButton :disabled="!plan.length" label="Stage these changes" @click="doPaste" />
       </template>
     </UModal>
-    <div v-if="anyWritable" class="flex flex-wrap justify-end gap-2">
-      <UTooltip text="Copy this one's settings (not its name) to paste onto another">
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-copy"
-          label="Copy settings"
-          @click="doCopy"
-        />
-      </UTooltip>
-      <UTooltip v-if="canPaste(resource, item)" text="Stage the copied settings here, for review before sending">
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-clipboard-paste"
-          :label="`Paste from ${clipboard?.title}`"
-          @click="previewOpen = true"
-        />
-      </UTooltip>
-    </div>
     <template v-for="block in blocks" :key="block.key">
       <section v-if="!block.group" class="space-y-2">
         <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
@@ -187,7 +187,7 @@ function applyPreset(name: string | undefined) {
           @update:model-value="v => applyPreset(v as string)"
         />
       </section>
-      <section v-else :id="sectionID(block.group.name)" class="scroll-mt-4 space-y-5">
+      <section v-else :id="sectionID(block.group.name)" tabindex="-1" class="scroll-mt-4 space-y-5">
         <h3 v-if="block.group.name && (groups.length > 1 || only)" class="flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
           {{ block.group.name }}
           <span v-if="block.group.shownRef" class="text-xs font-normal text-dimmed">{{ block.group.shownRef }}</span>
@@ -225,7 +225,7 @@ function applyPreset(name: string | undefined) {
     </UAccordion>
     <p v-if="anyWritable && !filter" class="text-xs text-muted">
       Compare with Wintex’s factory defaults in
-      <NuxtLink to="/backups" class="text-primary">Backup and restore</NuxtLink>, then restore only the settings you choose.
+      <NuxtLink to="/backups" class="text-primary underline underline-offset-2">Backup and restore</NuxtLink>, then restore only the settings you choose.
     </p>
     <UEmpty
       v-if="!groups.length && !details.length"

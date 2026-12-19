@@ -62,10 +62,12 @@ const ui = {
 <template>
   <div class="space-y-3">
     <div v-for="g in groups" :key="g.key" class="overflow-hidden rounded-lg border border-default">
-      <div class="flex items-center gap-2 border-b border-default bg-elevated/40 px-4 py-2">
+      <div class="flex flex-wrap items-center gap-2 border-b border-default bg-elevated/40 px-2 py-2 sm:px-4">
         <slot name="leading" :group="g" />
-        <span class="min-w-0 flex-1 truncate font-medium text-highlighted">{{ g.title }}</span>
-        <slot name="actions" :group="g" />
+        <span class="min-w-0 flex-auto font-medium wrap-anywhere text-highlighted">{{ g.title }}</span>
+        <div v-if="$slots.actions" class="ms-auto flex flex-wrap items-center justify-end gap-1">
+          <slot name="actions" :group="g" />
+        </div>
       </div>
       <UTable :data="g.rows" :columns="columns" :expanded="risky(g.rows)" :ui="ui">
         <template #label-cell="{ row: { original: r } }">

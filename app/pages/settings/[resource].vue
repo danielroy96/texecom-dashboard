@@ -66,6 +66,7 @@ const NARROW_HIDDEN: Record<string, string[]> = {
   zones: ['wiring', 'chime'],
   users: ['keyfob'],
 }
+const phone = useMediaQuery('(max-width: 479px)')
 const compact = useMediaQuery('(max-width: 1100px)')
 const userColumns = ref<Record<string, boolean>>({})
 const columnVisibility = ref<Record<string, boolean>>({})
@@ -175,9 +176,10 @@ function sortHeader(label: string) {
   return ({ column }: { column: Column<Item> }) => h(UButton, {
     'color': 'neutral',
     'variant': 'ghost',
-    'size': 'xs',
+    'size': 'sm',
     label,
-    'class': '-mx-2',
+    'class': '-mx-2 -my-1 px-2 text-sm font-semibold text-highlighted',
+    'ui': { trailingIcon: 'size-3.5 text-muted' },
     'trailingIcon': column.getIsSorted()
       ? (column.getIsSorted() === 'asc'
           ? 'i-lucide-arrow-up-narrow-wide'
@@ -189,7 +191,8 @@ function sortHeader(label: string) {
 }
 
 // The item's identity stays in view while the table scrolls sideways: the tick box, the number
-// and the name are pinned. TanStack places each pinned column by the sizes of those before it,
+// and (except on small phones) the name are pinned. Reports keep their event or zone type
+// instead of a number. TanStack positions pins by the sizes of the columns before them,
 // so those columns are kept to exactly their size: the tick box's cell is its 16 px left padding
 // and the 16 px box, and the number's cell a fixed-width box inside 32 px of padding.
 const SELECT_SIZE = 32
@@ -207,7 +210,7 @@ const pinned = computed(() => {
   return [
     ...ids,
     'number',
-    ...(hasNameColumn.value
+    ...(hasNameColumn.value && !phone.value
       ? ['name']
       : []),
   ]
@@ -245,7 +248,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
       if ((f!.key === 'function' || (r.key === 'users' && f!.key === 'type')) && find(r.key, row.original.number))
         return `${shownValue} (on panel)`
       return staged
-        ? h('span', { class: 'inline-flex items-center gap-1.5' }, [
+        ? h('span', { class: 'inline-flex flex-wrap items-center gap-1.5' }, [
             shownValue,
             h(UBadge, {
               color: 'warning',
@@ -259,7 +262,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
     ...(f!.key === 'name'
       ? {
           meta: {
-            class: { td: 'text-highlighted' },
+            class: { td: 'max-w-64 whitespace-normal wrap-break-word text-highlighted' },
           },
         }
       : {}),
@@ -339,7 +342,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
             : itemTitle(r, row.original.number, row.original.values),
           enableHiding: false,
           meta: {
-            class: { td: 'whitespace-nowrap text-highlighted' },
+            class: { td: 'text-highlighted @max-md/table:min-w-36 @max-md/table:max-w-36 @max-md/table:whitespace-normal' },
           },
         }
       : {
@@ -427,6 +430,9 @@ watch([
     selected.value = items.value.find(i => i.number === Number(route.query.item)) ?? null
 })
 const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
+const searchLabel = computed(() => resource.value?.key === 'arcs'
+  ? 'Search ARCs'
+  : `Search ${noun.value}`)
 </script>
 
 <template>
@@ -442,17 +448,17 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
         v-model="findSetting"
         icon="i-lucide-search"
         placeholder="Find a setting"
-        class="w-56"
+        class="min-w-0 max-w-64 flex-[1_1_8rem]"
         aria-label="Find a setting"
       />
       <template v-else>
-        <UInput v-model="search" icon="i-lucide-search" :placeholder="`Search ${noun}`" class="w-56" :aria-label="`Search ${noun}`" />
+        <UInput v-model="search" icon="i-lucide-search" :placeholder="phone ? 'Search' : searchLabel" class="min-w-0 max-w-64 flex-[1_1_7rem]" :aria-label="searchLabel" />
         <UBadge
           v-if="findSetting"
           color="primary"
           variant="subtle"
           :label="`Setting: ${findSetting}`"
-          class="shrink-0"
+          class="order-last min-w-0 max-w-full"
         >
           <template #trailing>
             <UButton icon="i-lucide-x" size="xs" color="primary" variant="link" class="-my-1 p-0" aria-label="Show every setting" @click="clearFind" />
@@ -468,13 +474,13 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
       </template>
       <UButton v-else-if="free" icon="i-lucide-plus" :label="view.add" @click="selected = free" />
       <UDropdownMenu v-if="compact && !single && columnItems[0]?.length" :items="moreItems" :content="{ align: 'end' }">
-        <UButton color="neutral" variant="outline" icon="i-lucide-ellipsis" label="More" aria-label="More table actions" />
+        <UButton color="neutral" variant="outline" icon="i-lucide-ellipsis" label="More" aria-label="More table actions" :ui="{ label: 'hidden @md/panel:inline' }" />
       </UDropdownMenu>
       <template v-else>
         <UDropdownMenu v-if="!single && columnItems[0]?.length" :items="columnItems" :content="{ align: 'end' }">
           <UButton color="neutral" variant="outline" icon="i-lucide-columns-3" label="Columns" />
         </UDropdownMenu>
-        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
+        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="load(true)" />
       </template>
     </template>
 
@@ -546,7 +552,12 @@ const noun = computed(() => resource.value?.label.toLowerCase() ?? '')
           :column-pinning="{ left: pinned }"
           :loading="loading && !items.length"
           sticky
-          :ui="{ tr: 'cursor-pointer hover:bg-elevated/50', td: 'empty:p-0' }"
+          :ui="{
+            tr: 'group/row cursor-pointer data-[selected=true]:bg-elevated',
+            tbody: '[&>tr]:data-[selectable=true]:hover:bg-elevated',
+            th: 'not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2',
+            td: 'empty:p-0 not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2 @max-md/table:max-w-44 @max-md/table:whitespace-normal @max-md/table:wrap-break-word',
+          }"
           :meta="{ class: { tr: (row: any) => row.getIsGrouped() ? 'cursor-default hover:bg-transparent' : '' } }"
           @select="open"
         >
