@@ -1,5 +1,6 @@
+import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { findRoute, gatewayHeaders, gatewayRefusal, parseBody, ROUTES, USER_TOKEN_HEADER } from '../server/utils/gateway'
+import { encodeAnswer, findRoute, gatewayHeaders, gatewayRefusal, GZIP_FROM, parseBody, ROUTES, USER_TOKEN_HEADER } from '../server/utils/gateway'
 
 describe('the gateway route table', () => {
   it('lets through only what the app asks', () => {
@@ -184,5 +185,25 @@ describe('the user\'s own sign-in', () => {
     // Anything else goes through as the gateway sent it (not_admin, signin_paused...).
     expect(gatewayRefusal(403, JSON.stringify({ code: 'not_admin' }))).toBeUndefined()
     expect(gatewayRefusal(503, JSON.stringify({ code: 'signin_unavailable' }))).toBeUndefined()
+  })
+})
+
+describe('answers to the browser', () => {
+  const long = JSON.stringify({
+    items: Array.from({ length: 200 }, (_, i) => ({ number: i, name: 'Zone' })),
+  })
+
+  it('gzips a long answer for a browser that takes gzip', () => {
+    expect(long.length).toBeGreaterThan(GZIP_FROM)
+    const a = encodeAnswer(long, 'gzip, deflate, br, zstd')
+    expect(a.gzip).toBe(true)
+    expect(gunzipSync(a.body as Uint8Array).toString()).toBe(long)
+    expect((a.body as Uint8Array).length).toBeLessThan(long.length / 4)
+  })
+
+  it('sends short answers, and any to a browser without gzip, as they are', () => {
+    expect(encodeAnswer('{"ok":true}', 'gzip')).toEqual({ body: '{"ok":true}', gzip: false })
+    expect(encodeAnswer(long, undefined)).toEqual({ body: long, gzip: false })
+    expect(encodeAnswer(long, 'br')).toEqual({ body: long, gzip: false })
   })
 })

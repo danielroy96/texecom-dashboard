@@ -27,6 +27,12 @@ export default defineNuxtConfig({
 
   css: ['~/assets/css/main.css'],
 
+  // The build keeps gzip and brotli copies of the scripts and styles (1.9 MB, 0.5 MB gzipped),
+  // served to browsers that take them: nothing in front of the app compresses.
+  nitro: {
+    compressPublicAssets: true,
+  },
+
   // Icons come from this app (the lucide set is installed), never from api.iconify.design: the
   // Content Security Policy only lets the page talk to this app and Home Assistant.
   icon: {

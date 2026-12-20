@@ -14,11 +14,11 @@ let started = false
 let revision = 0
 let streamAbort: AbortController | null = null
 let refresher: ReturnType<typeof setInterval> | undefined
-const configListeners = new Set<(resource: string) => void>()
+const configListeners = new Set<(resource: string, changed?: number[]) => void>()
 
 function apply(ev: PanelEvent) {
   if (ev.type === 'config') { // settings read again: for the pages showing them, not the live list
-    configListeners.forEach(fn => fn(ev.resource))
+    configListeners.forEach(fn => fn(ev.resource, ev.error ? undefined : ev.items))
     return
   }
   recent.value = [
@@ -126,9 +126,14 @@ export function usePanel() {
     const request = ++revision
     const previous = recent.value[0]
     try {
-      const [i, s] = await Promise.all([
+      // The schema (190 KB) comes with them the first time rather than after: it fails until
+      // the service knows the panel's memory map, and is asked for again below then.
+      const [i, s, early] = await Promise.all([
         api<PanelInfo>('panel'),
         api<StateSnapshot>('state'),
+        schema.value
+          ? null
+          : api<Schema>('schema').catch(() => null),
       ])
       if (request !== revision)
         return
@@ -145,7 +150,7 @@ export function usePanel() {
         : index).reverse())
         updateState(ev)
       if (!schema.value && i.memory_map) {
-        const fresh = await api<Schema>('schema')
+        const fresh = early ?? await api<Schema>('schema')
         if (request !== revision)
           return
         schema.value = fresh
@@ -204,8 +209,11 @@ export function usePanel() {
     return api(`log?${q}`)
   }
 
-  /** Call fn with the resource each time the service has read a resource's settings again. */
-  function onConfigRead(fn: (resource: string) => void) {
+  /**
+   * Call fn each time the service has read a resource's settings again, with the items that
+   * changed (none, often). An empty resource, or no list, means any may have.
+   */
+  function onConfigRead(fn: (resource: string, changed?: number[]) => void) {
     configListeners.add(fn)
     return () => configListeners.delete(fn)
   }

@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import { gzipSync } from 'node:zlib'
 
 /**
  * The gateway requests the app makes, and what each sends on. Only these go through: the
@@ -73,6 +74,23 @@ export const MAX_FILE = 1 << 20
 
 /** The service's answers that aren't JSON: a backup to download, sent on as they are. */
 export const FILE_TYPES = ['application/zip']
+
+/** Answers this long or longer go to the browser gzipped, when it takes gzip. */
+export const GZIP_FROM = 1024
+
+/**
+ * An answer as it goes to the browser: gzipped when it's long enough to be worth it (the schema
+ * is 190 KB, 28 KB gzipped) and the browser takes gzip. Nothing secret is ever in an answer
+ * (codes and tokens never come back), so compressing them gives nothing away.
+ */
+export function encodeAnswer(text: string, acceptEncoding: string | undefined): { body: string | Uint8Array, gzip: boolean } {
+  if (text.length < GZIP_FROM || !/\bgzip\b/.test(acceptEncoding ?? ''))
+    return { body: text, gzip: false }
+  return {
+    body: new Uint8Array(gzipSync(text)),
+    gzip: true,
+  }
+}
 
 function bad(statusMessage: string): never {
   throw createError({ statusCode: 400, statusMessage })

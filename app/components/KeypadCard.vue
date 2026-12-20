@@ -1,5 +1,12 @@
+<script lang="ts">
+</script>
+
 <script setup lang="ts">
 import type { KeypadScreen } from '~/utils/types'
+
+const keypadScreens = ref<KeypadScreen[]>([
+  { id: 'app', label: 'This app', keys: true },
+])
 
 // The overview's keypad, drawn like the Premier Elite LCD keypad on the wall: what its screen
 // shows right now (read from the panel every second while this is on screen), its indicators
@@ -23,7 +30,7 @@ const APP: KeypadScreen = {
   label: 'This app',
   keys: true,
 }
-const screens = ref<KeypadScreen[]>([APP])
+const screens = keypadScreens // kept for the sign-in, so coming back needn't look them up first
 const STORE = 'texecom-keypad-screen'
 const selected = ref(storedScreen())
 function storedScreen() {
@@ -41,7 +48,9 @@ watch(selected, (id) => {
   catch {}
 })
 const current = computed(() => screens.value.find(s => s.id === selected.value) ?? APP)
-const { screen: display, error, errorCode, connected, paused } = useDisplay(computed(() => current.value.id))
+// The saved keypad's stream starts at once, before the list of keypads confirms it (a keypad
+// that's gone is refused, and the list then puts This app back).
+const { screen: display, error, errorCode, connected, paused } = useDisplay(selected)
 
 const screensError = ref<string | null>(null)
 // Don't briefly show or enable This app while looking up a saved wired keypad.

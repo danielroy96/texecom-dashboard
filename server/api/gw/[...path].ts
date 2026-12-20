@@ -64,5 +64,9 @@ export default defineEventHandler(async (event) => {
   }
   setHeader(event, 'Content-Type', 'application/json')
   setHeader(event, 'Cache-Control', 'no-store')
-  return res.text()
+  setHeader(event, 'Vary', 'Accept-Encoding')
+  const answer = encodeAnswer(await res.text(), getRequestHeader(event, 'accept-encoding'))
+  if (answer.gzip)
+    setHeader(event, 'Content-Encoding', 'gzip')
+  return answer.body
 })

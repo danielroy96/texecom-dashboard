@@ -23,6 +23,7 @@ watch(() => auth.status.value, (s) => {
     // Not signed in (yet, or any more): nothing of the panel stays on screen or in memory.
     panel.stop()
     config.clear()
+    forgetScreens()
     fitted.reset()
     reviewing.value = false
     // Staged changes survive a reload (the sign-in is checked again first), but not a sign-out

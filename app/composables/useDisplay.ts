@@ -5,9 +5,18 @@ import type { DisplayUpdate, Screen } from '~/utils/types'
 // visible. The panel is only read while someone is watching, so hidden tabs let go of it.
 // `which` picks the keypad (GET /v1/display/screens); changing it switches straight over.
 
+// The last screen of each keypad, for the sign-in: coming back to the keypad shows it at once,
+// as "last known" (not connected, so its keys stay off) until a fresh one arrives.
+const lastScreens = new Map<string, Screen>()
+
+/** Forget the last screens: on signing out. */
+export function forgetScreens() {
+  lastScreens.clear()
+}
+
 export function useDisplay(which: Ref<string> = ref('app')) {
   const { token, expired } = useAuth()
-  const screen = ref<Screen | null>(null)
+  const screen = ref<Screen | null>(lastScreens.get(which.value) ?? null)
   const error = ref<string | null>(null)
   const errorCode = ref<string | null>(null) // "udl_busy" while the panel isn't taking UDL
   const connected = ref(false)
@@ -50,6 +59,7 @@ export function useDisplay(which: Ref<string> = ref('app')) {
               if (u.screen) {
                 // Response headers alone don't refresh the last screen after a reconnect.
                 screen.value = u.screen
+                lastScreens.set(which.value, u.screen)
                 connected.value = true
                 error.value = null
                 errorCode.value = null
@@ -87,9 +97,9 @@ export function useDisplay(which: Ref<string> = ref('app')) {
     }
   }
 
-  watch(which, () => {
+  watch(which, (id) => {
     connected.value = false
-    screen.value = null
+    screen.value = lastScreens.get(id) ?? null
     error.value = null
     errorCode.value = null
     if (running) {

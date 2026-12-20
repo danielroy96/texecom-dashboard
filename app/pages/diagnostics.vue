@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 import type { ArchivedEntry, DeviceDiagnostics, DeviceStatus, DiagError, WirelessDiagnostics, ZoneDiagnostics, ZonesDiagnostics } from '~/utils/types'
+import { useQuery } from '@pinia/colada'
 
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
 // service can read it: the panel's power, the devices on its network, the wireless devices, how
@@ -10,50 +11,61 @@ import type { ArchivedEntry, DeviceDiagnostics, DeviceStatus, DiagError, Wireles
 // panel's RAM, where the keypad's View RKP Status and View Exp. Status read it.
 
 const { api } = useApi()
-const { state, schema, recent } = usePanel()
+const { state, schema, recent, onConfigRead } = usePanel()
 
-const devices = ref<DeviceDiagnostics | null>(null)
-const wireless = ref<WirelessDiagnostics | null>(null)
-const zones = ref<ZonesDiagnostics | null>(null)
-const error = ref<string | null>(null)
+// Each part is kept for the sign-in (so coming back shows the last read at once) and shown as
+// soon as it arrives, not when the slowest is in. Under the config key: signing out forgets them
+// and a send reads them again.
+function part<T>(name: string) {
+  return useQuery({
+    key: [CONFIG_KEY, 'diagnostics', name],
+    query: ({ signal }) => api<T>(`diagnostics/${name}`, { signal }),
+    staleTime: 0,
+  })
+}
+const deviceQuery = part<DeviceDiagnostics>('devices')
+const wirelessQuery = part<WirelessDiagnostics>('wireless')
+const zoneQuery = part<ZonesDiagnostics>('zones')
+const queries = [deviceQuery, wirelessQuery, zoneQuery]
+const devices = computed(() => deviceQuery.data.value ?? null)
+const wireless = computed(() => wirelessQuery.data.value ?? null)
+const zones = computed(() => zoneQuery.data.value ?? null)
+const error = computed(() => queries.map(q => q.error.value).find(Boolean)?.message ?? null)
 const attentionOnly = ref(false)
 function jump(section: string) {
   const target = document.getElementById(section.replace(' ', '-'))
   target?.focus({ preventScroll: true })
   target?.scrollIntoView({ block: 'start' })
 }
-const loading = ref(false)
+const loading = computed(() => queries.some(q => q.isLoading.value))
 
-async function load() {
-  loading.value = true
-  try {
-    const [d, w, z] = await Promise.all([
-      api<DeviceDiagnostics>('diagnostics/devices'),
-      api<WirelessDiagnostics>('diagnostics/wireless'),
-      api<ZonesDiagnostics>('diagnostics/zones'),
-    ])
-    devices.value = d
-    wireless.value = w
-    zones.value = z
-    error.value = null
-  }
-  catch (err) {
-    error.value = (err as Error).message
-  }
-  finally {
-    loading.value = false
-  }
+function load() {
+  for (const q of queries)
+    void q.refetch()
 }
+
+// The settings shown here (keypads, expanders, wireless devices, zones) come from the service's
+// cache, checked behind when old: read again when a check finds a change.
+const SHOWN = new Set([
+  'keypads',
+  'expanders',
+  'wireless',
+  'zones',
+])
+const stopConfig = onConfigRead((resource, changed) => {
+  if ((!resource || SHOWN.has(resource)) && (!changed || changed.length))
+    load()
+})
 
 let timer: ReturnType<typeof setInterval> | undefined
 let soon: ReturnType<typeof setTimeout> | undefined
 onMounted(() => {
-  void load()
   timer = setInterval(load, 60_000)
 })
 onBeforeUnmount(() => {
   clearInterval(timer)
   clearTimeout(soon)
+  stopConfig()
 })
 // Zone activity and device events change with what the panel reports: look again shortly after.
 watch(() => recent.value[0], (ev) => {
