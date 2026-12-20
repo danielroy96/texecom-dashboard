@@ -1,5 +1,30 @@
 import type { Field, FieldValue, Resource, StateSnapshot, SystemFlag, Values, ZoneState } from './types'
 
+/** The archive may have more events than the current search has covered. */
+export function logResultCount({ loaded, total, more, matches }: {
+  loaded: number
+  total: number | null
+  more: boolean
+  matches?: number
+}) {
+  const noun = loaded === 1
+    ? 'event'
+    : 'events'
+  if (matches !== undefined) {
+    const result = matches === 1
+      ? '1 match'
+      : `${matches} matches`
+    return more
+      ? `${result} in ${loaded} loaded ${noun}`
+      : result
+  }
+  if (!more)
+    return `${loaded} ${noun}`
+  return total === null
+    ? `${loaded} ${noun} loaded`
+    : `${loaded} of ${total} events loaded`
+}
+
 export function formatSchedule(value: number) {
   if (!Number.isInteger(value) || value < 0 || value > 2359 || value % 100 > 59)
     return `Invalid time (${value})`

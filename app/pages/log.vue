@@ -13,7 +13,7 @@ const router = useRouter()
 const ABOUT: Record<string, string> = {
   system: 'Everything that happens: codes entered, arming, alarms, faults and setting changes.',
   mandatory: 'The events EN 50131 says must be kept: arming and disarming, alarms, tampers, mains failures, code and setting changes. Kept apart, so busy days don\'t push them out.',
-  alarm: 'Alarm and tamper events only. The panel doesn\'t keep their order, so they\'re sorted by time; events from before the clock was set after a power cut can show an earlier date.',
+  alarm: 'Alarm and tamper events only. The panel doesn\'t keep their order, so they\'re sorted by time. Events from before the clock was set after a power cut can show an earlier date.',
 }
 const logs = computed(() => schema.value?.logs ?? [
   { key: 'system', label: 'System log', capacity: 500 },
@@ -36,6 +36,8 @@ const loading = ref(false)
 const loadingOlder = ref(false)
 const error = ref<string | null>(null)
 const search = ref('')
+const searchTerm = computed(() => search.value.trim().toLowerCase())
+const table = useTemplateRef('table')
 // Panel dates (YYYY-MM-DD), inclusive. Only the archive can filter by date.
 const from = ref('')
 const to = ref('')
@@ -129,13 +131,13 @@ async function loadOlder() {
         from: from.value,
         to: to.value,
         cursor,
-        limit: search.value ? 5000 : PAGE,
+        limit: searchTerm.value ? 5000 : PAGE,
       })
       if (request !== epoch)
         return
       older.push(...page.entries)
       cursor = page.next ?? ''
-    } while (search.value && cursor)
+    } while (searchTerm.value && cursor)
     entries.value = [
       ...entries.value,
       ...older,
@@ -154,6 +156,7 @@ async function loadOlder() {
 }
 
 onMounted(() => load())
+watch([current, search, from, to], () => table.value?.$el.scrollTo(0, 0))
 watch(current, () => {
   entries.value = []
   void load()
@@ -202,15 +205,21 @@ const rows = computed(() => entries.value.map(e => ({
   detail: detail(e),
 })))
 function matches(r: { event: string, detail: string, panel_time: string }) {
-  const q = search.value.trim().toLowerCase()
+  const q = searchTerm.value
   return !q || `${r.event} ${r.detail} ${r.panel_time} ${formatTime(r.panel_time, { seconds: true })}`.toLowerCase().includes(q)
 }
 const filtered = computed(() => rows.value.filter(matches))
+const resultCount = computed(() => logResultCount({
+  loaded: entries.value.length,
+  total: total.value,
+  more: !!next.value,
+  matches: searchTerm.value ? filtered.value.length : undefined,
+}))
 
 const columns: TableColumn<(typeof rows.value)[number]>[] = [
   {
     accessorKey: 'panel_time',
-    header: 'When',
+    header: 'Panel time',
     meta: {
       class: { td: 'tabular-nums text-muted' },
     },
@@ -309,13 +318,10 @@ const readAtText = computed(() => readAt.value
 </script>
 
 <template>
-  <PagePanel id="log" title="Event logs" icon="i-lucide-scroll-text">
-    <template #description>
-      The panel's own records, in panel time<span v-if="archive">, kept by the alarm service after the panel overwrites them</span>.
-    </template>
+  <PagePanel id="log" fit-table title="Event logs" icon="i-lucide-scroll-text">
     <template #filters>
-      <FilterInput v-model="search" label="Search the log" class="max-w-none basis-36 @min-[48rem]/panel:max-w-56" />
-      <UFieldGroup v-if="archive" class="order-last w-full @min-[48rem]/panel:order-none @min-[48rem]/panel:w-72">
+      <FilterInput v-model="search" label="Search the log" class="max-w-none basis-36 @min-[45rem]/panel:max-w-56" />
+      <UFieldGroup v-if="archive" class="order-last w-full @min-[45rem]/panel:order-none @min-[45rem]/panel:w-72">
         <UPopover>
           <UButton icon="i-lucide-calendar" color="neutral" variant="outline" aria-label="Choose panel dates" />
           <template #content>
@@ -348,23 +354,52 @@ const readAtText = computed(() => readAt.value
       :content="false"
       variant="link"
     />
-    <p class="text-sm text-muted">
-      {{ ABOUT[current] ?? '' }}
-      <template v-if="currentLog && archive">
-        The panel holds the last {{ currentLog.capacity }}; the service keeps the rest<span v-if="total !== null"> ({{ total }} in all{{ from || to ? ' in these dates' : '' }})</span>.
-        <span v-if="readAtText">Last read from the panel {{ readAtText }}.</span>
-        <span v-else>Not read from the panel since the service started: new events still arrive as they happen.</span>
-      </template>
-      <span v-else-if="currentLog">It holds the last {{ currentLog.capacity }}.</span>
-    </p>
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0 space-y-0.5">
+        <p v-if="loading || entries.length || (!error && !panelBusy.busy.value)" role="status" class="text-sm font-medium tabular-nums text-highlighted">
+          {{ loading ? 'Reading the log…' : resultCount }}
+        </p>
+        <p v-if="archive && !loading" class="text-xs text-muted">
+          {{ readAtText ? `Last panel read ${readAtText}` : 'Waiting for the first panel read. New events still arrive.' }}
+        </p>
+        <p v-if="current === 'alarm'" class="text-xs text-muted">
+          Some dates may be earlier than expected after a power cut.
+        </p>
+      </div>
+      <UPopover v-if="currentLog" :content="{ align: 'end' }">
+        <UButton label="Log details" icon="i-lucide-info" size="sm" color="neutral" variant="ghost" class="-me-2 shrink-0" aria-label="Log details" :ui="{ label: 'hidden @sm/panel:inline' }" />
+        <template #content>
+          <div class="max-w-[min(22rem,calc(100vw-2rem))] space-y-2 p-4 text-sm">
+            <h2 class="font-semibold text-highlighted">
+              {{ currentLog.label }}
+            </h2>
+            <p>{{ ABOUT[current] }}</p>
+            <p>
+              Times are shown as recorded by the panel. The panel holds the last {{ currentLog.capacity }} events.
+              <template v-if="archive">
+                The alarm service keeps older events, marked Archived.
+              </template>
+            </p>
+          </div>
+        </template>
+      </UPopover>
+    </div>
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the log" :description="error" />
-    <UCard :ui="{ body: 'p-0 sm:p-0' }">
+    <UCard :ui="listTableCardUI">
       <UTable
+        ref="table"
+        tabindex="0" role="region" aria-label="Log entries"
+        class="focus-visible:-outline-offset-2"
         :data="filtered"
         :columns="columns"
         :loading="loading && !entries.length"
-        :ui="{ th: 'px-2 sm:px-4', td: 'px-2 sm:px-4 whitespace-normal' }"
+        :ui="{
+          base: 'w-full table-fixed',
+          empty: 'py-3',
+          th: 'px-2 sm:px-4 first:w-[36%] @lg/table:first:w-52',
+          td: 'px-2 sm:px-4 whitespace-normal wrap-anywhere',
+        }"
         sticky
       >
         <template #panel_time-cell="{ row: { original: entry } }">
@@ -374,15 +409,15 @@ const readAtText = computed(() => readAt.value
         <template #empty>
           <UEmpty
             :icon="error ? 'i-lucide-circle-x' : 'i-lucide-scroll-text'"
-            :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : search ? next ? `No matches in ${entries.length} loaded events` : `No events match “${search}”` : 'No events'"
+            :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : searchTerm ? next ? 'Older events may still match' : `No events match “${search}”` : 'No events'"
             variant="naked"
           />
         </template>
       </UTable>
-      <div v-if="next" class="flex flex-wrap items-center justify-center gap-3 border-t border-default p-3">
-        <span v-if="search" class="text-xs text-muted">Showing matches in {{ entries.length }} loaded events. Export covers all matching dates.</span>
-        <UButton color="neutral" variant="ghost" icon="i-lucide-chevrons-down" :label="search ? 'Search older events' : 'Load older'" :disabled="loading" :loading="loadingOlder" @click="loadOlder" />
-      </div>
     </UCard>
+    <div v-if="next" class="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1">
+      <span v-if="searchTerm" class="text-xs text-muted">Export includes all matches in the date range.</span>
+      <UButton color="neutral" variant="outline" icon="i-lucide-chevrons-down" :label="searchTerm ? 'Search older events' : 'Load older'" :disabled="loading" :loading="loadingOlder" @click="loadOlder" />
+    </div>
   </PagePanel>
 </template>

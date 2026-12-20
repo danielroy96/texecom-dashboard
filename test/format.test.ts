@@ -1,6 +1,27 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, bitsOn, csvCell, fieldLabel, formatTime, helpParts, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS } from '~/utils/format'
+import { areasInUse, bitsOn, csvCell, fieldLabel, formatTime, helpParts, logResultCount, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS } from '~/utils/format'
+
+describe('logResultCount', () => {
+  const archive = { loaded: 200, total: 480, more: true }
+
+  it('distinguishes the loaded page from all events in the selected dates', () => {
+    expect(logResultCount(archive)).toBe('200 of 480 events loaded')
+    expect(logResultCount({ ...archive, total: null })).toBe('200 events loaded')
+    expect(logResultCount({ loaded: 1, total: null, more: false })).toBe('1 event')
+  })
+
+  it('qualifies matches until the whole date range has been searched', () => {
+    expect(logResultCount({ ...archive, matches: 0 })).toBe('0 matches in 200 loaded events')
+    expect(logResultCount({ ...archive, matches: 1 })).toBe('1 match in 200 loaded events')
+    expect(logResultCount({
+      loaded: 480,
+      total: 480,
+      more: false,
+      matches: 3,
+    })).toBe('3 matches')
+  })
+})
 
 describe('csvCell', () => {
   it('quotes, and doubles quotes', () => {
