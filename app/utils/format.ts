@@ -554,6 +554,27 @@ export function itemTitle(resource: Resource, n: number, values: Values) {
   return resource.names?.[n - resource.first] ?? viewFor(resource.key).title(n, values)
 }
 
+export function zoneSettings(number: number) {
+  return {
+    path: '/settings/zones',
+    query: {
+      item: String(number),
+    },
+  }
+}
+
+/** Keep numbered zones distinct from keypad references and fuzzy field matches. */
+export function matchingZones<T extends { name: string, number: number }>(query: string, zones: T[]): T[] {
+  const q = query.trim().toLowerCase()
+  const numbered = /^(?:zone\s*(?:#\s*)?|z|#)(\d+)$/.exec(q)
+  if (numbered)
+    return zones.filter(z => z.number === Number(numbered[1]))
+  if (q.length < 2 || q === 'zone' || q === 'zones')
+    return []
+  const matches = zones.filter(z => z.name?.toLowerCase().includes(q))
+  return matches.sort((a, b) => Number(b.name.toLowerCase() === q) - Number(a.name.toLowerCase() === q)).slice(0, 6)
+}
+
 /** Fields in their sections, in order of first appearance. */
 export function sections(fields: Field[]) {
   const out: Array<{ name: string, fields: Field[] }> = []

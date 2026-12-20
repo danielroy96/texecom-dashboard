@@ -43,35 +43,51 @@ const alertCount = computed(() => {
     + (s.conditions?.faults.length ?? 0) + (s.conditions?.tampers.length ?? 0)
 })
 
-// Every settings page, by section (NAV_GROUPS): each section's own settings, then its topic
-// pages, which gather the matching parts of the panel-wide lists.
-const settingPages = computed(() => {
+// Keep one directory for navigation, search and tab titles. The sidebar omits
+// whole panel-wide lists and unconfigured hardware, but direct links still work.
+const settings = computed(() => {
   const resources = panel.schema.value?.resources ?? []
-  return NAV_GROUPS.map(group => ({
-    group,
-    pages: [
-      ...resources.filter(r => viewFor(r.key).group === group && !fitted.isHidden(r.key)).map(r => ({
-        label: resourceLabel(r),
-        icon: viewFor(r.key).icon,
-        to: `/settings/${r.key}`,
+  return [
+    ...resources.map(r => ({
+      group: viewFor(r.key).group,
+      hidden: fitted.isHidden(r.key),
+      label: resourceLabel(r),
+      icon: viewFor(r.key).icon,
+      to: `/settings/${r.key}`,
+    })),
+    ...Object.entries(TOPICS)
+      .filter(([, t]) => t.parts.some(p => resources.some(r => r.key === p.resource)))
+      .map(([slug, t]) => ({
+        group: t.group,
+        hidden: slug === 'reporting' && fitted.isHidden('arcs'),
+        label: t.label,
+        icon: t.icon,
+        to: `/settings/topic/${slug}`,
       })),
-      ...Object.entries(TOPICS)
-        .filter(([slug, t]) => t.group === group && !(slug === 'reporting' && fitted.isHidden('arcs'))
-          && t.parts.some(p => resources.some(r => r.key === p.resource)))
-        .map(([slug, t]) => ({ label: t.label, icon: t.icon, to: `/settings/topic/${slug}` })),
-    ],
-  })).filter(g => g.pages.length)
+  ]
 })
+const settingPages = computed(() => NAV_GROUPS.map(group => ({
+  group,
+  pages: settings.value.filter(p => p.group === group && !p.hidden)
+    .map(({ label, icon, to }) => ({ label, icon, to })),
+})).filter(g => g.pages.length))
+const listPages = computed(() => settings.value.filter(p => !p.group || p.hidden))
 
-// The panel-wide lists whole (System timers and the rest), which aren't in the sidebar: their
-// settings are on the topic pages, which link to them. ⌘K still finds them by name.
-const listPages = computed(() => (panel.schema.value?.resources ?? [])
-  .filter(r => VIEWS[r.key] && !VIEWS[r.key]!.group)
-  .map(r => ({
-    label: resourceLabel(r),
-    icon: viewFor(r.key).icon,
-    to: `/settings/${r.key}`,
-  })))
+// Search the names already in the live snapshot. No extra panel reads or user records.
+const zoneLinks = computed(() => {
+  const resource = panel.schema.value?.resources.find(r => r.key === 'zones')
+  if (!resource)
+    return []
+  return Object.entries(panel.state.value?.zones ?? {}).map(([n, zone]) => ({
+    number: Number(n),
+    name: zone.name,
+    label: itemTitle(resource, Number(n), { name: zone.name }),
+    description: zone.type_name,
+    icon: viewFor('zones').icon,
+    to: zoneSettings(Number(n)),
+    exactQuery: true,
+  }))
+})
 
 // The sidebar: the everyday pages, then the settings sections (a section with one page is that
 // page; the others fold, open where the current page is), then the logs. Folded to icons, a
@@ -119,17 +135,47 @@ const nav = computed<NavigationMenuItem[][]>(() => [
   ],
 ])
 
-// ⌘K: a few actions, every page, and every setting by its name, options, help, manual reference
-// or section (settings named with the words typed first), opening where it's shown (a topic page
-// for the panel-wide lists) with the setting's name in the page's filter.
+const pages = computed(() => [
+  ...nav.value.flat().flatMap(i => i.children ?? [i]),
+  ...listPages.value,
+].flatMap(p => typeof p.label === 'string' && typeof p.to === 'string'
+  ? [
+      {
+        label: p.label,
+        icon: p.icon,
+        to: p.to,
+        exactQuery: true,
+      },
+    ]
+  : []))
+
+// Match a page by its whole title before fuzzy field help, so "Reporting"
+// opens that page rather than one of the reporting channel settings.
+function exactPage(query: string) {
+  const q = query.trim().toLowerCase()
+  return pages.value.find(p => p.label.toLowerCase() === q)
+}
+
 const searchGroups = computed(() => {
   const resources = panel.schema.value?.resources ?? []
-  const pages = [
-    ...nav.value.flat().flatMap(i => i.children ?? [i]).filter(i => i.to) as Array<{ label: string, icon: string, to: string }>,
-    ...listPages.value,
-  ]
   const dark = colorMode.value === 'dark'
   return [
+    {
+      id: 'direct',
+      label: 'Open',
+      items: [
+        ...pages.value,
+        ...zoneLinks.value,
+      ],
+      ignoreFilter: true,
+      postFilter: (q: string) => {
+        const page = exactPage(q)
+        const zones = matchingZones(q, zoneLinks.value)
+        return page
+          ? [page, ...zones]
+          : zones
+      },
+    },
     {
       id: 'actions',
       label: 'Actions',
@@ -171,7 +217,13 @@ const searchGroups = computed(() => {
     {
       id: 'pages',
       label: 'Pages',
-      items: pages.map(p => ({ label: p.label, icon: p.icon, to: p.to })),
+      items: pages.value,
+      postFilter: (q: string, items: Array<{ label?: string }>) => {
+        const page = exactPage(q)
+        return page
+          ? items.filter(item => item.label !== page.label)
+          : items
+      },
     },
     {
       id: 'settings',
@@ -184,6 +236,7 @@ const searchGroups = computed(() => {
           description: settingDescription(place.label, f),
           icon: viewFor(r.key).icon,
           to: place.to,
+          exactQuery: true,
           // Searched too (searchFuse), not shown.
           searchOptions: f.options?.map(o => o.label).join(' · '),
           refText: f.ref,
@@ -231,13 +284,7 @@ function focusSearch(e: Event) {
 const title = computed(() => {
   if (route.path === '/')
     return undefined
-  const page = [
-    ...nav.value.flat().flatMap(i => i.children ?? [i]),
-    ...listPages.value,
-  ].find(i => i.to === route.path)
-  return typeof page?.label === 'string'
-    ? page.label
-    : 'Texecom Dashboard'
+  return pages.value.find(p => p.to === route.path)?.label ?? 'Texecom Dashboard'
 })
 useHead({
   title: computed(() => title.value === undefined || title.value === 'Texecom Dashboard'
@@ -331,7 +378,7 @@ const menu = computed(() => [
           itemLabel: 'whitespace-normal wrap-anywhere',
           itemDescription: 'whitespace-normal text-xs text-balance wrap-anywhere',
         }"
-        placeholder="Find a setting, page or action"
+        placeholder="Find a setting, zone or page"
         :color-mode="false"
         autofocus
         :content="{ onOpenAutoFocus: focusSearch }"

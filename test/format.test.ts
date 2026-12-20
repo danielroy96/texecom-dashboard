@@ -1,6 +1,42 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, bitsOn, csvCell, fieldLabel, formatTime, helpParts, logResultCount, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS } from '~/utils/format'
+import { areasInUse, bitsOn, csvCell, fieldLabel, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneSettings } from '~/utils/format'
+
+describe('zone shortcuts', () => {
+  const zones = [
+    { name: 'Rear garage', number: 90 },
+    { name: 'Garage', number: 9 },
+    { name: 'Garage', number: 11 },
+  ]
+
+  it('opens the exact zone, including when zone names repeat', () => {
+    for (const q of [
+      'zone 9',
+      'Zone 009',
+      'Zone #9',
+      'Z9',
+      '#9',
+    ])
+      expect(matchingZones(q, zones).map(z => z.number)).toEqual([9])
+    expect(zoneSettings(9)).toEqual({
+      path: '/settings/zones',
+      query: { item: '9' },
+    })
+  })
+
+  it('ranks whole names first and leaves generic searches to the command palette', () => {
+    expect(matchingZones('  GARAGE ', zones).map(z => z.number)).toEqual([9, 11, 90])
+    for (const q of [
+      '',
+      'a',
+      'Zones',
+      'Zone type',
+      'Area timers 9',
+      '9',
+    ])
+      expect(matchingZones(q, zones)).toEqual([])
+  })
+})
 
 describe('logResultCount', () => {
   const archive = { loaded: 200, total: 480, more: true }
