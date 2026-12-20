@@ -72,13 +72,19 @@ function fixCallbackQuery() {
   history.replaceState(null, '', `${location.pathname}?${query}`)
 }
 
-/** A current access token, refreshed when it has expired. */
+/**
+ * Refresh this long before an access token runs out: texecom-service checks its expiry against
+ * its own clock before every change, so one about to run out would be refused on the way.
+ */
+const REFRESH_EARLY_MS = 60_000
+
+/** A current access token, refreshed when it has expired or is about to. */
 async function token(): Promise<string> {
   if (import.meta.dev && !auth)
     return 'dev' // the dev server may skip the check (NUXT_DEV_SKIP_AUTH)
   if (!auth)
     throw new Error('Not signed in')
-  if (auth.expired)
+  if (auth.expired || auth.data.expires - Date.now() < REFRESH_EARLY_MS)
     await auth.refreshAccessToken()
   return auth.accessToken
 }

@@ -10,7 +10,8 @@ A Nuxt 4 + Nuxt UI single-page app (`ssr: false`) for a Texecom Premier Elite al
 arming and disarming, the panel's settings, logs, diagnostics and tests. It's a thin client of
 [texecom-service](https://github.com/danielroy96/texecom-service)'s gateway API, which does every
 real check. The Nitro server in `server/` only checks the Home Assistant sign-in and passes allowed
-requests through with the gateway token.
+requests through with the gateway token, and on every change the user's own Home Assistant token,
+which the service checks itself.
 
 ## Layout
 

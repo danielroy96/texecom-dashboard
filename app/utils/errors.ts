@@ -40,6 +40,12 @@ export const ERROR_MESSAGES: Record<string, string> = {
   not_started: 'The keypad didn\'t show what was expected, so the test wasn\'t started.',
   confirm_risk: 'This includes a risky setting. Tick that you understand the risk, then send again.',
   snapshot_due: 'Someone changed settings at a keypad, and the app hasn\'t read them yet. Try again in a minute.',
+  // The alarm service checks your Home Assistant sign-in itself before every change.
+  signin_required: 'Home Assistant didn\'t accept your sign-in. Sign in again.',
+  not_admin: 'Only Home Assistant admins can change the alarm. Sign in with an admin account.',
+  not_allowed: 'Your Home Assistant user isn\'t one of those allowed to change the alarm.',
+  signin_paused: 'The alarm service has paused sign-in checks after several sign-ins were refused. Try again later.',
+  signin_unavailable: 'The alarm service couldn\'t check your sign-in with Home Assistant. Try again in a moment.',
 }
 
 /** The gateway's code for an error ("wrong_code", say), if it has one. */

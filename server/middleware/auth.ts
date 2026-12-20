@@ -3,13 +3,20 @@ import type { HaUser } from '../utils/ha'
 declare module 'h3' {
   interface H3EventContext {
     user?: HaUser
+    /**
+     * The user's own Home Assistant access token, passed on to the gateway with every change
+     * (texecom-service checks it with Home Assistant itself). Never logged.
+     */
+    haToken?: string
   }
 }
 
 /**
  * Every /api call needs a Home Assistant admin's access token: the browser signs in to HA (as
  * the dashboard does) and sends the token; we ask HA whose it is. Only then does the request
- * go on to the gateway, with the gateway's own token, which never reaches the browser.
+ * go on to the gateway, with the gateway's own token, which never reaches the browser, and for
+ * a change the user's token too: the gateway asks HA again itself, so this server's word (and
+ * the gateway token) isn't enough to change the panel.
  */
 export default defineEventHandler(async (event) => {
   // Nuxt Icon's endpoint serves the app's own icon set (nothing of the panel's), and the sign-in
@@ -37,4 +44,5 @@ export default defineEventHandler(async (event) => {
   if (!allowed(user))
     throw createError({ statusCode: 403, statusMessage: `${user.name} isn't one of the Home Assistant users allowed to use the alarm app (NUXT_ALLOWED_USERS).` })
   event.context.user = user
+  event.context.haToken = token
 })
