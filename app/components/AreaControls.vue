@@ -240,11 +240,16 @@ async function arm() {
       delete exitEnds.value[area]
     else
       exitEnds.value[area] = Date.now() + secs * 1000
+    const forceOmit = (res.force_omit ?? []).map(z => z.name || `Zone ${z.zone}`)
     toast.add({
       title: `Arming ${areaName(area)}`,
-      description: secs
+      description: (secs
         ? `${partNames.value[mode]}: ${secs} s to leave.`
-        : partNames.value[mode],
+        : partNames.value[mode]) + (forceOmit.length
+        ? ` ${forceOmit.join(', ')} ${forceOmit.length === 1
+          ? 'is'
+          : 'are'} open and will be omitted if still open when the exit time ends.`
+        : ''),
       color: 'secondary',
       icon: 'i-lucide-shield-check',
     })

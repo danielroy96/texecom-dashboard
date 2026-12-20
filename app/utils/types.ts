@@ -502,6 +502,8 @@ export interface ArmResult {
   exit_seconds: number | null
   /** Entry/exit and access zones open as it started: fine if that's the way out. */
   open_exit_route: OpenZone[] | null
+  /** Open Force omit zones: the panel omits them if they're still open when the exit time ends. */
+  force_omit?: OpenZone[] | null
 }
 
 /** An entry from the service's log archive, as the diagnostics give them. */
