@@ -433,6 +433,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
 <template>
   <PagePanel
     :id="`settings-${String(route.params.resource)}`"
+    requires="schema"
     :title="resource ? resourceLabel(resource) : 'Settings'"
     :icon="view.icon"
     :description="view.description"

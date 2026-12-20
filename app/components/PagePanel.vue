@@ -4,17 +4,24 @@
 // actions (with no filters, the actions sit in the navbar instead), and its description at the
 // top of the body. Banners say when the panel or the alarm service can't be reached.
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   id: string
   title: string
   icon?: string
   description?: string
   /** Narrow pages (tests, walk test) keep their body to a readable width. */
   narrow?: boolean
-}>(), { icon: undefined, description: undefined, narrow: false })
+  /** Replace loading placeholders if the first read of this data failed. */
+  requires?: 'state' | 'schema'
+}>(), {
+  icon: undefined,
+  description: undefined,
+  narrow: false,
+  requires: undefined,
+})
 
 const live = useLivePanel()
-const { info, state, loadError, updatedAt, streaming } = usePanel()
+const { info, state, schema, loadError, updatedAt, streaming, refresh } = usePanel()
 const { count } = useChanges()
 const reviewing = useReviewing()
 
@@ -42,24 +49,49 @@ const houseState = computed(() => {
       : `${look.label}: ${areas.filter(a => a.state === top.state).map(a => areaLetter(a.n)).join(', ')}`,
   }
 })
-const offline = computed(() => !!info.value && !info.value.link)
+const unavailable = computed(() => !!loadError.value && (
+  (props.requires === 'state' && !state.value) || (props.requires === 'schema' && !schema.value)
+))
+function connectionReason() {
+  if (loadError.value)
+    return state.value ? 'Couldn\'t refresh panel data' : 'Can\'t reach the alarm service'
+  if (!info.value?.link || !state.value?.link)
+    return 'Panel offline'
+  return streaming.value ? 'Refreshing panel status' : 'Reconnecting to event stream'
+}
+
+const connectionNotice = computed(() => {
+  if (live.value || unavailable.value || (!info.value && !loadError.value))
+    return ''
+  const when = updatedAt.value
+    ? ` from ${formatTime(new Date(updatedAt.value), { seconds: true })}`
+    : ''
+  const lastKnown = state.value
+    ? ` · Last known values${when}`
+    : ''
+  return `${connectionReason()}${lastKnown}. Use a physical keypad for immediate control.`
+})
 </script>
 
 <template>
   <UDashboardPanel :id="id" class="@container/panel">
     <template #header>
       <UBanner
-        v-if="loadError"
+        v-if="connectionNotice"
+        role="status"
         color="error"
-        icon="i-lucide-triangle-alert"
-        :title="`Can't reach the alarm service: ${loadError}`"
-      />
-      <UBanner
-        v-else-if="info && !live"
-        color="error"
-        icon="i-lucide-unplug"
-        :title="`${offline ? 'Panel offline' : !streaming ? 'Reconnecting to event stream' : 'Refreshing panel status'} · Last known values${updatedAt ? ` from ${formatTime(new Date(updatedAt), { seconds: true })}` : ''}. Use a physical keypad for immediate control.`"
-      />
+        :icon="loadError ? 'i-lucide-triangle-alert' : 'i-lucide-unplug'"
+        :title="connectionNotice"
+        :ui="{
+          container: 'h-auto min-h-12 py-2',
+          title: 'whitespace-normal text-pretty wrap-anywhere',
+          center: 'gap-2',
+        }"
+      >
+        <template v-if="loadError" #actions>
+          <UButton color="neutral" variant="outline" size="sm" label="Retry" loading-auto @click="refresh" />
+        </template>
+      </UBanner>
       <UDashboardNavbar :title="title" :ui="{ root: 'h-auto min-h-16 flex-wrap py-2', title: 'whitespace-normal', right: 'ms-auto max-w-full flex-wrap justify-end gap-2' }">
         <template #leading="{ ui }">
           <UDashboardSidebarCollapse />
@@ -103,7 +135,28 @@ const offline = computed(() => !!info.value && !info.value.link)
     </template>
 
     <template #body>
-      <div class="w-full min-w-0 space-y-4" :class="{ 'mx-auto max-w-3xl': narrow }">
+      <UEmpty
+        v-if="unavailable"
+        role="alert"
+        icon="i-lucide-unplug"
+        :title="requires === 'schema' ? 'Panel settings unavailable' : 'Panel status unavailable'"
+        :description="loadError ?? undefined"
+        :ui="{ header: 'min-w-0 wrap-anywhere' }"
+      >
+        <template #body>
+          <p class="text-center text-sm text-muted">
+            The dashboard will retry automatically. Use a physical keypad for immediate control.
+          </p>
+          <UButton label="Retry" icon="i-lucide-refresh-cw" loading-auto @click="refresh" />
+        </template>
+      </UEmpty>
+      <UEmpty
+        v-else-if="requires === 'schema' && !schema && info && !info.memory_map"
+        icon="i-lucide-settings"
+        title="Panel settings unavailable"
+        description="The alarm service can't read settings for this panel model and firmware."
+      />
+      <div v-else class="w-full min-w-0 space-y-4" :class="{ 'mx-auto max-w-3xl': narrow }">
         <p v-if="description || $slots.description" class="max-w-3xl text-sm text-muted">
           <slot name="description">
             {{ description }}

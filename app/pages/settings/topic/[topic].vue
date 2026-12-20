@@ -69,19 +69,21 @@ watch(savedAt, () => load(true))
 <template>
   <PagePanel
     :id="`topic-${String(route.params.topic)}`"
+    requires="schema"
     :title="topic?.label ?? 'Settings'"
     :icon="topic?.icon"
     :description="topic?.description"
   >
-    <template v-if="topic" #filters>
+    <template v-if="topic && schema" #filters>
       <FilterInput v-model="filter" label="Find a setting" />
       <USwitch v-if="!filter" v-model="onlyChanged" label="Changed only" class="shrink-0 @max-[22rem]/panel:order-last @max-[22rem]/panel:basis-full" />
     </template>
-    <template v-if="topic" #actions>
+    <template v-if="topic && schema" #actions>
       <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="load(true)" />
     </template>
 
     <UEmpty v-if="!topic" icon="i-lucide-settings" title="No such setting" />
+    <UEmpty v-else-if="!schema" loading icon="i-lucide-settings" title="Loading…" />
     <template v-else>
       <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />

@@ -405,13 +405,16 @@ const setStates = new Set([
     </template>
     <div class="@container/areas space-y-2">
       <div v-for="a in areas" :key="a.n" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
-        <div class="flex min-h-6 min-w-0 flex-1 items-center gap-2">
-          <span class="min-w-0 truncate text-sm font-medium" :title="areaName(a.n)">{{ areaName(a.n) }}</span>
+        <div class="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <!-- A named area gets its own line, so Not ready can appear without moving the keypad. -->
+          <span class="text-sm font-medium wrap-anywhere" :class="{ 'basis-full': areaName(a.n) !== `Area ${areaLetter(a.n)}` }">
+            {{ areaName(a.n) }}
+          </span>
           <UBadge v-if="a.state && AREA_STATES[a.state]" class="shrink-0" :color="AREA_STATES[a.state]!.color" variant="subtle" :icon="AREA_STATES[a.state]!.icon" :label="AREA_STATES[a.state]!.label" />
           <UPopover v-if="a.ready === false && a.state === 'disarmed'">
             <UButton size="xs" color="neutral" variant="outline" label="Not ready" class="shrink-0" :ui="{ leadingIcon: 'hidden @xs/areas:block' }" icon="i-lucide-info" />
             <template #content>
-              <p class="max-w-xs p-3 text-sm">
+              <p class="max-w-[min(20rem,calc(100vw-2rem))] p-3 text-sm wrap-anywhere">
                 {{ notReadyText(a.n) }}
               </p>
             </template>

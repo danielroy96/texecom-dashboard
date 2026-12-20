@@ -26,7 +26,11 @@ function followLink(event: Event) {
 </script>
 
 <template>
-  <UDropdownMenu :items="items" :content="{ align, onCloseAutoFocus: followLink }">
+  <UDropdownMenu
+    :items="items"
+    :content="{ align, onCloseAutoFocus: followLink }"
+    :ui="{ content: 'max-w-[calc(100vw-2rem)]', itemLabel: 'whitespace-normal wrap-anywhere' }"
+  >
     <slot />
   </UDropdownMenu>
 </template>

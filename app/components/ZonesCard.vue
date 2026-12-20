@@ -88,12 +88,10 @@ async function submit() {
     <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
       <div v-for="z in zones" :id="`zone-${z.n}`" :key="z.n" tabindex="-1" class="flex scroll-m-4 items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
         <div class="min-w-0 flex-1">
-          <UTooltip :text="z.name || `Zone ${z.n}`">
-            <p class="truncate text-sm font-medium">
-              {{ z.name || `Zone ${z.n}` }}
-            </p>
-          </UTooltip>
-          <p class="truncate text-xs text-muted">
+          <p class="text-sm font-medium wrap-anywhere">
+            {{ z.name || `Zone ${z.n}` }}
+          </p>
+          <p class="text-xs wrap-anywhere text-muted">
             Zone {{ z.n }} · {{ z.type_name }}
           </p>
         </div>

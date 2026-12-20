@@ -9,17 +9,26 @@ const keypadOpen = useLocalStorage('texecom-show-keypad', true)
 // Keep the shortcuts in the Areas header. Detector activity must not move the keypad.
 const zoneLinks = computed(() => Object.entries(state.value?.zones ?? {}).flatMap(([n, z]) => {
   const status = zoneLiveBadge(z)
-  return status.color === 'success'
-    ? []
-    : [
-        { label: `${z.name || `Zone ${n}`} · ${status.label}`, target: `zone-${n}` },
-      ]
+  if (status.color === 'success')
+    return []
+  const name = z.name || `Zone ${n}`
+  return [
+    {
+      name,
+      status: status.label,
+      label: `${name} · ${status.label}`,
+      target: `zone-${n}`,
+    },
+  ]
 }))
 
 function showZone() {
   const link = zoneLinks.value[0]
-  if (link)
-    document.getElementById(link.target)?.focus()
+  if (!link)
+    return
+  const target = document.getElementById(link.target)
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
 }
 // The sidebar's name for the page (the Panel card shows the model).
 useHead({ title: 'Overview · Texecom Dashboard' })
@@ -87,7 +96,7 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
 </script>
 
 <template>
-  <PagePanel id="overview" title="Overview" icon="i-lucide-gauge">
+  <PagePanel id="overview" requires="state" title="Overview" icon="i-lucide-gauge">
     <div class="grid gap-4 @min-[46rem]/panel:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
       <template v-if="!state">
         <div class="min-w-0 space-y-4">
@@ -105,8 +114,11 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
               v-if="zoneLinks.length === 1"
               size="sm" color="neutral" variant="ghost"
               class="-me-2 min-w-0" trailing-icon="i-lucide-arrow-down"
-              :label="zoneLinks[0]!.label" @click="showZone"
-            />
+              :aria-label="zoneLinks[0]!.label" @click="showZone"
+            >
+              <span class="truncate">{{ zoneLinks[0]!.name }}</span>
+              <span class="shrink-0">· {{ zoneLinks[0]!.status }}</span>
+            </UButton>
             <JumpMenu v-else-if="zoneLinks.length" :links="zoneLinks" align="end">
               <UButton
                 size="sm" color="neutral" variant="ghost" class="-me-2 min-w-0"
