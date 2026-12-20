@@ -32,7 +32,11 @@ const single = computed(() => resource.value?.count === 1)
 const table = useTemplateRef('table')
 const rowSelection = ref<Record<string, boolean>>({})
 const ticked = computed(() => Object.keys(rowSelection.value).filter(k => rowSelection.value[k]).map(Number))
-const hiddenSelections = computed(() => ticked.value.length - (table.value?.tableApi.getFilteredSelectedRowModel().flatRows.filter(row => !row.getIsGrouped()).length ?? 0))
+const hiddenSelections = computed(() => {
+  const visible = table.value?.tableApi.getFilteredSelectedRowModel().flatRows ?? []
+  const numbers = new Set(visible.filter(row => !row.getIsGrouped()).map(row => row.original.number))
+  return new Set(ticked.value.filter(n => !numbers.has(n)))
+})
 const tickedItems = computed(() => items.value.filter(i => ticked.value.includes(i.number)))
 const bulkOpen = ref(false)
 
@@ -618,8 +622,8 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
 
       <USlideover
         v-model:open="bulkOpen"
-        :title="`${tickedItems.length} ${noun} together`"
-        :description="resource.key === 'users' ? 'Settings are staged. Code changes take effect immediately.' : 'Changes are staged until you review and send them.'"
+        :title="`Edit ${tickedItems.length} ${noun}`"
+        :description="resource.key === 'users' ? 'Changes are staged for all selected users. Change codes individually.' : 'Changes are staged for all selected items until you review and send them.'"
         :ui="{ content: 'sm:max-w-xl' }"
       >
         <template #body>

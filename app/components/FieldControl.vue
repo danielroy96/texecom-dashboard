@@ -31,18 +31,8 @@ const shownRef = computed(() => props.field.ref && !props.hideRef
 const { schema } = usePanel()
 const linked = useLinked()
 
-// An option's label with the name the panel gives it elsewhere: "A · Downstairs".
-function optionLabel(o: { value: number, label: string }) {
-  const link = props.field.option_names?.[String(o.value)]
-  const name = link
-    ? linked.value(link)
-    : undefined
-  return typeof name === 'string' && name.trim()
-    ? `${o.label} · ${name.trim()}`
-    : o.label
-}
 const options = computed(() => props.field.options?.map(o => ({
-  label: optionLabel(o),
+  label: linked.optionLabel(props.field, o),
   value: o.value,
 })) ?? [])
 // Two options can start with the same words. Show the full choice even on a narrow screen.
@@ -52,12 +42,6 @@ const optionUI = {
 }
 // Long lists (zone types, output types) get a search.
 const searchable = computed(() => options.value.length > 8)
-// UCheckboxGroup works in strings; the gateway in numbers.
-const bitmaskItems = computed(() => props.field.options?.map(o => ({
-  label: optionLabel(o),
-  value: String(o.value),
-  description: props.field.option_help?.[String(o.value)],
-})) ?? [])
 // What the chosen option does, for a list of choices.
 const chosenHelp = computed(() => !props.mixed && props.field.kind === 'enum'
   ? props.field.option_help?.[String(props.value)]
@@ -119,7 +103,6 @@ const CHIPS: Record<string, number[]> = {
 }
 const chips = computed(() => (CHIPS[props.field.unit ?? ''] ?? [])
   .filter(v => (props.field.min ?? 0) <= v && v <= (props.field.max ?? Infinity)))
-const bitmaskValue = computed(() => ((props.value as number[] | undefined) ?? []).map(String))
 const schedule = computed(() => {
   const v = Number(props.value)
   return props.mixed || formatSchedule(v).startsWith('Invalid')
@@ -139,7 +122,7 @@ const textLength = computed(() => String(props.value ?? '').length)
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
         {{ field.label }}
         <UBadge v-if="savedSummary" color="neutral" variant="subtle" label="On panel" />
-        <UBadge v-if="mixed" color="neutral" label="Mixed values" />
+        <UBadge v-if="mixed" color="neutral" variant="subtle" label="Mixed values" />
         <UBadge v-if="changed" color="warning" variant="subtle" size="sm" label="Changed" />
         <UTooltip v-if="showStatus && field.status === 'inferred'" text="Where this lives in the panel's memory hasn't been checked yet, so it's read-only">
           <UBadge color="neutral" variant="subtle" size="sm" icon="i-lucide-flask-conical" label="Unconfirmed" />
@@ -246,12 +229,11 @@ const textLength = computed(() => String(props.value ?? '').length)
       :model-value="value as boolean"
       @update:model-value="v => emit('change', v)"
     />
-    <UCheckboxGroup
+    <BitmaskOptions
       v-else-if="field.kind === 'bitmask'"
-      :model-value="bitmaskValue"
-      :items="bitmaskItems"
-      orientation="horizontal"
-      @update:model-value="v => emit('change', (v as string[]).map(Number))"
+      :field="field"
+      :value="value"
+      @change="v => emit('change', v)"
     />
     <ULink v-if="field.key === 'attributes_2'" to="/tests" class="text-sm text-primary">
       View area soak tests

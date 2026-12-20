@@ -1,4 +1,4 @@
-import type { FieldLink, FieldValue, Item } from '~/utils/types'
+import type { Field, FieldLink, FieldOption, FieldValue, Item } from '~/utils/types'
 
 // Values of settings that other settings point at: the names behind an option (area A's text)
 // and the setting that decides whether one is used at all. Read once per resource and kept until
@@ -38,5 +38,14 @@ export function useLinked() {
       : undefined
   }
 
-  return { value }
+  /** Include the name assigned on this panel, for example “A · Downstairs”. */
+  function optionLabel(field: Field, option: FieldOption) {
+    const link = field.option_names?.[String(option.value)]
+    const name = link && value(link)
+    return typeof name === 'string' && name.trim()
+      ? `${option.label} · ${name.trim()}`
+      : option.label
+  }
+
+  return { value, optionLabel }
 }

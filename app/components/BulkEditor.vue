@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Field, FieldValue, Item, Resource } from '~/utils/types'
 
-const props = defineProps<{ resource: Resource, items: Item[], hidden: number }>()
+const props = defineProps<{ resource: Resource, items: Item[], hidden: Set<number> }>()
 const { stage, effective } = useChanges()
 const records = computed(() => props.items.map(i => effective(props.resource.key, i)))
 // Keep the effective draft at entry. Undo must also preserve edits made before opening.
@@ -40,32 +40,52 @@ function undo() {
 
 <template>
   <div class="space-y-6">
-    <p class="text-sm text-muted">
-      Editing {{ items.length }} items together. {{ items.map(i => itemTitle(resource, i.number, i.values)).join(', ') }}
-    </p>
-    <UAlert v-if="hidden" color="warning" :title="`${hidden} selected outside the current filters`" />
-    <UButton v-if="changed" label="Undo bulk edit" icon="i-lucide-undo-2" variant="outline" @click="undo" />
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2">
+      <UCollapsible
+        :default-open="items.length <= 4"
+        class="contents"
+        :ui="{ content: 'col-span-full row-start-2 motion-reduce:animate-none' }"
+      >
+        <UButton
+          color="neutral" size="sm" variant="outline"
+          :label="`Selected (${items.length})`" trailing-icon="i-lucide-chevron-down"
+          class="group justify-self-start" :ui="{ trailingIcon: 'group-data-[state=open]:rotate-180' }"
+        />
+        <template #content>
+          <ul class="space-y-1 pt-3 text-sm text-muted">
+            <li v-for="item in items" :key="item.number" class="flex flex-wrap items-center gap-x-2 wrap-anywhere">
+              {{ itemTitle(resource, item.number, item.values) }}
+              <UBadge v-if="hidden.has(item.number)" label="Outside filter" color="warning" variant="subtle" size="sm" />
+            </li>
+          </ul>
+        </template>
+      </UCollapsible>
+      <UButton label="Undo bulk edit" size="sm" color="neutral" icon="i-lucide-undo-2" variant="outline" :disabled="!changed" @click="undo" />
+    </div>
+    <UAlert
+      v-if="hidden.size"
+      color="warning" variant="subtle" icon="i-lucide-list-filter"
+      :title="`Changes include ${hidden.size} ${hidden.size === 1 ? 'item' : 'items'} hidden by the current filters.`"
+    />
     <section v-for="group in sections(fields)" :key="group.name" class="space-y-5">
-      <h3 class="font-semibold">
+      <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}
       </h3>
       <div v-for="field in group.fields" :key="field.key">
         <fieldset v-if="field.kind === 'bitmask'">
-          <legend class="text-sm font-semibold">
+          <legend class="text-sm font-medium">
             {{ field.label }}
+            <UBadge v-if="differs(field)" label="Mixed values" color="neutral" variant="subtle" class="ms-1 align-middle" />
           </legend>
           <p class="mb-2 text-sm text-muted">
             {{ field.help }}
           </p>
-          <div class="space-y-2">
-            <UCheckbox
-              v-for="o in field.options" :key="o.value" :model-value="flag(field, o.value)" :label="o.label" :description="field.option_help?.[o.value]"
-              @update:model-value="v => set(field, i => toggleFlag(records[i]?.[field.key], o.value, v === true))"
-            />
-          </div>
-          <p v-if="field.risk" class="text-sm text-warning">
-            {{ field.risk }}
-          </p>
+          <BitmaskOptions
+            :field="field"
+            :flag="bit => flag(field, bit)"
+            @toggle="(bit, checked) => set(field, i => toggleFlag(records[i]?.[field.key], bit, checked))"
+          />
+          <UAlert v-if="field.risk" class="mt-2" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :description="field.risk" />
         </fieldset>
         <FieldControl
           v-else :field="field" :value="records[0]?.[field.key]" :mixed="differs(field)" :original="records[0]?.[field.key]"
