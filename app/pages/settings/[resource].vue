@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { Column } from '@tanstack/vue-table'
+import type { Column, Row } from '@tanstack/vue-table'
 import type { Item, Resource } from '~/utils/types'
 import { getGroupedRowModel } from '@tanstack/vue-table'
 import { useMediaQuery } from '@vueuse/core'
@@ -117,6 +117,7 @@ watch(resource, () => {
   void load()
 }, { immediate: true })
 
+watch([search, onlyInUse, resource], () => table.value?.$el.scrollTo(0, 0))
 watch(savedAt, () => load(true)) // show what the panel now holds
 function clearFind() {
   findSetting.value = ''
@@ -157,13 +158,33 @@ const grouped = computed(() => resource.value?.key === 'outputs' && !!resource.v
 const grouping = computed(() => grouped.value
   ? ['bank']
   : [])
-const expanded = ref<true | Record<string, boolean>>(true)
 const groupingOptions = {
   getGroupedRowModel: getGroupedRowModel(),
   groupedColumnMode: 'remove' as const,
 }
-// Every bank stays open: loading the rows mustn't fold them away.
-const expandedOptions = { autoResetExpanded: false }
+// Keep output banks open. Expanding their items would add an empty detail row
+// after every setting, including settings on pages without groups.
+const expandedOptions = {
+  autoResetExpanded: false,
+  getIsRowExpanded: (row: Row<Item>) => row.getIsGrouped(),
+}
+
+// Native focus scrolling can leave a sort button behind the pinned columns.
+// Only adjust keyboard focus so a pointer press never moves its target.
+function revealSort(event: FocusEvent) {
+  const button = event.currentTarget as HTMLButtonElement
+  const viewport = table.value?.$el as HTMLElement | undefined
+  if (!viewport || !button.matches(':focus-visible') || button.closest('th[data-pinned="left"]'))
+    return
+  const pins = viewport.querySelectorAll('thead th[data-pinned="left"]')
+  const { left, right } = viewport.getBoundingClientRect()
+  const start = pins[pins.length - 1]?.getBoundingClientRect().right ?? left
+  const rect = button.getBoundingClientRect()
+  if (rect.left < start + 4)
+    viewport.scrollLeft += rect.left - start - 4
+  else if (rect.right > right - 4)
+    viewport.scrollLeft += rect.right - right + 4
+}
 
 function sortHeader(label: string) {
   return ({ column }: { column: Column<Item> }) => h(UButton, {
@@ -172,14 +193,22 @@ function sortHeader(label: string) {
     'size': 'sm',
     label,
     'class': '-mx-2 -my-1 px-2 text-sm font-semibold text-highlighted',
-    'ui': { trailingIcon: 'size-3.5 text-muted' },
+    'ui': {
+      trailingIcon: 'size-3.5 text-muted',
+      label: resource.value?.names ? '@max-[23rem]/table:whitespace-normal text-start' : '',
+      base: resource.value?.names ? '@max-[23rem]/table:max-w-28' : '',
+    },
+    'onFocus': revealSort,
     'trailingIcon': column.getIsSorted()
       ? (column.getIsSorted() === 'asc'
           ? 'i-lucide-arrow-up-narrow-wide'
           : 'i-lucide-arrow-down-wide-narrow')
       : 'i-lucide-arrow-up-down',
     'aria-label': `Sort by ${label}`,
-    'onClick': () => column.toggleSorting(column.getIsSorted() === 'asc'),
+    'onClick': () => {
+      column.toggleSorting(column.getIsSorted() === 'asc')
+      table.value?.$el.scrollTo({ top: 0 })
+    },
   })
 }
 
@@ -228,6 +257,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
         : ''
     },
     header: sortHeader(header),
+    enableSorting: true,
     cell: ({ row }: { row: any }) => {
       if (row.getIsGrouped())
         return ''
@@ -265,6 +295,9 @@ const columns = computed<TableColumn<Item>[]>(() => {
     fieldColumns.splice(fieldColumns.findIndex(c => c.id === 'name') + 1, 0, {
       id: 'live',
       header: 'Now',
+      meta: {
+        class: { td: 'min-w-24' },
+      },
       accessorFn: (i: TableItem) => {
         if (i.liveLabel)
           return i.liveLabel
@@ -335,12 +368,16 @@ const columns = computed<TableColumn<Item>[]>(() => {
             : itemTitle(r, row.original.number, row.original.values),
           enableHiding: false,
           meta: {
-            class: { td: 'text-highlighted @max-md/table:min-w-36 @max-md/table:max-w-36 @max-md/table:whitespace-normal' },
+            class: {
+              th: '@max-[23rem]/table:ps-3',
+              td: 'text-highlighted @max-md/table:min-w-36 @max-md/table:max-w-36 @max-md/table:whitespace-normal @max-[23rem]/table:min-w-30 @max-[23rem]/table:max-w-30 @max-[23rem]/table:ps-3 @max-[23rem]/table:pe-2',
+            },
           },
         }
       : {
           id: 'number',
           accessorKey: 'number',
+          enableSorting: true,
           header: (ctx: { column: Column<Item> }) => h('div', { class: numberWidth.value.box }, [
             sortHeader(r.key === 'areas'
               ? 'Area'
@@ -434,6 +471,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
   <PagePanel
     :id="`settings-${String(route.params.resource)}`"
     requires="schema"
+    :fit-table="!!resource && !single"
     :title="resource ? resourceLabel(resource) : 'Settings'"
     :icon="view.icon"
     :description="view.description"
@@ -525,13 +563,18 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         <ItemEditor v-else :resource="resource" :item="items[0]" :filter="findSetting" @clear="clearFind" />
       </UCard>
 
-      <UCard v-else :ui="{ body: 'p-0 sm:p-0' }">
+      <UCard v-else :ui="listTableCardUI">
         <UTable
           ref="table"
           v-model:row-selection="rowSelection"
           v-model:global-filter="search"
           v-model:column-visibility="columnVisibility"
-          v-model:expanded="expanded"
+          :expanded="grouped ? true : undefined"
+          tabindex="0"
+          role="region"
+          :aria-label="resourceLabel(resource)"
+          class="table-scroll scroll-pt-14 focus-visible:-outline-offset-2"
+          :class="{ '@max-[25rem]/panel:scroll-pt-24': resource.names }"
           :data="shown"
           :columns="columns"
           :grouping="grouping"
@@ -543,9 +586,13 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
           sticky
           :ui="{
             tr: 'group/row cursor-pointer data-[selected=true]:bg-elevated',
-            tbody: '[&>tr]:data-[selectable=true]:hover:bg-elevated',
+            tbody: '[&>tr]:data-[selectable=true]:hover:bg-elevated [&>tr[data-expanded=true]+tr]:hidden',
             th: 'not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2',
-            td: 'empty:p-0 not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2 @max-md/table:max-w-44 @max-md/table:whitespace-normal @max-md/table:wrap-break-word',
+            td: [
+              'empty:p-0 not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2 @max-[23rem]/table:last:px-1',
+              '@max-md/table:max-w-44 @max-md/table:whitespace-normal @max-md/table:wrap-break-word',
+              resource.names && 'max-w-52 whitespace-normal',
+            ],
           }"
           :meta="{ class: { tr: (row: any) => row.getIsGrouped() ? 'cursor-default hover:bg-transparent' : '' } }"
           @select="open"

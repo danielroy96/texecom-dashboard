@@ -11,12 +11,15 @@ const props = withDefaults(defineProps<{
   description?: string
   /** Narrow pages (tests, walk test) keep their body to a readable width. */
   narrow?: boolean
+  /** Let the main table scroll in the available space, keeping its headings visible. */
+  fitTable?: boolean
   /** Replace loading placeholders if the first read of this data failed. */
   requires?: 'state' | 'schema'
 }>(), {
   icon: undefined,
   description: undefined,
   narrow: false,
+  fitTable: false,
   requires: undefined,
 })
 
@@ -156,7 +159,7 @@ const connectionNotice = computed(() => {
         title="Panel settings unavailable"
         description="The alarm service can't read settings for this panel model and firmware."
       />
-      <div v-else class="w-full min-w-0 space-y-4" :class="{ 'mx-auto max-w-3xl': narrow }">
+      <div v-else class="w-full min-w-0 space-y-4" :class="{ 'mx-auto max-w-3xl': narrow, 'flex min-h-0 flex-1 flex-col': fitTable }">
         <p v-if="description || $slots.description" class="max-w-3xl text-sm text-muted">
           <slot name="description">
             {{ description }}

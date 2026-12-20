@@ -40,6 +40,18 @@ html {
   }
 }
 
+/* The first gradient travels with the table. At its right edge it covers the
+   fixed shadow, so a table that fits never suggests more columns. */
+@utility table-scroll {
+  background:
+    linear-gradient(to left, var(--ui-bg) 70%, transparent) right / 1.5rem 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--ui-text) 13%, transparent), transparent) right / 0.875rem 100% no-repeat scroll;
+
+  & :is(th, td)[data-pinned="left"]:has(+ :not([data-pinned="left"])) {
+    box-shadow: inset -1px 0 var(--ui-border);
+  }
+}
+
 /* Semantic foregrounds also need contrast on subtle badge and alert fills. */
 :root:not(.dark) {
   --ui-primary: var(--color-blue-700);
