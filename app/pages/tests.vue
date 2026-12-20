@@ -388,13 +388,15 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
         </h2>
       </template>
       <ul class="divide-y divide-default">
-        <li v-for="t in data.tests" :key="t.key" class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
-          <div class="min-w-0 flex-1">
-            <p class="flex items-center gap-2 font-medium text-highlighted">
-              {{ t.label }}
+        <li v-for="t in data.tests" :key="t.key" class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
+          <p class="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 font-medium text-highlighted">
+            <span>{{ t.label }}</span>
+            <span v-if="t.loud || t.outside" class="inline-flex gap-1">
               <UBadge v-if="t.loud" color="warning" variant="subtle" size="sm" label="Loud" />
               <UBadge v-if="t.outside" color="warning" variant="subtle" size="sm" label="Outside" />
-            </p>
+            </span>
+          </p>
+          <div class="col-span-full @md/panel:col-span-1">
             <p class="text-sm text-muted">
               {{ t.help }}
             </p>
@@ -408,6 +410,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
             color="neutral"
             variant="outline"
             icon="i-lucide-play"
+            class="col-start-2 row-start-1"
             label="Start"
             :aria-label="`Start ${t.label}`" :disabled="!live || !enabled || !!running"
             @click="choose(t)"
@@ -429,7 +432,12 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
         <UAlert v-if="soak.error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="soak.error.error" />
         <template v-else>
           <UEmpty v-if="!soak.zones?.length" icon="i-lucide-flask-conical" description="No zone has the On test attribute." variant="naked" size="sm" />
-          <UTable v-else :data="soak.zones" :columns="soakZoneColumns" class="-mx-4 sm:-mx-6" :ui="{ th: 'py-2', td: 'py-2' }">
+          <UTable
+            v-else
+            tabindex="0" role="region" aria-label="Soak test zones"
+            :data="soak.zones"
+            :columns="soakZoneColumns" :ui="cardTableUI"
+          >
             <template #failed-cell="{ row: { original: z } }">
               <UBadge v-if="z.failed" color="error" variant="subtle" size="sm" label="Failed" />
             </template>
@@ -443,7 +451,11 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
             <p class="font-medium text-highlighted">
               Recent soak and walk tests
             </p>
-            <UTable :data="soak.events" :columns="soakEventColumns" class="-mx-4 mt-1 sm:-mx-6" :ui="{ th: 'py-2', td: 'py-2' }" />
+            <UTable
+              tabindex="0" role="region" aria-label="Soak test events"
+              :data="soak.events"
+              :columns="soakEventColumns" class="mt-1" :ui="cardTableUI"
+            />
           </div>
         </template>
       </div>
@@ -522,6 +534,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
           <UButton
             color="primary"
             icon="i-lucide-play"
+            class="col-start-2 row-start-1"
             label="Start"
             :loading="busy"
             :disabled="!live || (outsideNow && !here) || (!!choosing?.outputs && !outputs.length)"

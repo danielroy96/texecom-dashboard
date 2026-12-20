@@ -339,9 +339,12 @@ async function undoRestore() {
     />
 
     <template v-else>
-      <UStepper :items="steps" :model-value="step" disabled size="sm" class="w-full" />
+      <UStepper
+        :items="steps" :model-value="step" disabled size="sm" class="w-full"
+        :ui="{ description: 'hidden @md/panel:block', wrapper: 'px-1' }"
+      />
 
-      <div class="grid gap-4 lg:grid-cols-2" :inert="restoring || comparing">
+      <div class="grid gap-4 @min-[46rem]/panel:grid-cols-2" :inert="restoring || comparing">
         <UCard>
           <template #header>
             <h2 class="font-semibold text-highlighted">
@@ -351,16 +354,17 @@ async function undoRestore() {
           <p class="mb-3 text-sm text-muted">
             One of the copies in Settings history, to undo what's changed since.
           </p>
-          <UFieldGroup class="w-full">
-            <USelect v-model="chosenSnapshot" aria-label="Backup snapshot" :items="snapshotItems" placeholder="Choose a snapshot" class="min-w-0 flex-1" />
+          <div class="@container/backup flex flex-wrap gap-2">
+            <USelect v-model="chosenSnapshot" aria-label="Backup snapshot" :items="snapshotItems" placeholder="Choose a snapshot" class="min-w-0 flex-[1_1_13rem]" :ui="{ value: 'whitespace-normal text-start', itemLabel: 'whitespace-normal' }" />
             <UButton
               label="Compare"
+              class="w-full justify-center @min-[21rem]/backup:w-auto"
               icon="i-lucide-git-compare"
               :disabled="chosenSnapshot === undefined"
               :loading="comparing && !file"
               @click="chosenSnapshot !== undefined && compare({ snapshot: chosenSnapshot })"
             />
-          </UFieldGroup>
+          </div>
         </UCard>
 
         <UCard>

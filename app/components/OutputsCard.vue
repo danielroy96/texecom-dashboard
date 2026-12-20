@@ -227,8 +227,6 @@ const otherColumns: TableColumn<Other>[] = [
   },
   { id: 'at', header: 'Changed' },
 ]
-
-const tableUI = { td: 'py-2 empty:p-0', th: 'py-2' }
 </script>
 
 <template>
@@ -256,13 +254,13 @@ const tableUI = { td: 'py-2 empty:p-0', th: 'py-2' }
       />
       <UTable
         v-model:expanded="expanded"
+        tabindex="0" role="region" aria-label="Outputs"
         :data="rows"
         :columns="columns"
         :grouping="grouping"
         :grouping-options="groupingOptions"
         :expanded-options="expandedOptions"
-        class="-mx-4 sm:-mx-6"
-        :ui="tableUI"
+        :ui="cardTableUI"
       >
         <template #name-cell="{ row }">
           <span v-if="row.getIsGrouped()" class="text-xs font-semibold uppercase tracking-wide text-muted">{{ row.getValue('bank') }}s</span>
@@ -297,7 +295,12 @@ const tableUI = { td: 'py-2 empty:p-0', th: 'py-2' }
         <p v-if="data.pc_error" class="text-xs text-muted">
           Couldn't read them: {{ data.pc_error.error }}
         </p>
-        <UTable v-else-if="pcOutputs.length" :data="pcOutputs" :columns="pcColumns" class="-mx-4 sm:-mx-6" :ui="tableUI">
+        <UTable
+          v-else-if="pcOutputs.length"
+          tabindex="0" role="region" aria-label="PC control outputs"
+          :data="pcOutputs"
+          :columns="pcColumns" :ui="cardTableUI"
+        >
           <template #name-cell="{ row: { original: p } }">
             {{ p.text || p.name }}<span v-if="p.text" class="text-muted"> · PC output {{ p.number }}</span>
           </template>
@@ -329,7 +332,12 @@ const tableUI = { td: 'py-2 empty:p-0', th: 'py-2' }
         <p v-if="data.timers_error && !data.control_timers.length" class="text-xs text-muted">
           Couldn't read them: {{ data.timers_error.error }}
         </p>
-        <UTable v-else :data="data.control_timers" :columns="timerColumns" class="-mx-4 sm:-mx-6" :ui="tableUI">
+        <UTable
+          v-else
+          tabindex="0" role="region" aria-label="Control timers"
+          :data="data.control_timers"
+          :columns="timerColumns" :ui="cardTableUI"
+        >
           <template #timer-cell="{ row: { original: t } }">
             <span class="whitespace-nowrap">Control timer {{ t.number }}</span>
           </template>
@@ -354,7 +362,11 @@ const tableUI = { td: 'py-2 empty:p-0', th: 'py-2' }
         <h3 class="text-xs font-medium text-muted">
           Also reported
         </h3>
-        <UTable :data="others" :columns="otherColumns" class="-mx-4 sm:-mx-6" :ui="tableUI">
+        <UTable
+          tabindex="0" role="region" aria-label="Other output locations"
+          :data="others"
+          :columns="otherColumns" :ui="cardTableUI"
+        >
           <template #on-cell="{ row: { original: l } }">
             <span class="text-muted">{{ outputsOn(l.state) }}</span>
           </template>

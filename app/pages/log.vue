@@ -211,24 +211,12 @@ const columns: TableColumn<(typeof rows.value)[number]>[] = [
   {
     accessorKey: 'panel_time',
     header: 'When',
-    cell: ({ row }) => formatTime(row.original.panel_time, { seconds: true }),
     meta: {
-      class: { td: 'whitespace-nowrap tabular-nums text-muted' },
+      class: { td: 'tabular-nums text-muted' },
     },
   },
   { accessorKey: 'event', header: 'Event' },
   { accessorKey: 'detail', header: 'Who or where' },
-  {
-    id: 'kept',
-    header: '',
-    // The panel has overwritten it; the alarm service kept it.
-    cell: ({ row }) => row.original.on_panel === false
-      ? 'Archived'
-      : '',
-    meta: {
-      class: { td: 'whitespace-nowrap text-xs text-muted' },
-    },
-  },
 ]
 
 const exporting = ref(false)
@@ -326,8 +314,8 @@ const readAtText = computed(() => readAt.value
       The panel's own records, in panel time<span v-if="archive">, kept by the alarm service after the panel overwrites them</span>.
     </template>
     <template #filters>
-      <UInput v-model="search" icon="i-lucide-search" placeholder="Search the log" class="w-56" aria-label="Search the log" />
-      <template v-if="archive">
+      <UInput v-model="search" icon="i-lucide-search" placeholder="Search the log" class="min-w-0 flex-[1_1_9rem] @min-[48rem]/panel:max-w-56" aria-label="Search the log" />
+      <UFieldGroup v-if="archive" class="order-last w-full @min-[48rem]/panel:order-none @min-[48rem]/panel:w-72">
         <UPopover>
           <UButton icon="i-lucide-calendar" color="neutral" variant="outline" aria-label="Choose panel dates" />
           <template #content>
@@ -335,21 +323,27 @@ const readAtText = computed(() => readAt.value
               <div class="flex gap-2">
                 <UButton label="Today" variant="soft" @click="recentDays(1)" />
                 <UButton label="Last 7 days" variant="soft" @click="recentDays(7)" />
-              </div><UCalendar v-model="range" range />
+              </div>
+              <UCalendar v-model="range" range />
             </div>
           </template>
         </UPopover>
-        <UInputDate v-model="range" range locale="en-GB" class="w-64" aria-label="Dates" />
-        <UButton v-if="from || to" color="neutral" variant="ghost" size="sm" icon="i-lucide-x" label="All dates" @click="from = ''; to = ''" />
-      </template>
+        <UInputDate
+          v-model="range" range locale="en-GB" aria-label="Dates"
+          class="min-w-0 flex-1 justify-center gap-0.25 px-1 text-sm tabular-nums"
+          :ui="{ segment: 'whitespace-nowrap data-[segment=day]:w-[2.5ch] data-[segment=month]:w-[3ch] data-[segment=year]:w-[4.5ch]' }"
+        />
+        <UButton v-if="from || to" color="neutral" variant="outline" icon="i-lucide-x" aria-label="Clear date range" title="Clear date range" @click="from = ''; to = ''" />
+      </UFieldGroup>
     </template>
     <template #actions>
-      <UButton color="neutral" variant="outline" icon="i-lucide-download" label="Export" :loading="exporting" :disabled="loading || (!next && !filtered.length)" @click="exportCsv" />
-      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load(true)" />
+      <UButton color="neutral" variant="outline" icon="i-lucide-download" label="Export" aria-label="Export" :ui="{ label: 'hidden @md/panel:inline' }" :loading="exporting" :disabled="loading || (!next && !filtered.length)" @click="exportCsv" />
+      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="load(true)" />
     </template>
 
     <UTabs
       v-model="current"
+      :ui="{ trigger: 'max-sm:px-2 max-sm:text-xs' }"
       :items="logs.map(l => ({ label: l.label, value: l.key }))"
       :content="false"
       variant="link"
@@ -370,8 +364,13 @@ const readAtText = computed(() => readAt.value
         :data="filtered"
         :columns="columns"
         :loading="loading && !entries.length"
+        :ui="{ th: 'px-2 sm:px-4', td: 'px-2 sm:px-4 whitespace-normal' }"
         sticky
       >
+        <template #panel_time-cell="{ row: { original: entry } }">
+          {{ formatTime(entry.panel_time, { seconds: true }) }}
+          <span v-if="entry.on_panel === false" class="block text-xs text-muted">Archived</span>
+        </template>
         <template #empty>
           <UEmpty
             :icon="error ? 'i-lucide-circle-x' : 'i-lucide-scroll-text'"
@@ -380,7 +379,7 @@ const readAtText = computed(() => readAt.value
           />
         </template>
       </UTable>
-      <div v-if="next" class="flex items-center justify-center gap-3 border-t border-default p-3">
+      <div v-if="next" class="flex flex-wrap items-center justify-center gap-3 border-t border-default p-3">
         <span v-if="search" class="text-xs text-muted">Showing matches in {{ entries.length }} loaded events. Export covers all matching dates.</span>
         <UButton color="neutral" variant="ghost" icon="i-lucide-chevrons-down" :label="search ? 'Search older events' : 'Load older'" :disabled="loading" :loading="loadingOlder" @click="loadOlder" />
       </div>

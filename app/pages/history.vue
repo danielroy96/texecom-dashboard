@@ -381,7 +381,7 @@ async function exportWintex() {
           color="neutral"
           variant="outline"
           icon="i-lucide-refresh-cw"
-          label="Read again"
+          label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }"
           :loading="taking"
           :disabled="info?.history === false"
           @click="takeNow"
@@ -400,7 +400,7 @@ async function exportWintex() {
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the history" :description="error" />
 
-    <div v-if="info?.history !== false" class="grid gap-4 lg:grid-cols-3">
+    <div v-if="info?.history !== false" class="grid gap-4 @min-[46rem]/panel:grid-cols-3">
       <UCard :ui="{ body: 'p-2 sm:p-2' }">
         <template #header>
           <h2 class="font-semibold text-highlighted">
@@ -424,12 +424,12 @@ async function exportWintex() {
           :items="snapshotItems"
           value-key="value"
           class="w-full"
-          :ui="{ root: 'ring-0', content: 'max-h-96' }"
+          :ui="{ root: 'ring-0', content: 'max-h-96', itemDescription: 'whitespace-normal' }"
           @update:model-value="(v: unknown) => (selected = v as number)"
         />
       </UCard>
 
-      <div class="space-y-4 lg:col-span-2">
+      <div class="min-w-0 space-y-4 @min-[46rem]/panel:col-span-2">
         <UCard v-if="selected !== null">
           <template #header>
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -441,7 +441,7 @@ async function exportWintex() {
                   The first snapshot
                 </template>
               </h2>
-              <div class="flex gap-1">
+              <div class="flex flex-wrap gap-2 *:grow *:justify-center">
                 <UTooltip text="Compare this snapshot with the panel, and choose what to put back">
                   <UButton
                     size="xs"

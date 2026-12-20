@@ -18,7 +18,9 @@ const zones = ref<ZonesDiagnostics | null>(null)
 const error = ref<string | null>(null)
 const attentionOnly = ref(false)
 function jump(section: string) {
-  document.getElementById(section.replace(' ', '-'))?.scrollIntoView({ block: 'start' })
+  const target = document.getElementById(section.replace(' ', '-'))
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
 }
 const loading = ref(false)
 
@@ -197,16 +199,29 @@ const countingFor = computed(() => zones.value?.since
   ? ago(zones.value.since).replace(' ago', '')
   : '')
 
+const zoneColumn = {
+  id: 'zone',
+  header: 'Zone',
+  meta: {
+    class: { td: 'min-w-36 max-w-60 wrap-break-word @max-md/table:max-w-36' },
+  },
+}
 const wirelessColumns: TableColumn<WirelessZone>[] = [
-  { id: 'zone', header: 'Zone' },
-  { id: 'mode', header: 'Mode' },
+  zoneColumn,
+  {
+    id: 'mode',
+    header: 'Mode',
+    meta: {
+      class: { td: 'min-w-28' },
+    },
+  },
   { id: 'message', header: 'Last message' },
   { id: 'supervision', header: 'Supervision' },
   { id: 'battery', header: 'Battery' },
   { id: 'signal', header: 'Signal' },
 ]
 const zoneColumns: TableColumn<ZoneDiagnostics>[] = [
-  { id: 'zone', header: 'Zone' },
+  zoneColumn,
   { id: 'now', header: 'Now' },
   {
     accessorKey: 'activations',
@@ -252,11 +267,13 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
     description="The panel's power, the devices on its network and their live status, the wireless devices and how often each zone is active."
   >
     <template #actions>
-      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="loading" @click="load" />
+      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="load" />
     </template>
 
-    <div class="flex flex-wrap items-center gap-2">
-      <UButton v-for="section in ['Wireless', 'Zone activity', 'Outputs']" :key="section" :label="section" variant="soft" @click="jump(section)" />
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <nav class="flex flex-wrap gap-2" aria-label="Diagnostics sections">
+        <UButton v-for="section in ['Wireless', 'Zone activity', 'Outputs']" :key="section" :label="section" variant="soft" @click="jump(section)" />
+      </nav>
       <USwitch v-model="attentionOnly" label="Needs attention" description="Wireless and zone activity" />
     </div>
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the diagnostics" :description="error" />
@@ -271,7 +288,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         : configError.error"
     />
 
-    <div class="grid gap-4 lg:grid-cols-3">
+    <div class="grid gap-4 @min-[46rem]/panel:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
       <UCard>
         <template #header>
           <h2 class="flex items-center gap-2 font-semibold text-highlighted">
@@ -284,34 +301,34 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         </div>
         <UEmpty v-else-if="!power" icon="i-lucide-plug-zap" description="No reading yet." variant="naked" size="sm" />
         <dl v-else class="space-y-2 text-sm">
-          <div class="flex justify-between">
+          <div class="flex items-center justify-between gap-2">
             <dt class="text-muted">
               Mains
             </dt>
             <dd><UBadge :color="mains === null ? 'neutral' : mains === false ? 'error' : 'success'" variant="subtle" :label="mains === false ? 'Off: on battery' : mains === null ? 'Unknown' : 'On'" /></dd>
           </div>
-          <div class="flex justify-between">
+          <div class="flex items-center justify-between gap-2">
             <dt class="text-muted">
               Panel supply
             </dt><dd class="tabular-nums">
               {{ power.panel_voltage.toFixed(2) }} V
             </dd>
           </div>
-          <div class="flex justify-between">
+          <div class="flex items-center justify-between gap-2">
             <dt class="text-muted">
               Panel current
             </dt><dd class="tabular-nums">
               {{ power.panel_current_ma }} mA
             </dd>
           </div>
-          <div class="flex justify-between">
+          <div class="flex items-center justify-between gap-2">
             <dt class="text-muted">
               Battery
             </dt><dd class="tabular-nums">
               {{ power.battery_voltage.toFixed(2) }} V
             </dd>
           </div>
-          <div class="flex justify-between">
+          <div class="flex items-center justify-between gap-2">
             <dt class="text-muted">
               Battery charging
             </dt><dd class="tabular-nums">
@@ -329,7 +346,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         </template>
       </UCard>
 
-      <UCard class="lg:col-span-2">
+      <UCard>
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="flex items-center gap-2 font-semibold text-highlighted">
@@ -348,7 +365,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
           <USkeleton v-for="n in 4" :key="n" class="h-16" />
         </div>
         <div v-else-if="devices" class="space-y-3">
-          <div class="grid gap-2 sm:grid-cols-2">
+          <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-2">
             <div v-for="k in knownKeypads" :key="`k${k.number}`" class="rounded-md bg-elevated/50 px-3 py-2">
               <div class="flex items-center justify-between gap-2">
                 <p class="text-sm font-medium text-highlighted">
@@ -403,7 +420,12 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
             <p v-else-if="!devices.events?.length" class="text-sm text-muted">
               None in the event log.
             </p>
-            <UTable v-else :data="devices.events" :columns="eventColumns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
+            <UTable
+              v-else
+              tabindex="0" role="region" aria-label="Recent tampers and trouble"
+              :data="devices.events"
+              :columns="eventColumns" :ui="cardTableUI"
+            >
               <template #device-cell="{ row: { original: e } }">
                 <span class="text-muted">Device {{ e.parameter }}</span>
               </template>
@@ -416,14 +438,14 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
       </UCard>
     </div>
 
-    <UCard>
+    <UCard id="Wireless" tabindex="-1" class="scroll-mt-4">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <span id="Wireless" /><UIcon name="i-lucide-radio" class="size-5 text-muted" />
+            <UIcon name="i-lucide-radio" class="size-5 text-muted" />
             Wireless
           </h2>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <UBadge v-if="wireless?.jamming" color="error" variant="subtle" icon="i-lucide-radio-tower" label="Radio jamming" />
             <UTooltip v-if="wireless && !wireless.signal_mapped" text="Where this panel keeps each device's signal strength hasn't been worked out yet.">
               <UBadge color="neutral" variant="outline" label="Signal not known yet" />
@@ -435,20 +457,25 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         <USkeleton v-for="n in 3" :key="n" class="h-8" />
       </div>
       <div v-else-if="wireless" class="space-y-3">
-        <UTable :data="attentionOnly ? wireless.zones.filter(z => z.supervision_fault || lowBattery(z) || z.radio?.tamper) : wireless.zones" :columns="wirelessColumns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
+        <UTable
+          tabindex="0" role="region" aria-label="Wireless zones"
+          :data="attentionOnly ? wireless.zones.filter(z => z.supervision_fault || lowBattery(z) || z.radio?.tamper) : wireless.zones"
+          :columns="wirelessColumns" :column-pinning="{ left: ['zone'] }" :ui="cardTableUI"
+        >
           <template #empty>
-            <UEmpty icon="i-lucide-radio" title="No wireless zones" variant="naked" size="sm" />
+            <UEmpty icon="i-lucide-radio" :title="attentionOnly ? 'No wireless zones need attention' : 'No wireless zones'" variant="naked" size="sm" />
           </template>
           <template #zone-cell="{ row: { original: z } }">
             <span class="font-medium text-highlighted">{{ z.name || `Zone ${z.zone}` }}</span>
-            <span class="text-muted"> · {{ z.zone }}</span>
-            <UBadge v-if="z.radio?.tamper" class="ml-1" color="error" variant="subtle" size="sm" label="Tamper" />
+            <span v-if="z.name" class="text-muted"> · {{ z.zone }}</span>
+            <span v-if="z.radio?.type_name" class="block text-xs text-muted">{{ z.radio.type_name }}</span>
+            <UBadge v-if="z.radio?.tamper" class="mt-1" color="error" variant="subtle" size="sm" label="Tamper" />
           </template>
           <template #mode-cell="{ row: { original: z } }">
-            <span class="whitespace-nowrap text-muted">{{ z.radio?.type_name ? `${z.radio.type_name} · ` : '' }}{{ deviceMode(z.device_mode) }}</span>
+            {{ deviceMode(z.device_mode) }}
           </template>
           <template #message-cell="{ row: { original: z } }">
-            <span class="whitespace-nowrap" :class="z.radio?.over_an_hour ? 'text-warning' : ''">{{ lastMessage(z) }}</span>
+            <span :class="z.radio?.over_an_hour ? 'text-warning' : ''">{{ lastMessage(z) }}</span>
           </template>
           <template #supervision-cell="{ row: { original: z } }">
             <UBadge :color="z.supervision_fault ? 'error' : 'success'" variant="subtle" :label="z.supervision_fault ? 'Fault' : 'OK'" />
@@ -485,9 +512,17 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
           Couldn't read the devices' live state: {{ wireless.live_error }}
         </p>
         <UCollapsible v-if="wireless.devices.length">
-          <UButton color="neutral" variant="link" size="xs" class="p-0" trailing-icon="i-lucide-chevron-down" label="Learned devices, with what the receiver reports for each" />
+          <UButton
+            color="neutral" variant="ghost" size="sm" class="group -ms-2"
+            trailing-icon="i-lucide-chevron-down" :ui="{ trailingIcon: 'transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none' }"
+            label="Learned devices and reports"
+          />
           <template #content>
-            <UTable :data="wireless.devices" :columns="learnedColumns" class="-mx-4 mt-2 text-xs sm:-mx-6" :ui="{ td: 'py-1.5 font-mono text-xs text-muted', th: 'py-1.5 text-xs' }">
+            <UTable
+              tabindex="0" role="region" aria-label="Learned devices"
+              :data="wireless.devices"
+              :columns="learnedColumns" class="mt-2" :ui="{ ...cardTableUI, td: `${cardTableUI.td} font-mono text-xs text-muted`, th: `${cardTableUI.th} text-xs` }"
+            >
               <template #address-cell="{ row: { original: d } }">
                 {{ d.raw && d.raw_address !== undefined ? d.raw_address.toString(16) : '—' }}
               </template>
@@ -503,11 +538,11 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
       </div>
     </UCard>
 
-    <UCard>
+    <UCard id="Zone-activity" tabindex="-1" class="scroll-mt-4">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <span id="Zone-activity" /><UIcon name="i-lucide-scan-eye" class="size-5 text-muted" />
+            <UIcon name="i-lucide-scan-eye" class="size-5 text-muted" />
             Zone activity
           </h2>
           <UButton to="/walk-test" color="neutral" variant="ghost" size="sm" icon="i-lucide-footprints" label="Walk test" />
@@ -517,10 +552,18 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         <USkeleton v-for="n in 4" :key="n" class="h-8" />
       </div>
       <div v-else-if="zones" class="space-y-3">
-        <UTable :data="attentionOnly ? zones.zones.filter(z => quiet(z.last_active) || zoneNow(z).color !== 'success') : zones.zones" :columns="zoneColumns" class="-mx-4 sm:-mx-6" :ui="{ td: 'py-2', th: 'py-2' }">
+        <UTable
+          tabindex="0" role="region" aria-label="Zone activity"
+          :data="attentionOnly ? zones.zones.filter(z => quiet(z.last_active) || zoneNow(z).color !== 'success') : zones.zones"
+          :columns="zoneColumns" :column-pinning="{ left: ['zone'] }" :ui="cardTableUI"
+        >
+          <template #empty>
+            <UEmpty icon="i-lucide-scan-eye" :title="attentionOnly ? 'No zones need attention' : 'No zone activity reported'" variant="naked" size="sm" />
+          </template>
           <template #zone-cell="{ row: { original: z } }">
             <span class="font-medium text-highlighted">{{ z.name || `Zone ${z.zone}` }}</span>
-            <span class="text-muted"> · {{ z.zone }} · {{ z.type_name }}{{ z.wireless ? ' · wireless' : '' }}</span>
+            <span v-if="z.name" class="text-muted"> · {{ z.zone }}</span>
+            <span class="block text-xs text-muted">{{ z.type_name }}{{ z.wireless ? ' · wireless' : '' }}</span>
           </template>
           <template #now-cell="{ row: { original: z } }">
             <UBadge :color="zoneNow(z).color" variant="subtle" :label="zoneNow(z).label" />
@@ -529,7 +572,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
             {{ z.activations ?? '—' }}
           </template>
           <template #active-cell="{ row: { original: z } }">
-            <span class="whitespace-nowrap" :class="quiet(z.last_active) ? 'text-warning' : ''">
+            <span :class="quiet(z.last_active) ? 'text-warning' : ''">
               {{ lastActive(z) }}
               <UTooltip v-if="quiet(z.last_active)" :text="`Not active for over ${QUIET_DAYS} days: check the detector`">
                 <UIcon name="i-lucide-triangle-alert" class="size-3.5 align-[-2px]" />
@@ -537,7 +580,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
             </span>
           </template>
           <template #alarm-cell="{ row: { original: z } }">
-            <span class="whitespace-nowrap text-muted">{{ z.last_alarm ? `${z.last_alarm.name}, ${formatTime(z.last_alarm.panel_time)}` : '—' }}</span>
+            <span class="text-muted">{{ z.last_alarm ? `${z.last_alarm.name}, ${formatTime(z.last_alarm.panel_time)}` : '—' }}</span>
           </template>
         </UTable>
         <p class="text-xs text-muted">
@@ -552,8 +595,6 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
       </div>
     </UCard>
 
-    <div id="Outputs">
-      <OutputsCard />
-    </div>
+    <OutputsCard id="Outputs" tabindex="-1" class="scroll-mt-4" />
   </PagePanel>
 </template>
