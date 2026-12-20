@@ -18,6 +18,11 @@ export default defineAppConfig({
         description: 'wrap-anywhere',
       },
     },
+    popover: {
+      slots: {
+        content: 'max-h-(--reka-popover-content-available-height) overflow-y-auto overscroll-contain',
+      },
+    },
     modal: {
       slots: { ...dialog.slots, content: 'short:max-h-[calc(100dvh-1rem)]' },
     },

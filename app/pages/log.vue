@@ -322,18 +322,15 @@ const readAtText = computed(() => readAt.value
     <template #filters>
       <FilterInput v-model="search" label="Search the log" class="max-w-none basis-36 @min-[45rem]/panel:max-w-56" />
       <UFieldGroup v-if="archive" class="order-last w-full @min-[45rem]/panel:order-none @min-[45rem]/panel:w-72">
-        <UPopover>
-          <UButton icon="i-lucide-calendar" color="neutral" variant="outline" aria-label="Choose panel dates" />
-          <template #content>
-            <div class="p-3">
-              <div class="flex gap-2">
-                <UButton label="Today" variant="soft" @click="recentDays(1)" />
-                <UButton label="Last 7 days" variant="soft" @click="recentDays(7)" />
-              </div>
-              <UCalendar v-model="range" range />
-            </div>
+        <CalendarPopover label="Choose panel dates">
+          <template #shortcuts="{ close }">
+            <UButton label="Today" variant="soft" class="justify-center" @click="recentDays(1); close()" />
+            <UButton label="Last 7 days" variant="soft" class="justify-center" @click="recentDays(7); close()" />
           </template>
-        </UPopover>
+          <template #default="{ close }">
+            <UCalendar v-model="range" locale="en-GB" weekday-format="short" range @update:model-value="r => { if (r?.start && r.end) close() }" />
+          </template>
+        </CalendarPopover>
         <UInputDate
           v-model="range" range locale="en-GB" aria-label="Dates"
           class="min-w-0 flex-1 justify-center gap-0.25 px-1 text-sm tabular-nums"
@@ -398,7 +395,7 @@ const readAtText = computed(() => readAt.value
           base: 'w-full table-fixed',
           empty: 'py-3',
           th: 'px-2 sm:px-4 first:w-[36%] @lg/table:first:w-52',
-          td: 'px-2 sm:px-4 whitespace-normal wrap-anywhere',
+          td: 'px-2 sm:px-4 whitespace-normal wrap-anywhere @max-xs/table:text-xs',
         }"
         sticky
       >
