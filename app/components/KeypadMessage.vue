@@ -16,17 +16,22 @@ const line2 = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
 
-function clean(v: unknown) {
-  return String(v).replace(/[^\x20-\x7E]/g, '').slice(0, 16)
+// Show unsupported input for correction. Never send a silently altered message.
+function lineError(line: string) {
+  const index = line.search(/[^\x20-\x7E]/u)
+  return index < 0
+    ? undefined
+    : `Character ${index + 1} can’t be displayed.`
 }
-const empty = computed(() => !(line1.value + line2.value).trim())
+const invalidMessage = computed(() => !(line1.value + line2.value).trim() || !!lineError(line1.value) || !!lineError(line2.value))
+const preview = (line: string) => line.replace(/[^\x20-\x7E]/gu, '?')
 const clearing = ref(false)
 
 const live = useLivePanel()
 async function send(clear = false) {
   if (busy.value || !live.value)
     return
-  if (empty.value && !clear)
+  if (invalidMessage.value && !clear)
     return
   busy.value = true
   clearing.value = clear
@@ -65,7 +70,8 @@ async function send(clear = false) {
 <template>
   <UModal
     v-model:open="open" title="Keypad message" :dismissible="!busy" :close="!busy"
-    description="The message stays on the keypad until someone enters a code or you clear it."
+    description="The message stays until someone enters a code or you clear it."
+    :ui="{ content: 'short:max-w-xl' }"
   >
     <UTooltip text="Show a message on the keypad">
       <UButton
@@ -75,30 +81,32 @@ async function send(clear = false) {
       />
     </UTooltip>
     <template #body>
-      <form id="keypad-message" class="space-y-4" @submit.prevent="send()">
-        <div class="mx-auto aspect-[4/1] w-full max-w-xs">
-          <KeypadLcd :lines="[line1, line2]" />
+      <form id="keypad-message" class="grid gap-4 short:gap-3 short:min-[32rem]:grid-cols-2" @submit.prevent="send()">
+        <div class="space-y-2 short:min-[32rem]:self-center">
+          <div class="mx-auto aspect-[4/1] w-full max-w-xs">
+            <KeypadLcd :lines="[preview(line1), preview(line2)]" />
+          </div>
+          <p class="text-center text-xs text-muted">
+            Use plain letters, numbers and punctuation.
+          </p>
         </div>
-        <UFormField label="Line 1" :hint="`${line1.length}/16`">
-          <UInput
-            :model-value="line1" maxlength="16" autofocus class="w-full"
-            :ui="{ base: 'font-mono' }" @update:model-value="v => (line1 = clean(v))"
-          />
-        </UFormField>
-        <UFormField label="Line 2" :hint="`${line2.length}/16`" help="Use plain letters, numbers and punctuation.">
-          <UInput
-            :model-value="line2" maxlength="16" class="w-full"
-            :ui="{ base: 'font-mono' }" @update:model-value="v => (line2 = clean(v))"
-          />
-        </UFormField>
-        <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="error" />
+        <div class="space-y-4 short:space-y-2">
+          <UFormField label="Line 1" :hint="`${line1.length}/16`" :error="lineError(line1)">
+            <UInput v-model="line1" maxlength="16" autofocus class="w-full" :ui="{ base: 'font-mono' }" />
+          </UFormField>
+          <UFormField label="Line 2" :hint="`${line2.length}/16`" :error="lineError(line2)">
+            <UInput v-model="line2" maxlength="16" class="w-full" :ui="{ base: 'font-mono' }" />
+          </UFormField>
+        </div>
+        <UAlert v-if="!live" class="col-span-full" color="warning" variant="subtle" icon="i-lucide-unplug" title="Wait for live panel status to show or clear a message." />
+        <UAlert v-else-if="error" class="col-span-full" color="error" variant="subtle" icon="i-lucide-circle-x" :description="error" />
       </form>
     </template>
     <template #footer>
       <div class="flex w-full flex-wrap items-center gap-2">
         <UButton color="neutral" variant="outline" icon="i-lucide-eraser" label="Clear" aria-label="Clear message from keypad" :loading="busy && clearing" :disabled="!live || busy" @click="send(true)" />
         <UButton color="neutral" class="ms-auto" variant="ghost" label="Cancel" :disabled="busy" @click="open = false" />
-        <UButton type="submit" form="keypad-message" icon="i-lucide-send" label="Show" aria-label="Show message on keypad" :loading="busy && !clearing" :disabled="!live || empty || busy" />
+        <UButton type="submit" form="keypad-message" icon="i-lucide-send" label="Show" aria-label="Show message on keypad" :loading="busy && !clearing" :disabled="!live || invalidMessage || busy" />
       </div>
     </template>
   </UModal>

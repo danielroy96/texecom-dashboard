@@ -11,6 +11,9 @@
   --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+/* Short landscape windows and tablets with an on-screen keyboard. */
+@custom-variant short (@media (height < 32rem));
+
 /* A flashing keypad LED goes fully on and off about once a second, as the panel's seconds
    counter flashes it: animate-led-flash. */
 @theme {

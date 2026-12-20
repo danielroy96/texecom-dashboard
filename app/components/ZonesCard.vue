@@ -122,7 +122,9 @@ async function submit() {
     >
       <template #body>
         <form class="space-y-3" @submit.prevent="submit">
-          <CodeInput v-model="code" autofocus />
+          <UFormField label="User code" hint="4 to 6 digits">
+            <CodeInput v-model="code" autofocus />
+          </UFormField>
           <UAlert
             v-if="error"
             color="error"

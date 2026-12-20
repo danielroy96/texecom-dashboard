@@ -490,8 +490,10 @@ const setStates = new Set([
               {{ refusedZones.map(z => z.name || `Zone ${z.zone}`).join(', ') }}
             </template>
           </UAlert>
-          <form v-if="canOmitRefused" class="flex gap-2" @submit.prevent="omitAndArm">
-            <CodeInput v-model="omitCode" placeholder="Code to omit them" class="flex-1" />
+          <form v-if="canOmitRefused" class="flex flex-wrap items-end justify-end gap-2" @submit.prevent="omitAndArm">
+            <UFormField label="User code to omit zones" class="min-w-0 flex-[1_1_12rem]">
+              <CodeInput v-model="omitCode" />
+            </UFormField>
             <UButton
               type="submit"
               color="primary"
@@ -499,7 +501,7 @@ const setStates = new Set([
               :label="arming.mode === 'full' ? 'Omit and arm' : 'Omit and part arm'"
               :loading="armBusy"
               :disabled="!live || omitCode.length < 4 || lockout.left.value > 0"
-              class="self-start"
+              size="xl"
             />
           </form>
         </div>
@@ -520,7 +522,9 @@ const setStates = new Set([
     >
       <template #body>
         <form class="space-y-3" @submit.prevent="disarm">
-          <CodeInput v-model="code" autofocus />
+          <UFormField label="User code" hint="4 to 6 digits">
+            <CodeInput v-model="code" autofocus />
+          </UFormField>
           <UAlert
             v-if="disarmError"
             color="error"

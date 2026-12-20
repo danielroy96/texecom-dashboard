@@ -139,14 +139,14 @@ async function send() {
         <form class="space-y-3" autocomplete="off" @submit.prevent="send">
           <template v-if="!clearing">
             <UFormField label="New code" help="4 to 6 digits">
-              <CodeInput v-model="code" new-code placeholder="" />
+              <CodeInput v-model="code" new-code />
             </UFormField>
             <UFormField label="New code again" :error="again.length >= 4 && again !== code ? 'Doesn\'t match' : undefined">
-              <CodeInput v-model="again" new-code placeholder="" />
+              <CodeInput v-model="again" new-code />
             </UFormField>
           </template>
           <UFormField label="Your code" help="A user with Setup Users and this user's areas, as at the keypad.">
-            <CodeInput v-model="authority" placeholder="" />
+            <CodeInput v-model="authority" />
           </UFormField>
           <UAlert
             v-if="error"

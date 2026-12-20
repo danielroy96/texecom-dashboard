@@ -2,7 +2,7 @@
 // A panel user's code, typed as at a keypad: 4 to 6 digits, hidden, never remembered by the
 // browser. Disabled, with the time left, while wrong codes have the app locked out.
 
-withDefaults(defineProps<{ placeholder?: string, autofocus?: boolean, newCode?: boolean }>(), { placeholder: 'Code', autofocus: false, newCode: false })
+defineProps<{ autofocus?: boolean, newCode?: boolean }>()
 const code = defineModel<string>({ required: true })
 const { left, leftText } = useCodeLockout()
 </script>
@@ -15,7 +15,6 @@ const { left, leftText } = useCodeLockout()
       inputmode="numeric"
       :autocomplete="newCode ? 'new-password' : 'off'"
       maxlength="6"
-      :placeholder="placeholder"
       size="xl"
       :autofocus="autofocus"
       :disabled="left > 0"

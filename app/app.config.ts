@@ -1,14 +1,19 @@
 // Long item names should wrap beside the close button, including in paste previews.
 const dialog = {
   slots: {
+    header: 'shrink-0 short:min-h-0 short:py-2',
     wrapper: 'min-w-0 wrap-anywhere',
+    body: 'short:py-3',
+    footer: 'shrink-0 short:py-2',
     close: 'static ms-auto -me-1 -my-1 shrink-0 self-start',
   },
 }
 
 export default defineAppConfig({
   ui: {
-    modal: dialog,
+    modal: {
+      slots: { ...dialog.slots, content: 'short:max-h-[calc(100dvh-1rem)]' },
+    },
     slideover: dialog,
     table: {
       slots: {
