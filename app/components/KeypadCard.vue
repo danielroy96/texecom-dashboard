@@ -41,19 +41,28 @@ watch(selected, (id) => {
   catch {}
 })
 const current = computed(() => screens.value.find(s => s.id === selected.value) ?? APP)
-const { screen, error, errorCode, connected, paused } = useDisplay(computed(() => current.value.id))
+const { screen: display, error, errorCode, connected, paused } = useDisplay(computed(() => current.value.id))
 
 const screensError = ref<string | null>(null)
-onMounted(async () => {
+// Don't briefly show or enable This app while looking up a saved wired keypad.
+const pending = computed(() => !screensError.value && current.value.id !== selected.value)
+const screen = computed(() => pending.value ? null : display.value)
+async function loadScreens() {
   try {
     const res = await api<{ screens: KeypadScreen[] }>('display/screens')
-    if (res.screens.length)
-      screens.value = res.screens
+    screens.value = res.screens?.length
+      ? res.screens
+      : [APP]
+    if (!screens.value.some(s => s.id === selected.value))
+      selected.value = APP.id
+    screensError.value = null
   }
   catch (err) {
-    screensError.value = explainError(err) // just the app's own keypad, then
+    // Keep the saved selection so a retry can restore it.
+    screensError.value = explainError(err)
   }
-})
+}
+onMounted(loadScreens)
 
 const pickerItems = computed(() => screens.value.map(s => ({
   label: s.label,
@@ -125,10 +134,11 @@ const indicators = computed(() => {
 const busyError = computed(() => errorCode.value === 'udl_busy')
 const panelLive = useLivePanel()
 const live = computed(() => panelLive.value && !!screen.value && connected.value && !error.value && !paused.value)
-const canPress = computed(() => live.value && current.value.keys)
+const acceptsKeys = computed(() => current.value.keys && !!info.value?.controls?.keypad)
+const canPress = computed(() => live.value && acceptsKeys.value)
 function keyTitle(name: string) {
-  if (!current.value.keys)
-    return `${name} (only this app's own keypad can be pressed: ${current.value.label} is shown read-only)`
+  if (!acceptsKeys.value)
+    return `${name} (read only)`
   return live.value
     ? name
     : `${name} (when the screen is live)`
@@ -143,6 +153,8 @@ function press(key: string) {
     return
   sound.keyPressed(key)
   queue = queue.then(async () => {
+    if (!canPress.value)
+      return
     pressing.value = key
     try {
       await api('keypad', {
@@ -196,18 +208,20 @@ const status = computed(() => {
   if (paused.value)
     return { text: 'Paused', detail: 'Not reading the panel while this tab is in the background.', colour: 'neutral' as const }
   if (busyError.value)
-    return { text: 'Waiting for the panel', detail: 'The panel isn\'t letting us read this keypad just now: it ignores reads for about a minute after someone types at a keypad (this app\'s too), and while an engineer is in the menu. It carries on by itself.', colour: 'warning' as const }
+    return { text: 'Waiting', detail: 'The panel pauses keypad reads for about a minute after a keypress and while an engineer uses the menu. Updates resume automatically.', colour: 'warning' as const }
   if (error.value)
-    return { text: 'The keypad isn\'t answering', detail: error.value, colour: 'warning' as const }
-  if (screen.value && connected.value) {
-    return {
-      text: current.value.keys ? 'Live' : 'Read only',
-      detail: current.value.keys
-        ? 'Read from the panel every second while this page is open.'
-        : `${current.value.label}'s screen, read from the panel every second while this page is open. Its keys can only be pressed on the keypad itself.`,
-      colour: 'success' as const,
+    return { text: 'Unavailable', detail: error.value, colour: 'warning' as const }
+  if (live.value) {
+    if (!acceptsKeys.value) {
+      const detail = current.value.id === APP.id || !info.value?.controls?.keypad
+        ? 'Keypad controls are turned off in the alarm service.'
+        : `Use the keys on ${current.value.label} or switch to This app to press keys here.`
+      return { text: 'Read only', detail, colour: 'success' as const }
     }
+    return { text: 'Live', detail: 'Read from the panel every second while this page is open.', colour: 'success' as const }
   }
+  if (screen.value)
+    return { text: 'Last known', detail: 'Waiting for a fresh keypad display before enabling keys.', colour: 'neutral' as const }
   return { text: 'Connecting', detail: 'Waiting for the panel…', colour: 'neutral' as const }
 })
 
@@ -387,7 +401,7 @@ const ledUnlit: Record<string, Record<string, string>> = {
         <!-- The black border around the screen -->
         <div class="absolute rounded-md" :style="bezel" />
         <div class="absolute" :style="{ left: '11.9%', top: '9.1%', width: '73.5%', height: '22.1%' }">
-          <KeypadLcd :raw="screen?.raw" :lines="screen?.lines ?? null" :dim="!screen || !!error || paused" />
+          <KeypadLcd :raw="screen?.raw" :lines="screen?.lines ?? null" :dim="!live" />
         </div>
 
         <!-- Its three indicators, down the right: a printed symbol, and an LED beside it -->
@@ -495,17 +509,14 @@ const ledUnlit: Record<string, Record<string, string>> = {
         <!-- The fold-down flap along the bottom -->
         <div class="absolute" :style="{ left: '4%', right: '4%', top: '93.5%', height: '0.3cqw', background: 'rgb(0 0 0 / 0.08)' }" />
       </div>
-      <p v-if="screensError" class="mt-3 text-xs text-muted">
-        Only this app's keypad can be shown: the list of wired keypads didn't load ({{ screensError }}).
-      </p>
     </div>
     <div class="flex flex-wrap items-center justify-between gap-1 px-4 py-3 @min-[20rem]/keypad:gap-2 sm:px-6">
       <div class="flex min-w-0 flex-wrap items-center gap-1 @min-[20rem]/keypad:gap-2">
         <UTooltip v-if="screens.length > 1" text="Which keypad's screen to show">
-          <USelect v-model="selected" :items="pickerItems" size="sm" class="w-24 @max-[20rem]/keypad:ps-2 @max-[20rem]/keypad:pe-7 @min-[20rem]/keypad:w-28 @sm/keypad:w-36" :ui="{ content: 'min-w-36' }" aria-label="Keypad" />
+          <USelect v-model="selected" :items="pickerItems" size="sm" class="w-23 @max-[20rem]/keypad:ps-2 @max-[20rem]/keypad:pe-6 @min-[20rem]/keypad:w-28 @sm/keypad:w-36" :ui="{ content: 'min-w-36 max-w-[calc(100vw-2rem)]', itemLabel: 'whitespace-normal wrap-anywhere' }" aria-label="Keypad" />
         </UTooltip>
         <UTooltip :text="status.detail">
-          <UBadge :color="status.colour" variant="subtle" :label="status.text" />
+          <UBadge role="status" class="@max-[20rem]/keypad:px-1" :color="status.colour" variant="subtle" :label="status.text" />
         </UTooltip>
       </div>
       <div class="-me-2 ms-auto flex items-center @min-[20rem]/keypad:gap-1">
@@ -527,6 +538,21 @@ const ledUnlit: Record<string, Record<string, string>> = {
         </div>
         <KeypadMessage v-if="info?.controls?.keypad" />
       </div>
+    </div>
+    <div v-if="screensError || status.colour === 'warning'" class="space-y-2 p-3 sm:px-6">
+      <UAlert
+        v-if="screensError"
+        color="warning"
+        variant="soft"
+        title="Showing this app’s keypad"
+        :description="screensError"
+        class="wrap-anywhere"
+      >
+        <template #actions>
+          <UButton label="Retry" size="sm" color="neutral" variant="outline" loading-auto @click="loadScreens" />
+        </template>
+      </UAlert>
+      <UAlert v-if="status.colour === 'warning'" color="warning" variant="soft" :description="status.detail" class="wrap-anywhere" />
     </div>
   </div>
 </template>

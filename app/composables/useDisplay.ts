@@ -35,12 +35,11 @@ export function useDisplay(which: Ref<string> = ref('app')) {
         }
         if (!res.ok || !res.body)
           throw new Error(`keypad stream: ${res.status}`)
-        connected.value = true
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
         let buf = ''
         for (;;) {
           const { value, done } = await reader.read()
-          if (done)
+          if (done || abort.signal.aborted)
             break
           buf += value
           let end = buf.indexOf('\n\n')
@@ -49,7 +48,9 @@ export function useDisplay(which: Ref<string> = ref('app')) {
             if (data) {
               const u = JSON.parse(data.slice(6)) as DisplayUpdate
               if (u.screen) {
+                // Response headers alone don't refresh the last screen after a reconnect.
                 screen.value = u.screen
+                connected.value = true
                 error.value = null
                 errorCode.value = null
               }
@@ -77,13 +78,17 @@ export function useDisplay(which: Ref<string> = ref('app')) {
 
   function onVisibility() {
     paused.value = document.hidden
-    if (document.hidden)
+    if (document.hidden) {
+      connected.value = false
       abort?.abort()
-    else if (!stopped)
+    }
+    else if (!stopped) {
       void run()
+    }
   }
 
   watch(which, () => {
+    connected.value = false
     screen.value = null
     error.value = null
     errorCode.value = null
