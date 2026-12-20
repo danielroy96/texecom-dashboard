@@ -65,6 +65,8 @@ export default defineNuxtConfig({
   },
 
   ui: {
+    // Fonts are bundled from npm (main.css), not fetched by @nuxt/fonts from a provider.
+    fonts: false,
     eslint: {
       rules: {
         'no-unknown-classes': 'error',

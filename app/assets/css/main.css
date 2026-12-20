@@ -1,5 +1,15 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+/* Inter for everything, JetBrains Mono for codes, bytes and config. Bundled from npm, so the
+   app serves them itself (the Content Security Policy's font-src 'self') and builds need no
+   network. The documentation site uses the same pair: change both together. */
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
 
 /* A flashing keypad LED goes fully on and off about once a second, as the panel's seconds
    counter flashes it: animate-led-flash. */
