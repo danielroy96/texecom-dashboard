@@ -45,6 +45,13 @@ const free = computed(() => {
     : undefined
 })
 
+const drafts = computed(() => {
+  const key = resource.value?.key
+  return view.value.add && key
+    ? items.value.filter(i => find(key, i.number))
+    : []
+})
+
 // Two filters: the rows (search the table), and a setting by name (⌘K's ?find, or the search
 // on a one-item page), which narrows the editor to that setting.
 const search = ref('')
@@ -404,7 +411,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
         ? ''
         : find(r.key, row.original.number)
           ? h(UBadge, { label: 'Pending', color: 'warning', variant: 'subtle' })
-          : h(UIcon, { name: 'i-lucide-chevron-right', class: 'size-4 text-dimmed' }),
+          : h(UIcon, { name: 'i-lucide-chevron-right', class: 'block size-4 text-dimmed' }),
       meta: {
         class: { td: 'w-8' },
       },
@@ -511,9 +518,9 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
       </template>
     </template>
 
-    <div v-if="view.add && resource" class="flex flex-wrap gap-2">
+    <div v-if="drafts.length && resource" class="flex flex-wrap gap-2">
       <UButton
-        v-for="draft in items.filter(i => find(resource!.key, i.number))" :key="draft.number" variant="subtle"
+        v-for="draft in drafts" :key="draft.number" variant="subtle"
         :label="`Continue ${itemTitle(resource, draft.number, effective(resource.key, draft))}`" @click="selected = draft"
       />
     </div>
@@ -524,8 +531,8 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         color="neutral"
         variant="subtle"
         icon="i-lucide-flask-conical"
-        title="Read only for now"
-        description="These settings were decoded from the panel's memory against the installation manual, but haven't been checked by changing them at the keypad, so they can't be changed here yet."
+        title="Read only"
+        description="These settings were identified using the installation manual. Changes haven’t been verified at the keypad yet."
       />
 
       <UAlert

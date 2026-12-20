@@ -11,6 +11,13 @@ const dialog = {
 
 export default defineAppConfig({
   ui: {
+    // Let a short panel scroll past complete notices. UAlert clips its overflow.
+    alert: {
+      slots: {
+        root: 'shrink-0',
+        description: 'wrap-anywhere',
+      },
+    },
     modal: {
       slots: { ...dialog.slots, content: 'short:max-h-[calc(100dvh-1rem)]' },
     },
