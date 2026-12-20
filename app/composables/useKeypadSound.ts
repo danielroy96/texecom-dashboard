@@ -2,6 +2,7 @@ import type { AreaTiming } from '~/utils/soundInputs'
 import type { KeypadSetup } from '~/utils/sounds'
 import type { Item } from '~/utils/types'
 import type { SounderMessage, SounderReply } from '~/worklets/keypadSounder'
+import { AudioGate } from '~/utils/audioGate'
 import { areaFlag, areaMask, areaSounds, setOrUnsetDone } from '~/utils/soundInputs'
 import { ALL_TONES, SOUND } from '~/utils/sounds'
 
@@ -12,7 +13,11 @@ import { ALL_TONES, SOUND } from '~/utils/sounds'
 // chime. Off until turned on: browsers only start sound after a click, and it's remembered on this
 // device. While it's on and the keypad card is on screen, it sounds as the panel says. The audio is
 // suspended while the panel is silent (the worklet says when), so the browser only shows the tab
-// as playing while it is; anything that can make a sound resumes it first.
+// as playing while it is; anything that can make a sound resumes it first (utils/audioGate, which
+// also starts it again after the browser has stopped it).
+//
+// Browsers only start audio in a click or key event's handler, so the audio is started there, never
+// after an await. Every click or key on the page while the sound is on and not playing tries again.
 
 const STORE = 'texecom-keypad-sound'
 
@@ -115,14 +120,14 @@ export const TRIES = [
 
 const enabled = ref(stored())
 const playing = ref(false)
-const waitingForClick = ref(false)
 const problem = ref<string | null>(null)
 const trying = ref<string | null>(null)
-let ctx: AudioContext | null = null
+let shown = 0 // keypad cards on screen
+let gate: AudioGate | null = null
+let ready: Promise<void> | null = null // the worklet loaded
 let node: AudioWorkletNode | null = null
 let gestureAt = 0 // when a click on the page started the sound
 let gen = 0 // messages sent to the worklet
-let wokeAt = 0 // the last message that could make a sound
 
 function stored() {
   try {
@@ -144,43 +149,81 @@ function send(m: SounderMessage, wake = false) {
   if (!node)
     return
   gen++
-  if (wake) {
-    wokeAt = gen
-    if (playing.value && ctx?.state === 'suspended')
-      void ctx.resume()
-  }
   node.port.postMessage({ ...m, gen })
+  if (wake)
+    gate?.wake(gen)
 }
 
 function onReply(r: SounderReply) {
   if (r.type === 'testDone')
     trying.value = null
-  // Silent since the last message that could sound: suspend until the next one.
-  else if (r.type === 'quiet' && r.gen >= wokeAt && playing.value && ctx?.state === 'running')
-    void ctx.suspend()
+  else if (r.type === 'quiet')
+    gate?.quiet(r.gen) // silent since message r.gen: suspend, unless something may sound since
 }
 
-/** Starts the audio (from a click, or the browser won't play it). */
-async function startAudio() {
-  if (!ctx) {
+/** The sound is on and a keypad card is on screen. */
+function wanted() {
+  return enabled.value && shown > 0
+}
+
+/**
+ * Sets up the audio, if it isn't yet, and lets the gate start it. Synchronous up to the returned
+ * promise (the worklet loading), so that in a click's handler the start is inside the click.
+ */
+function startAudio(): Promise<void> {
+  if (!ready) {
     const c = new AudioContext()
-    const { default: url } = await import('~/worklets/keypadSounder.ts?worker&url')
-    await c.audioWorklet.addModule(url)
-    const n = new AudioWorkletNode(c, 'keypad-sounder', {
-      numberOfInputs: 0,
-      outputChannelCount: [1],
+    const g = new AudioGate(c, () => {
+      playing.value = g.playing
     })
-    n.port.onmessage = e => onReply(e.data as SounderReply)
-    // The keypad's small speaker: no bass, soft top.
-    n.connect(new BiquadFilterNode(c, { type: 'highpass', frequency: 300, Q: 0.7 }))
-      .connect(new BiquadFilterNode(c, { type: 'lowpass', frequency: 6000, Q: 0.7 }))
-      .connect(new GainNode(c, { gain: 0.5 }))
-      .connect(c.destination)
-    ctx = c
-    node = n
+    c.addEventListener('statechange', () => g.reconcile())
+    gate = g
+    ready = (async () => {
+      const { default: url } = await import('~/worklets/keypadSounder.ts?worker&url')
+      await c.audioWorklet.addModule(url)
+      const n = new AudioWorkletNode(c, 'keypad-sounder', {
+        numberOfInputs: 0,
+        outputChannelCount: [1],
+      })
+      n.port.onmessage = e => onReply(e.data as SounderReply)
+      // The keypad's small speaker: no bass, soft top.
+      n.connect(new BiquadFilterNode(c, { type: 'highpass', frequency: 300, Q: 0.7 }))
+        .connect(new BiquadFilterNode(c, { type: 'lowpass', frequency: 6000, Q: 0.7 }))
+        .connect(new GainNode(c, { gain: 0.5 }))
+        .connect(c.destination)
+      node = n
+    })()
+    ready.catch(() => {
+      // Start afresh next time.
+      ready = null
+      gate = null
+      g.setWanted(false)
+      void c.close()
+    })
   }
-  await ctx.resume()
-  playing.value = ctx.state === 'running'
+  gate!.setWanted(wanted())
+  return ready
+}
+
+/**
+ * Any click or key on the page (pointerdown for a mouse, pointerup for touch, keydown: the events
+ * browsers let start audio). While the sound is on but not playing, this starts it.
+ */
+function onGesture() {
+  if (!wanted() || problem.value)
+    return
+  if (!playing.value)
+    gestureAt = Date.now()
+  if (!gate)
+    void startAudio().catch(() => {})
+  gate?.gesture()
+}
+
+if (import.meta.client) {
+  for (const type of ['pointerdown', 'pointerup', 'keydown'])
+    document.addEventListener(type, onGesture, true)
+  // Back from the background (Safari may have stopped the audio meanwhile).
+  document.addEventListener('visibilitychange', () => gate?.reconcile())
 }
 
 export function useKeypadSound() {
@@ -299,9 +342,8 @@ export function useKeypadSound() {
 
   async function begin() {
     try {
-      await startAudio()
-      waitingForClick.value = false
       problem.value = null
+      await startAudio()
       if (!loaded) {
         loaded = true
         await Promise.all([
@@ -331,22 +373,7 @@ export function useKeypadSound() {
   function pause() {
     clearInterval(ticker)
     clearInterval(chimeTicker)
-    void ctx?.suspend()
-    playing.value = false
-  }
-
-  /** Waits for any click or key on the page: browsers don't start sound before one. */
-  function onFirstGesture() {
-    waitingForClick.value = true
-    const go = () => {
-      gestureAt = Date.now()
-      document.removeEventListener('pointerdown', go, true)
-      document.removeEventListener('keydown', go, true)
-      if (enabled.value)
-        void begin()
-    }
-    document.addEventListener('pointerdown', go, true)
-    document.addEventListener('keydown', go, true)
+    gate?.setWanted(wanted())
   }
 
   async function toggle() {
@@ -413,19 +440,19 @@ export function useKeypadSound() {
   }
 
   onMounted(() => {
-    if (!enabled.value)
-      return
-    if (ctx)
+    shown++
+    // Before any click the browser won't play: the first click or key on the page starts it.
+    if (enabled.value)
       void begin()
-    else
-      onFirstGesture()
   })
-  onBeforeUnmount(pause)
+  onBeforeUnmount(() => {
+    shown--
+    pause()
+  })
 
   return {
     enabled: readonly(enabled),
     playing: readonly(playing),
-    waitingForClick: readonly(waitingForClick),
     problem: readonly(problem),
     trying: readonly(trying),
     keypad: readonly(keypad),

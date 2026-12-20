@@ -18,8 +18,12 @@ export type SounderMessage = SounderMessageBody & { gen?: number }
 /** Messages to the page: a try-out has finished, or the panel has been silent a while. */
 export type SounderReply = { type: 'testDone' } | { type: 'quiet', gen: number }
 
-/** How long the sounder must be silent before it says so (and repeats it), in ms. */
-const QUIET_MS = 300
+/**
+ * How long the sounder must be silent before it says so (and repeats it), in ms. Long enough that
+ * sounds close together (key clicks, the accept chirp after the exit tone, chimes) play on running
+ * audio: each restart can cost the start of a sound while the output device wakes up.
+ */
+const QUIET_MS = 5000
 
 type SounderMessageBody
   = | { type: 'areas', areas: AreaSounds, exitSilenced: number }
