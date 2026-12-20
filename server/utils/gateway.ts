@@ -26,6 +26,48 @@ export interface Route {
   file?: { log: (by: string, match: RegExpMatchArray) => string }
 }
 
+/**
+ * The header that carries the signed-in user's own Home Assistant access token to the gateway,
+ * on every request but a GET. texecom-service (with gateway.home_assistant set) checks it with
+ * Home Assistant and takes who asked from it; the gateway token alone can't change the panel.
+ */
+export const USER_TOKEN_HEADER = 'X-Home-Assistant-Token'
+
+/**
+ * The headers for a gateway request: the gateway token always, and the user's own token on
+ * anything but a GET. Reads (and the event streams) don't send it, so it goes no further than
+ * it must.
+ */
+export function gatewayHeaders(method: string, gatewayToken: string, userToken: string | undefined, contentType?: string): Record<string, string> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${gatewayToken}` }
+  if (contentType)
+    headers['Content-Type'] = contentType
+  if (method !== 'GET' && method !== 'HEAD' && userToken)
+    headers[USER_TOKEN_HEADER] = userToken
+  return headers
+}
+
+/**
+ * What a 401 from the gateway means here. `signin_required` is the user's own sign-in, which the
+ * gateway checked with Home Assistant and Home Assistant didn't take (signed out, or expired on
+ * the way): a 401, so the app goes back to sign in. Any other 401 is the gateway token's fault,
+ * which only the deployment can fix: a 502, so the user isn't sent round in circles.
+ */
+export function gatewayRefusal(status: number, body: string): { statusCode: number, statusMessage: string } | undefined {
+  if (status !== 401)
+    return undefined
+  let code: unknown
+  try {
+    code = (JSON.parse(body) as { code?: unknown }).code
+  }
+  catch {
+    code = undefined
+  }
+  return code === 'signin_required'
+    ? { statusCode: 401, statusMessage: 'Home Assistant didn\'t accept your sign-in. Sign in again.' }
+    : { statusCode: 502, statusMessage: 'texecom-service doesn\'t accept the app\'s gateway token (NUXT_GATEWAY_TOKEN)' }
+}
+
 /** The largest file the app sends on: a panel backup (texecom-service takes up to 1 MB). */
 export const MAX_FILE = 1 << 20
 
@@ -301,7 +343,7 @@ export async function gatewayStream(event: H3Event, path: string, what: string) 
   let res: Response
   try {
     res = await fetch(`${gatewayUrl.replace(/\/$/, '')}/v1/${path}`, {
-      headers: { Authorization: `Bearer ${gatewayToken}` },
+      headers: gatewayHeaders('GET', gatewayToken, undefined),
       signal: upstream.signal,
     })
   }

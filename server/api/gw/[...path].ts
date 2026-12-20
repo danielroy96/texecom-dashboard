@@ -1,7 +1,8 @@
 /**
  * The gateway, passed through: only the requests the app makes (server/utils/gateway.ts), with
- * the gateway token added here. texecom-service does the real checks (writes off, verified
- * fields only, every area disarmed, expected values, codes).
+ * the gateway token added here, and for a change the user's own Home Assistant token, which the
+ * gateway checks with Home Assistant itself. texecom-service does the real checks (who's signed
+ * in, writes off, verified fields only, every area disarmed, expected values, codes).
  */
 export default defineEventHandler(async (event) => {
   const path = getRouterParam(event, 'path') ?? ''
@@ -35,17 +36,24 @@ export default defineEventHandler(async (event) => {
     res = await fetch(`${gatewayUrl.replace(/\/$/, '')}/v1/${path}${getRequestURL(event).search}`, {
       method: event.method,
       body,
-      headers: { 'Authorization': `Bearer ${gatewayToken}`, 'Content-Type': contentType },
+      headers: gatewayHeaders(event.method, gatewayToken, event.context.haToken, contentType),
       signal: AbortSignal.timeout(120_000), // the whole event log or a full read can take a while
     })
   }
   catch (err) {
     throw createError({ statusCode: 502, statusMessage: `Can't reach texecom-service: ${(err as Error).message}` })
   }
-  // A 401 here would mean the app's sign-in had ended, and send the user back to sign in: it's
-  // the gateway token that's wrong, which only the deployment can fix.
-  if (res.status === 401)
-    throw createError({ statusCode: 502, statusMessage: 'texecom-service doesn\'t accept the app\'s gateway token (NUXT_GATEWAY_TOKEN)' })
+  // A 401 is the user's own sign-in only when the gateway says so (signin_required): then back to
+  // sign in. Otherwise it's the gateway token that's wrong, which only the deployment can fix.
+  if (res.status === 401) {
+    const refusal = gatewayRefusal(401, await res.text())!
+    throw createError({
+      ...refusal,
+      data: refusal.statusCode === 401
+        ? { code: 'signin_required' }
+        : undefined,
+    })
+  }
   setResponseStatus(event, res.status)
   const type = res.headers.get('Content-Type') ?? ''
   if (res.ok && FILE_TYPES.includes(type)) {

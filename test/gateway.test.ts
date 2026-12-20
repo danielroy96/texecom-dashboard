@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findRoute, parseBody } from '../server/utils/gateway'
+import { findRoute, gatewayHeaders, gatewayRefusal, parseBody, ROUTES, USER_TOKEN_HEADER } from '../server/utils/gateway'
 
 describe('the gateway route table', () => {
   it('lets through only what the app asks', () => {
@@ -159,5 +159,30 @@ describe('parseBody', () => {
   it('refuses anything else with a 400', () => {
     for (const bad of ['{', '[1]', '"x"', 'null'])
       expect(() => parseBody(bad)).toThrow(expect.objectContaining({ statusCode: 400 }))
+  })
+})
+
+describe('the user\'s own sign-in', () => {
+  it('goes to the gateway with every change, never with a read', () => {
+    for (const route of ROUTES) {
+      const headers = gatewayHeaders(route.method, 'gw-token', 'user-token', 'application/json')
+      expect(headers.Authorization, route.path.source).toBe('Bearer gw-token')
+      if (route.method === 'GET')
+        expect(headers[USER_TOKEN_HEADER], route.path.source).toBeUndefined()
+      else
+        expect(headers[USER_TOKEN_HEADER], route.path.source).toBe('user-token')
+    }
+    // The event streams are reads.
+    expect(gatewayHeaders('GET', 'gw-token', undefined)).toEqual({ Authorization: 'Bearer gw-token' })
+  })
+
+  it('sends the user back to sign in only when the gateway says the sign-in is at fault', () => {
+    expect(gatewayRefusal(401, JSON.stringify({ error: 'sign in to Home Assistant again', code: 'signin_required' }))?.statusCode).toBe(401)
+    // The gateway token is wrong: not the user's to fix.
+    expect(gatewayRefusal(401, JSON.stringify({ error: 'missing or wrong token' }))?.statusCode).toBe(502)
+    expect(gatewayRefusal(401, 'not json')?.statusCode).toBe(502)
+    // Anything else goes through as the gateway sent it (not_admin, signin_paused...).
+    expect(gatewayRefusal(403, JSON.stringify({ code: 'not_admin' }))).toBeUndefined()
+    expect(gatewayRefusal(503, JSON.stringify({ code: 'signin_unavailable' }))).toBeUndefined()
   })
 })
