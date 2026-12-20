@@ -1,6 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
-  modules: ['@nuxt/eslint', '@nuxt/ui'],
+  modules: ['@nuxt/eslint', '@nuxt/ui', '@pinia/nuxt'],
 
   // The browser signs in to Home Assistant itself (as the dashboard does), so pages render on
   // the client. The Nitro server is still needed: it holds the gateway token, checks every API

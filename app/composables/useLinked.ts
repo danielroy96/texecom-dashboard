@@ -8,7 +8,7 @@ const cache = ref<Record<string, Item[]>>({})
 const asked = new Set<string>()
 
 export function useLinked() {
-  const { api } = useApi()
+  const config = useConfig()
   const { current, savedAt } = useChanges()
 
   watch(savedAt, () => {
@@ -20,8 +20,8 @@ export function useLinked() {
     if (asked.has(resource))
       return
     asked.add(resource)
-    api<{ items: Item[] }>(`config/${resource}`)
-      .then(res => (cache.value = { ...cache.value, [resource]: res.items }))
+    config.items(resource)
+      .then(items => (cache.value = { ...cache.value, [resource]: items }))
       .catch(() => (cache.value = { ...cache.value, [resource]: [] }))
   }
 

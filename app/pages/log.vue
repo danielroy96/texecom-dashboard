@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 import type { DateRange } from 'reka-ui'
-import type { Item, LogEntry, LogPage } from '~/utils/types'
+import type { LogEntry, LogPage } from '~/utils/types'
 import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
 
 // The panel's own stored logs (system, mandatory, alarm), newest first, searchable.
@@ -25,7 +25,7 @@ const current = computed({
   }),
 })
 const currentLog = computed(() => logs.value.find(l => l.key === current.value))
-const { api } = useApi()
+const config = useConfig()
 const entries = ref<LogEntry[]>([])
 const next = ref('') // cursor for older entries (archive only)
 const total = ref<number | null>(null)
@@ -91,13 +91,13 @@ async function load(fresh = false) {
         to: to.value,
         limit: PAGE,
       }),
-      api<{ items: Item[] }>('config/users'),
+      config.items('users'),
     ])
     if (request !== epoch)
       return
     take(page)
     // Names from the panel's user table: the live state only knows users seen since startup.
-    userNames.value = Object.fromEntries(users.items.filter(u => u.values.name).map(u => [
+    userNames.value = Object.fromEntries(users.filter(u => u.values.name).map(u => [
       u.number,
       String(u.values.name),
     ]))

@@ -7,26 +7,15 @@ import type { Field, Item, Resource } from '~/utils/types'
 
 const props = defineProps<{ area: number }>()
 const { schema } = usePanel()
-const { api } = useApi()
-const { stage, current, savedAt } = useChanges()
+const { stage, current } = useChanges()
 
 const resource = computed<Resource | undefined>(() => schema.value?.resources.find(r => r.key === 'area_options'))
-const item = ref<Item | null>(null)
-const error = ref<string | null>(null)
-
-async function load(fresh = false) {
-  if (!resource.value)
-    return
-  try {
-    item.value = (await api<{ items: Item[] }>(`config/area_options${fresh ? '?fresh=1' : ''}`)).items[0] ?? null
-    error.value = null
-  }
-  catch (err) {
-    error.value = explainError(err)
-  }
-}
-watch(resource, () => load(), { immediate: true })
-watch(savedAt, () => load(true))
+// The shared read (useConfig): the last one shows at once, read again behind it when it's old.
+const { items, error: readError } = useConfigItems(() => resource.value ? 'area_options' : undefined)
+const item = computed<Item | null>(() => items.value[0] ?? null)
+const error = computed(() => readError.value
+  ? explainError(readError.value)
+  : null)
 
 const groups = computed(() => sections(resource.value?.fields ?? []))
 
@@ -55,7 +44,7 @@ function toggle(f: Field, value: boolean) {
 
 <template>
   <UEmpty v-if="!resource" icon="i-lucide-sliders-horizontal" title="The panel's Area options aren't known for this model" variant="naked" />
-  <UAlert v-else-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the area options" :description="error" />
+  <UAlert v-else-if="error && !item" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the area options" :description="error" />
   <div v-else-if="!item" class="space-y-4">
     <USkeleton v-for="n in 5" :key="n" class="h-10" />
   </div>

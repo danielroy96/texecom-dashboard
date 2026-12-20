@@ -1,6 +1,5 @@
 import type { AreaTiming } from '~/utils/soundInputs'
 import type { KeypadSetup } from '~/utils/sounds'
-import type { Item } from '~/utils/types'
 import type { SounderMessage, SounderReply } from '~/worklets/keypadSounder'
 import { AudioGate } from '~/utils/audioGate'
 import { areaFlag, areaMask, areaSounds, setOrUnsetDone } from '~/utils/soundInputs'
@@ -229,6 +228,7 @@ if (import.meta.client) {
 export function useKeypadSound() {
   const { state, streaming } = usePanel()
   const { api } = useApi()
+  const config = useConfig()
 
   const keypad = ref<KeypadSetup>({ ...ALL_TONES })
   const zoneChime = new Map<number, number>()
@@ -245,12 +245,12 @@ export function useKeypadSound() {
 
   async function loadSettings() {
     const [kp, zones, areas] = await Promise.allSettled([
-      api<{ items: Item[] }>('config/keypads'),
-      api<{ items: Item[] }>('config/zones'),
-      api<{ items: Item[] }>('config/areas'),
+      config.items('keypads'),
+      config.items('zones'),
+      config.items('areas'),
     ])
     if (kp.status === 'fulfilled') {
-      const k = kp.value.items.find(i => i.number === 1)?.values
+      const k = kp.value.find(i => i.number === 1)?.values
       if (k) {
         keypad.value = {
           areas: areaMask(k.areas) || 0xFF,
@@ -262,14 +262,14 @@ export function useKeypadSound() {
       }
     }
     if (zones.status === 'fulfilled') {
-      for (const z of zones.value.items) {
+      for (const z of zones.value) {
         zoneChime.set(z.number, typeof z.values.chime === 'number'
           ? z.values.chime
           : 0)
       }
     }
     if (areas.status === 'fulfilled') {
-      for (const a of areas.value.items) {
+      for (const a of areas.value) {
         const exit = a.values.exit_time
         const mode = a.values.arming_mode
         timing[a.number] = {

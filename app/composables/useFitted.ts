@@ -11,6 +11,7 @@ let checked = false
 
 export function useFitted() {
   const { api } = useApi()
+  const config = useConfig()
   const { schema } = usePanel()
 
   if (import.meta.client && !checked)
@@ -23,8 +24,7 @@ export function useFitted() {
     if (!schema.value?.resources.some(r => r.key === resource))
       return false
     try {
-      const { items } = await api<{ items: Item[] }>(`config/${resource}`)
-      return !items.some(inUse)
+      return !(await config.items(resource)).some(inUse)
     }
     catch {
       return false

@@ -5,6 +5,7 @@ const auth = useAuth()
 const panel = usePanel()
 const { clearOnSignOut, count, savedAt } = useChanges()
 const fitted = useFitted()
+const config = useConfig()
 const reviewing = useReviewing()
 const route = useRoute()
 const colorMode = useColorMode()
@@ -21,6 +22,7 @@ watch(() => auth.status.value, (s) => {
   else {
     // Not signed in (yet, or any more): nothing of the panel stays on screen or in memory.
     panel.stop()
+    config.clear()
     fitted.reset()
     reviewing.value = false
     // Staged changes survive a reload (the sign-in is checked again first), but not a sign-out
@@ -30,7 +32,10 @@ watch(() => auth.status.value, (s) => {
   }
 })
 
-watch(savedAt, () => void fitted.check(true))
+// After a send, every settings read is out of date: pages showing one read again now.
+watch(savedAt, () => {
+  void config.invalidate().finally(() => fitted.check(true))
+})
 watch(() => panel.schema.value, s => s && void fitted.check(), { immediate: true })
 
 // What needs someone now, for the Overview's badge: areas in alarm, and the panel's faults and

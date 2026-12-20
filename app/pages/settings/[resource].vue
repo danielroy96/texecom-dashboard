@@ -16,14 +16,12 @@ const UBadge = resolveComponent('UBadge')
 const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
 const UIcon = resolveComponent('UIcon')
-const { api } = useApi()
-const { current, find, savedAt, effective } = useChanges()
+const { current, find, effective } = useChanges()
 
 const resource = computed<Resource | undefined>(() => schema.value?.resources.find(r => r.key === route.params.resource))
 const view = computed(() => viewFor(String(route.params.resource)))
-const items = ref<Item[]>([])
-const loading = ref(false)
-const error = ref<string | null>(null)
+// The last read of this resource shows at once; it's read again behind it when it's old.
+const { items, isLoading: loading, error: readError, refetch, readAgain } = useConfigItems(() => resource.value?.key)
 const onlyInUse = ref(true)
 const selected = ref<Item | null>(null)
 const single = computed(() => resource.value?.count === 1)
@@ -68,7 +66,17 @@ const otherFirmware = computed(() => schema.value?.match === 'compatible')
 const unchecked = computed(() => !otherFirmware.value && !schema.value?.writes_unverified
   && !!resource.value?.fields.some(f => f.status === 'derived'))
 
-const panelBusy = usePanelBusy(() => load())
+const panelBusy = usePanelBusy(() => refetch())
+watch(readError, (err) => {
+  if (!err)
+    panelBusy.clear()
+  else
+    panelBusy.handle(err)
+})
+// The panel being busy has its own notice; any other failure says what went wrong.
+const error = computed(() => readError.value && !panelBusy.busy.value
+  ? readError.value.message
+  : null)
 
 // The columns menu: which columns to show. On a narrow screen (a wall tablet), a few of the less
 // useful columns start hidden, so each item and what it's doing fit without scrolling; the menu
@@ -98,38 +106,18 @@ watch([
   }
 }, { immediate: true })
 
-async function load(fresh = false) {
-  if (!resource.value)
-    return
-  loading.value = true
-  try {
-    const res = await api<{ items: Item[] }>(`config/${resource.value.key}${fresh ? '?fresh=1' : ''}`)
-    items.value = res.items
-    if (selected.value)
-      selected.value = res.items.find(i => i.number === selected.value!.number) ?? null
-    error.value = null
-    panelBusy.clear()
-  }
-  catch (err) {
-    if (panelBusy.handle(err))
-      error.value = null
-    else
-      error.value = (err as Error).message
-  }
-  finally {
-    loading.value = false
-  }
-}
-watch(resource, () => {
-  items.value = []
+// A new read replaces the items: keep the open editor on the same item's new values.
+watch(items, (list) => {
+  if (selected.value)
+    selected.value = list.find(i => i.number === selected.value!.number) ?? null
+})
+watch(() => resource.value?.key, () => {
   selected.value = null
   rowSelection.value = {}
   search.value = ''
-  void load()
-}, { immediate: true })
+})
 
 watch([search, onlyInUse, resource], () => table.value?.$el.scrollTo(0, 0))
-watch(savedAt, () => load(true)) // show what the panel now holds
 function clearFind() {
   findSetting.value = ''
 }
@@ -441,7 +429,7 @@ const moreItems = computed(() => [
     label: 'Read again',
     icon: 'i-lucide-refresh-cw',
     disabled: loading.value,
-    onSelect: () => void load(true),
+    onSelect: () => void readAgain(),
   },
 ])
 
@@ -518,7 +506,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         <UDropdownMenu v-if="!single && columnItems[0]?.length" :items="columnItems" :content="{ align: 'end' }">
           <UButton color="neutral" variant="outline" icon="i-lucide-columns-3" label="Columns" />
         </UDropdownMenu>
-        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="load(true)" />
+        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="readAgain" />
       </template>
     </template>
 
@@ -557,7 +545,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
       />
 
       <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
-      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
+      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" :title="items.length ? 'Couldn\'t read the panel again: showing the last read' : 'Couldn\'t read the panel'" :description="error" />
 
       <UCard v-if="single" class="max-w-3xl">
         <div v-if="!items[0]">

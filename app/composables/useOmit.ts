@@ -1,5 +1,3 @@
-import type { Item } from '~/utils/types'
-
 // Omitting zones (gateway.control): which zones can be omitted (the Omittable zone attribute,
 // from the settings), and omitting or reinstating one with a panel user's code. The service
 // checks the code, sends Connect's Bypass Zone (or Unbypass Zone), and only says yes once the
@@ -10,11 +8,12 @@ let loading: Promise<void> | null = null
 
 export function useOmit() {
   const { api } = useApi()
+  const config = useConfig()
 
   function load() {
-    loading ??= api<{ items: Item[] }>('config/zones')
-      .then((res) => {
-        omittable.value = new Set(res.items
+    loading ??= config.items('zones')
+      .then((items) => {
+        omittable.value = new Set(items
           .filter(i => Array.isArray(i.values.attributes_1) && (i.values.attributes_1 as number[]).includes(1))
           .map(i => i.number))
       })

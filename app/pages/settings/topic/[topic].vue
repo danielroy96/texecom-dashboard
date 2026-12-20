@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Item, Resource } from '~/utils/types'
+import { useQuery } from '@pinia/colada'
 
 // One topic (TOPICS): the matching sections of the panel-wide lists (System timers, config and
 // options) on one page, so a setting is found by what it does, not by its menu number. Edits
@@ -7,8 +8,8 @@ import type { Item, Resource } from '~/utils/types'
 
 const route = useRoute()
 const { schema } = usePanel()
-const { api } = useApi()
-const { savedAt, find } = useChanges()
+const config = useConfig()
+const { find } = useChanges()
 
 const topic = computed(() => TOPICS[String(route.params.topic)])
 const parts = computed(() => (topic.value?.parts ?? [])
@@ -34,36 +35,49 @@ const shownParts = computed(() => {
         : matches(f, filter.value)))
   })
 })
-const items = ref<Record<string, Item>>({})
-const loading = ref(false)
-const error = ref<string | null>(null)
-const panelBusy = usePanelBusy(() => load())
-
-async function load(fresh = false) {
-  loading.value = true
+// Each list's one item, from the shared reads (useConfig): the last read shows at once, and is
+// read again behind it when it's old.
+const keys = computed(() => parts.value.map(p => p.resource.key))
+const { data, isLoading, error: readError, refetch } = useQuery(() => ({
+  key: [
+    CONFIG_KEY,
+    'topic',
+    String(route.params.topic),
+    ...keys.value,
+  ],
+  query: async () => {
+    const read = await Promise.all(keys.value.map(async k => [k, (await config.items(k))[0]] as const))
+    return Object.fromEntries(read.filter(([, i]) => !!i)) as Record<string, Item>
+  },
+  enabled: keys.value.length > 0,
+}))
+const items = computed(() => data.value ?? {})
+const readingAgain = ref(false)
+const loading = computed(() => isLoading.value || readingAgain.value)
+async function readAgain() {
+  readingAgain.value = true
   try {
-    const read = await Promise.all(parts.value.map(p =>
-      api<{ items: Item[] }>(`config/${p.resource.key}${fresh ? '?fresh=1' : ''}`)
-        .then(res => [p.resource.key, res.items[0]] as const)))
-    items.value = Object.fromEntries(read.filter(([, i]) => !!i)) as Record<string, Item>
-    error.value = null
-    panelBusy.clear()
+    await Promise.all(keys.value.map(k => config.readAgain(k)))
   }
-  catch (err) {
-    if (panelBusy.handle(err))
-      error.value = null
-    else
-      error.value = (err as Error).message
+  catch {
+    // the failure shows below, from the read that follows
   }
   finally {
-    loading.value = false
+    readingAgain.value = false
   }
+  await refetch()
 }
-watch(() => parts.value.map(p => p.resource.key).join(), () => {
-  items.value = {}
-  void load()
-}, { immediate: true })
-watch(savedAt, () => load(true))
+
+const panelBusy = usePanelBusy(() => refetch())
+watch(readError, (err) => {
+  if (!err)
+    panelBusy.clear()
+  else
+    panelBusy.handle(err)
+})
+const error = computed(() => readError.value && !panelBusy.busy.value
+  ? readError.value.message
+  : null)
 </script>
 
 <template>
@@ -79,7 +93,7 @@ watch(savedAt, () => load(true))
       <USwitch v-if="!filter" v-model="onlyChanged" label="Changed only" class="shrink-0 @max-[22rem]/panel:order-last @max-[22rem]/panel:basis-full" />
     </template>
     <template v-if="topic && schema" #actions>
-      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="load(true)" />
+      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="readAgain" />
     </template>
 
     <UEmpty v-if="!topic" icon="i-lucide-settings" title="No such setting" />
