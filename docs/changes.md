@@ -9,7 +9,7 @@ Settings edits stay in this browser tab until you send them. The number on **Rev
 3. Read any warnings and confirm the risks for this selection. Changing the draft or reopening review requires fresh confirmation.
 4. Select **Send to panel** and keep the tab open. The service checks the expected values and sends each item separately. Submitted writes cannot be cancelled. Successful items leave the queue. Failed items stay in review with the reason.
 
-If another operator changed a value, compare **When editing began**, **Now on panel** and **Your change**. **Use panel value** drops that edit. **Review my change against the new value** keeps your proposal and updates the expected value. The service checks again when you send.
+If another operator changed a value, compare **When editing began**, **Now on panel** and **Your change**. **Use panel value** drops that edit. **Review my change against the new value** keeps your proposal and updates the expected value. The service checks again when you send. A change made at the keypad or by someone else while you edit is also caught when the page reads the panel again, before you send: the item is marked for review the same way.
 
 With history enabled, **Settings history** records writes. **Undo** restores the previous value only while the panel still holds the value written. For a snapshot, choose **Compare and restore…**, check the source and time, then select the items to restore. Take a new snapshot with **Read again** in Settings history if the panel has changed since the comparison.
 

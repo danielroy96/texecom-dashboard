@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PanelEvent } from '~/utils/types'
+import type { LiveEvent } from '~/utils/types'
 import { useLocalStorage } from '@vueuse/core'
 
 const { info, state, recent, streaming } = usePanel()
@@ -35,7 +35,7 @@ useHead({ title: 'Overview · Texecom Dashboard' })
 
 const conditions = computed(() => state.value?.conditions)
 
-function describe(ev: PanelEvent) {
+function describe(ev: LiveEvent) {
   const zoneName = (n: number) => state.value?.zones[n]?.name ?? `Zone ${n}`
   switch (ev.type) {
     case 'zone': return `${zoneName(ev.zone)}: ${ev.active
@@ -57,7 +57,7 @@ function describe(ev: PanelEvent) {
   }
 }
 
-const EVENT_ICONS: Record<PanelEvent['type'], string> = {
+const EVENT_ICONS: Record<LiveEvent['type'], string> = {
   zone: 'i-lucide-door-open',
   area: 'i-lucide-shield',
   user: 'i-lucide-user',

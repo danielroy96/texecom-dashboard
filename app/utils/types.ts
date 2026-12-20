@@ -442,8 +442,13 @@ export type PanelEvent
     | ({ type: 'log' } & LogEntry)
     | ({ type: 'power', mains: boolean | null } & Power)
     | { type: 'output', location: number, name: string, state: number }
+    /** The service read a resource's settings again: `items` changed (often none), or it couldn't (`error`). */
+    | { type: 'config', resource: string, items?: number[], read_at?: string, error?: string }
     /** Too many wrong codes, from the app or Home Assistant: codes are locked out until `until`. */
     | { type: 'security', what: 'code_lockout', source: 'app' | 'home_assistant', lockouts: number, seconds: number, until: string }
+
+/** The events the Overview lists as they happen: every kind but `config`, which is for settings pages. */
+export type LiveEvent = Exclude<PanelEvent, { type: 'config' }>
 
 /** What the keypad shows: two lines of 16 characters. */
 export interface Screen {

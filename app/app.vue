@@ -32,6 +32,9 @@ watch(() => auth.status.value, (s) => {
   }
 })
 
+// The service read some settings again behind what it showed: pages showing them follow.
+panel.onConfigRead(config.changed)
+
 // After a send, every settings read is out of date: pages showing one read again now.
 watch(savedAt, () => {
   void config.invalidate().finally(() => fitted.check(true))

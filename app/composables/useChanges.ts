@@ -65,6 +65,24 @@ export function conflicts(c: Change) {
   return Object.keys(c.before).filter(k => c.observed && k in c.observed && !sameValue(c.observed[k], c.before[k]))
 }
 
+/**
+ * A read of the panel's own values (not a stale cached one): a staged change whose item now holds
+ * something else than when the edit started is marked, as a refused send marks it, so Review
+ * shows what's on the panel now and asks which to keep before anything is sent.
+ */
+export function notePanelValues(resource: string, items: Item[]) {
+  if (sending.value)
+    return
+  for (const change of changes.value) {
+    if (change.resource.key !== resource)
+      continue
+    const item = items.find(i => i.number === change.number)
+    if (!item || !Object.keys(change.before).some(k => !sameValue(item.values[k], change.before[k])))
+      continue
+    change.observed = Object.fromEntries(Object.keys(change.before).map(k => [k, item.values[k]!]))
+  }
+}
+
 export function inactiveKeys(c: Change) {
   const values = {
     ...c.dependencies,

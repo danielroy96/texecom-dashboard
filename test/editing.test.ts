@@ -132,6 +132,33 @@ describe('staged changes', () => {
     await drafts.send()
     expect(api.mock.calls[1]?.[1].body.expect.name).toBe('Theirs')
   })
+  it('marks a staged change whose item changed on the panel, before anything is sent', async () => {
+    const { notePanelValues } = await import('~/composables/useChanges')
+    drafts.stage(resource, zone, 'Door', 'name', 'Mine')
+    notePanelValues('zones', [
+      {
+        number: 9,
+        values: { name: 'Door' },
+      },
+    ])
+    expect(drafts.blocked.value).toBe(false)
+    notePanelValues('areas', [
+      {
+        number: 9,
+        values: { name: 'Theirs' },
+      },
+    ])
+    expect(drafts.blocked.value).toBe(false)
+    notePanelValues('zones', [
+      {
+        number: 9,
+        values: { name: 'Theirs' },
+      },
+    ])
+    expect(drafts.blocked.value).toBe(true)
+    await drafts.send()
+    expect(api).not.toHaveBeenCalled()
+  })
   it('blocks a hidden staged output and recognises keyswitch exclusions', () => {
     const type = {
       ...field,

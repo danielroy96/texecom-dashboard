@@ -21,7 +21,15 @@ const { current, find, effective } = useChanges()
 const resource = computed<Resource | undefined>(() => schema.value?.resources.find(r => r.key === route.params.resource))
 const view = computed(() => viewFor(String(route.params.resource)))
 // The last read of this resource shows at once; it's read again behind it when it's old.
-const { items, isLoading: loading, error: readError, refetch, readAgain } = useConfigItems(() => resource.value?.key)
+const { items, isLoading: loading, error: readError, refetch, readAgain, readAt, stale, checking } = useConfigItems(() => resource.value?.key)
+// When what's shown was read, and whether the service is reading it again behind it.
+const readNote = computed(() => {
+  if (!readAt.value)
+    return ''
+  if (checking.value)
+    return 'Checking the panel…'
+  return `${stale.value ? 'Last read' : 'Read'} ${formatTime(readAt.value, { date: Date.now() - Date.parse(readAt.value) > 12 * 3600_000 })}`
+})
 const onlyInUse = ref(true)
 const selected = ref<Item | null>(null)
 const single = computed(() => resource.value?.count === 1)
@@ -494,6 +502,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
       </template>
     </template>
     <template v-if="resource" #actions>
+      <span v-if="readNote && !ticked.length" class="hidden text-xs text-muted whitespace-nowrap @lg/panel:inline" role="status">{{ readNote }}</span>
       <template v-if="ticked.length">
         <UButton v-if="ticked.length > 1" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
         <UButton color="neutral" variant="ghost" label="Clear" @click="rowSelection = {}" />

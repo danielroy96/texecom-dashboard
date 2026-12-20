@@ -1,4 +1,4 @@
-import type { LogPage, PanelEvent, PanelInfo, Schema, StateSnapshot } from '~/utils/types'
+import type { LiveEvent, LogPage, PanelEvent, PanelInfo, Schema, StateSnapshot } from '~/utils/types'
 
 // One live view of the panel for the whole app: identity, Connect state, the memory map's
 // schema, and the gateway's event stream (kept running, reconnecting on its own).
@@ -6,7 +6,7 @@ import type { LogPage, PanelEvent, PanelInfo, Schema, StateSnapshot } from '~/ut
 const info = shallowRef<PanelInfo | null>(null)
 const state = ref<StateSnapshot | null>(null)
 const schema = shallowRef<Schema | null>(null)
-const recent = ref<Array<PanelEvent & { at: Date }>>([])
+const recent = ref<Array<LiveEvent & { at: Date }>>([])
 const updatedAt = ref(0)
 const streaming = ref(false)
 const loadError = ref<string | null>(null)
@@ -14,8 +14,13 @@ let started = false
 let revision = 0
 let streamAbort: AbortController | null = null
 let refresher: ReturnType<typeof setInterval> | undefined
+const configListeners = new Set<(resource: string) => void>()
 
 function apply(ev: PanelEvent) {
+  if (ev.type === 'config') { // settings read again: for the pages showing them, not the live list
+    configListeners.forEach(fn => fn(ev.resource))
+    return
+  }
   recent.value = [
     {
       ...ev,
@@ -26,7 +31,7 @@ function apply(ev: PanelEvent) {
   updateState(ev)
 }
 
-function updateState(ev: PanelEvent) {
+function updateState(ev: LiveEvent) {
   const s = state.value
   if (!s)
     return
@@ -79,6 +84,8 @@ async function stream(token: () => Promise<string>, expired: () => void, reconne
       }
       if (!res.ok || !res.body)
         throw new Error(`event stream: ${res.status}`)
+      if (connects > 0)
+        configListeners.forEach(fn => fn('')) // config events may have been missed meanwhile
       if (connects++ > 0 || !updatedAt.value)
         await reconnected()
       if (signal.aborted)
@@ -197,7 +204,14 @@ export function usePanel() {
     return api(`log?${q}`)
   }
 
+  /** Call fn with the resource each time the service has read a resource's settings again. */
+  function onConfigRead(fn: (resource: string) => void) {
+    configListeners.add(fn)
+    return () => configListeners.delete(fn)
+  }
+
   return {
+    onConfigRead,
     info,
     state,
     schema,

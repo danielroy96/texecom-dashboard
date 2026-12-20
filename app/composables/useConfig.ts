@@ -7,7 +7,15 @@ import { useQuery, useQueryCache } from '@pinia/colada'
 // that reads a resource's items goes through here, so a page, the keypad sounder and the omit
 // buttons share one read instead of each asking the panel.
 
-export interface ConfigItems { items: Item[] }
+export interface ConfigItems {
+  items: Item[]
+  /** When the oldest bytes in the answer were read from the panel. */
+  read_at?: string
+  /** Some of it is over a minute old, or from before a change was made or logged. */
+  stale?: boolean
+  /** The service is reading it again behind this answer: a `config` event follows. */
+  checking?: boolean
+}
 type Api = ReturnType<typeof useApi>['api']
 
 /**
@@ -16,11 +24,18 @@ type Api = ReturnType<typeof useApi>['api']
  */
 export const CONFIG_KEY = 'config'
 
+// Reads ask for whatever the service has cached (?stale=1): it answers at once and reads the
+// panel again behind the answer when that's old, then says so with a `config` event (usePanel),
+// which reads the resource here again. "Read again" asks the panel itself (?fresh=1).
 function options(api: Api, resource: string, fresh = false) {
   return {
     key: [CONFIG_KEY, 'items', resource],
-    query: ({ signal }: { signal: AbortSignal }) =>
-      api<ConfigItems>(`config/${resource}${fresh ? '?fresh=1' : ''}`, { signal }),
+    query: async ({ signal }: { signal: AbortSignal }) => {
+      const res = await api<ConfigItems>(`config/${resource}?${fresh ? 'fresh' : 'stale'}=1`, { signal })
+      if (!res.stale)
+        notePanelValues(resource, res.items)
+      return res
+    },
   }
 }
 
@@ -63,6 +78,27 @@ export function useConfig() {
     })
   }
 
+  /**
+   * The service has read a resource again (a `config` event): read it here again, from the
+   * service's now fresh cache, with every page built from it. An empty resource means any of
+   * them (the event stream came back after dropping, so some may have been missed).
+   */
+  function changed(resource: string) {
+    void queryCache.invalidateQueries(resource
+      ? {
+          key: [CONFIG_KEY, 'items', resource],
+          exact: true,
+        }
+      : {
+          key: [CONFIG_KEY],
+        })
+    if (resource) {
+      void queryCache.invalidateQueries({
+        key: [CONFIG_KEY, 'topic'],
+      })
+    }
+  }
+
   /** Forget every read: on sign-out, nothing of the panel stays in memory. */
   function clear() {
     for (const e of queryCache.getEntries({
@@ -71,7 +107,13 @@ export function useConfig() {
       queryCache.remove(e)
   }
 
-  return { items, readAgain, invalidate, clear }
+  return {
+    items,
+    readAgain,
+    invalidate,
+    changed,
+    clear,
+  }
 }
 
 /**
@@ -93,6 +135,9 @@ export function useConfigItems(resource: MaybeRefOrGetter<string | undefined>) {
   return {
     ...query,
     items,
+    readAt: computed(() => query.data.value?.read_at ?? null),
+    stale: computed(() => !!query.data.value?.stale),
+    checking: computed(() => !!query.data.value?.checking),
     /** Read again from the panel. A failure shows in `error`, as for any other read. */
     readAgain: async () => {
       const key = toValue(resource)
