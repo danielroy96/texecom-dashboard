@@ -461,6 +461,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
           tabindex="0" role="region" aria-label="Wireless zones"
           :data="attentionOnly ? wireless.zones.filter(z => z.supervision_fault || lowBattery(z) || z.radio?.tamper) : wireless.zones"
           :columns="wirelessColumns" :column-pinning="{ left: ['zone'] }" :ui="cardTableUI"
+          @scroll.passive="updatePinnedDivider"
         >
           <template #empty>
             <UEmpty icon="i-lucide-radio" :title="attentionOnly ? 'No wireless zones need attention' : 'No wireless zones'" variant="naked" size="sm" />
@@ -556,6 +557,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
           tabindex="0" role="region" aria-label="Zone activity"
           :data="attentionOnly ? zones.zones.filter(z => quiet(z.last_active) || zoneNow(z).color !== 'success') : zones.zones"
           :columns="zoneColumns" :column-pinning="{ left: ['zone'] }" :ui="cardTableUI"
+          @scroll.passive="updatePinnedDivider"
         >
           <template #empty>
             <UEmpty icon="i-lucide-scan-eye" :title="attentionOnly ? 'No zones need attention' : 'No zone activity reported'" variant="naked" size="sm" />

@@ -595,6 +595,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
             ],
           }"
           :meta="{ class: { tr: (row: any) => row.getIsGrouped() ? 'cursor-default hover:bg-transparent' : '' } }"
+          @scroll.passive="updatePinnedDivider"
           @select="open"
         >
           <template #empty>

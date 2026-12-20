@@ -5,6 +5,12 @@ export const listTableCardUI = {
   body: 'flex min-h-0 flex-col p-0 sm:p-0',
 }
 
+// Nuxt UI pins the same columns even when the entire table fits.
+export function updatePinnedDivider(event: Event) {
+  const viewport = event.currentTarget as HTMLElement
+  viewport.toggleAttribute('data-scrolled-x', viewport.scrollLeft > 0)
+}
+
 // Full-width readings inside a padded card. Keep the first and last columns aligned
 // with the heading and leave the keyboard focus ring inside the scrolling viewport.
 const cell = 'p-2 first:ps-4 last:pe-4 sm:first:ps-6 sm:last:pe-6'

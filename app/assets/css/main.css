@@ -60,7 +60,8 @@ html {
     linear-gradient(to left, var(--ui-bg) 70%, transparent) right / 1.5rem 100% no-repeat local,
     linear-gradient(to left, color-mix(in srgb, var(--ui-text) 13%, transparent), transparent) right / 0.875rem 100% no-repeat scroll;
 
-  & :is(th, td)[data-pinned="left"]:has(+ :not([data-pinned="left"])) {
+  /* Separate pinned cells only when other columns slide underneath them. */
+  &[data-scrolled-x] :is(th, td)[data-pinned="left"]:has(+ :not([data-pinned="left"])) {
     box-shadow: inset -1px 0 var(--ui-border);
   }
 }
