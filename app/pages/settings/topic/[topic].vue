@@ -18,7 +18,7 @@ const parts = computed(() => (topic.value?.parts ?? [])
   }))
   .filter((p): p is { resource: Resource, sections: string[] } => !!p.resource
     && p.resource.fields.some(f => p.sections.includes(f.section ?? ''))))
-const filter = ref('')
+const filter = useSettingFilter()
 const onlyChanged = ref(false)
 watch([filter, topic], () => {
   onlyChanged.value = false
@@ -61,11 +61,9 @@ async function load(fresh = false) {
 }
 watch(() => parts.value.map(p => p.resource.key).join(), () => {
   items.value = {}
-  filter.value = String(route.query.find ?? '')
   void load()
 }, { immediate: true })
 watch(savedAt, () => load(true))
-watch(() => route.query.find, f => (filter.value = String(f ?? '')))
 </script>
 
 <template>
@@ -76,7 +74,7 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
     :description="topic?.description"
   >
     <template v-if="topic" #filters>
-      <UInput v-model="filter" icon="i-lucide-search" placeholder="Find a setting" class="min-w-0 max-w-64 flex-[1_1_8rem]" aria-label="Find a setting" />
+      <FilterInput v-model="filter" label="Find a setting" />
       <USwitch v-if="!filter" v-model="onlyChanged" label="Changed only" class="shrink-0 @max-[22rem]/panel:order-last @max-[22rem]/panel:basis-full" />
     </template>
     <template v-if="topic" #actions>
@@ -118,7 +116,7 @@ watch(() => route.query.find, f => (filter.value = String(f ?? '')))
             variant="naked"
           />
         </div>
-        <ItemEditor v-else :resource="part.resource" :item="items[part.resource.key]!" :filter="filter" :only="part.sections" :only-changed="onlyChanged" @clear="filter = ''" />
+        <ItemEditor v-else :resource="part.resource" :item="items[part.resource.key]!" :filter="filter" :only="part.sections" :only-changed="onlyChanged" />
       </UCard>
     </template>
   </PagePanel>

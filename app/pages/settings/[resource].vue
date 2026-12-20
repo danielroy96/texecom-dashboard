@@ -48,7 +48,7 @@ const free = computed(() => {
 // Two filters: the rows (search the table), and a setting by name (⌘K's ?find, or the search
 // on a one-item page), which narrows the editor to that setting.
 const search = ref('')
-const findSetting = ref('')
+const findSetting = useSettingFilter()
 // When nothing on the page has been checked against the panel, say so once (it's read-only).
 const unconfirmed = computed(() => !!resource.value && resource.value.fields.every(f => f.status === 'inferred'))
 // On firmware the map wasn't made for, nothing can be changed; on a model it was placed on from
@@ -114,19 +114,12 @@ watch(resource, () => {
   selected.value = null
   rowSelection.value = {}
   search.value = ''
-  findSetting.value = String(route.query.find ?? '')
   void load()
 }, { immediate: true })
 
 watch(savedAt, () => load(true)) // show what the panel now holds
-watch(() => route.query.find, f => (findSetting.value = String(f ?? '')))
 function clearFind() {
   findSetting.value = ''
-  if (route.query.find) {
-    void router.replace({
-      query: { ...route.query, find: undefined, field: undefined },
-    })
-  }
 }
 
 // An area's options (kept per option, as lists of areas) get a tab on the area's own page.
@@ -445,16 +438,9 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
     :description="view.description"
   >
     <template v-if="resource" #filters>
-      <UInput
-        v-if="single"
-        v-model="findSetting"
-        icon="i-lucide-search"
-        placeholder="Find a setting"
-        class="min-w-0 max-w-64 flex-[1_1_8rem]"
-        aria-label="Find a setting"
-      />
+      <FilterInput v-if="single" v-model="findSetting" label="Find a setting" />
       <template v-else>
-        <UInput v-model="search" icon="i-lucide-search" :placeholder="phone ? 'Search' : searchLabel" class="min-w-0 max-w-64 flex-[1_1_7rem]" :aria-label="searchLabel" />
+        <FilterInput v-model="search" :label="searchLabel" :placeholder="phone ? 'Search' : searchLabel" class="basis-28" />
         <UBadge
           v-if="findSetting"
           color="primary"

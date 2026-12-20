@@ -6,10 +6,29 @@ export function formatSchedule(value: number) {
   return `${String(Math.floor(value / 100)).padStart(2, '0')}:${String(value % 100).padStart(2, '0')}`
 }
 
+// A control timer stores two identically labelled sets of fields. Keep their period
+// letters consistent in editors, search results and the review list.
+function timerPeriod(f: Field) {
+  return f.section && /^Period [ab]$/i.test(f.section)
+    ? `Period ${f.section.slice(-1).toUpperCase()}`
+    : undefined
+}
+
 export function fieldLabel(f: Field) {
-  return f.section?.startsWith('Period ')
-    ? `${f.section.slice(0, -1) + f.section.slice(-1).toUpperCase()} · ${f.label}`
+  const period = timerPeriod(f)
+  return period
+    ? `${period} · ${f.label}`
     : f.label
+}
+
+/** Where a search result opens, followed by its section and manual reference once each. */
+export function settingDescription(page: string, field: Field) {
+  const section = timerPeriod(field)
+    ? undefined
+    : field.section
+  return [
+    ...new Set([page, section, field.ref].filter(Boolean)),
+  ].join(' · ')
 }
 
 /** A field's value in words, for tables and the review list. */
@@ -514,7 +533,7 @@ export function itemTitle(resource: Resource, n: number, values: Values) {
 export function sections(fields: Field[]) {
   const out: Array<{ name: string, fields: Field[] }> = []
   for (const f of fields) {
-    const name = f.section ?? ''
+    const name = timerPeriod(f) ?? f.section ?? ''
     let group = out.find(s => s.name === name)
     if (!group) {
       group = { name, fields: [] }

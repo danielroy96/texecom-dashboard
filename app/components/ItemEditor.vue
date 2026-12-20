@@ -88,6 +88,11 @@ const sectionLinks = computed(() => groups.value.filter(g => g.name).map(g => ({
   target: sectionID(g.name),
 })))
 const showChangedOnly = computed(() => !props.only && props.resource.fields.length > 8)
+// A filtered topic or panel-wide list already has a clear button in the page toolbar.
+// An item drawer needs its own because the toolbar is behind the drawer.
+const showToolbar = computed(() => props.filter
+  ? !props.only && props.resource.count > 1
+  : showChangedOnly.value || sectionLinks.value.length > 2 || anyWritable.value)
 const reason = computed(() => {
   const field = props.resource.fields.find(f => f.key === exact.value)
   if (field?.exclude_when)
@@ -133,7 +138,7 @@ function applyPreset(name: string | undefined) {
     <HolidayEditor :item="item" :resource="resource" />
   </div>
   <div v-else class="@container/editor space-y-6">
-    <div v-if="filter || showChangedOnly || sectionLinks.length > 2 || anyWritable" class="flex flex-wrap items-center gap-2">
+    <div v-if="showToolbar" class="flex flex-wrap items-center gap-2">
       <UButton v-if="filter" label="Show all settings" size="sm" variant="outline" @click="emit('clear')" />
       <template v-else>
         <USwitch v-if="showChangedOnly" v-model="changedOnly" label="Changed only" size="sm" />
@@ -145,7 +150,7 @@ function applyPreset(name: string | undefined) {
         <UTooltip text="Copy settings to another item. Names aren't copied.">
           <UButton
             size="sm" color="neutral" variant="outline" icon="i-lucide-copy"
-            label="Copy settings" aria-label="Copy settings" :ui="{ label: 'hidden @sm/editor:inline' }"
+            label="Copy settings" aria-label="Copy settings" :ui="{ label: showChangedOnly ? 'hidden @sm/editor:inline' : '' }"
             @click="doCopy"
           />
         </UTooltip>

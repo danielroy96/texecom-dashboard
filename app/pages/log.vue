@@ -314,7 +314,7 @@ const readAtText = computed(() => readAt.value
       The panel's own records, in panel time<span v-if="archive">, kept by the alarm service after the panel overwrites them</span>.
     </template>
     <template #filters>
-      <UInput v-model="search" icon="i-lucide-search" placeholder="Search the log" class="min-w-0 flex-[1_1_9rem] @min-[48rem]/panel:max-w-56" aria-label="Search the log" />
+      <FilterInput v-model="search" label="Search the log" class="max-w-none basis-36 @min-[48rem]/panel:max-w-56" />
       <UFieldGroup v-if="archive" class="order-last w-full @min-[48rem]/panel:order-none @min-[48rem]/panel:w-72">
         <UPopover>
           <UButton icon="i-lucide-calendar" color="neutral" variant="outline" aria-label="Choose panel dates" />

@@ -1,6 +1,6 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, bitsOn, csvCell, formatTime, helpParts, namesFirst, NAV_GROUPS, notFittedNote, sameValue, settingPlace, systemAlerts, TOPICS, VIEWS } from '~/utils/format'
+import { areasInUse, bitsOn, csvCell, fieldLabel, formatTime, helpParts, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS } from '~/utils/format'
 
 describe('csvCell', () => {
   it('quotes, and doubles quotes', () => {
@@ -184,6 +184,19 @@ describe('helpParts and settingPlace', () => {
     },
   ] as unknown as Resource[]
 
+  it('shows the page, section and manual reference without duplicating a topic title', () => {
+    const bell = field('Bell timers', 'System config 05', 'Bells and sounders')
+    expect(settingDescription('Bells and sounders', bell)).toBe('Bells and sounders · System config 05')
+    expect(settingDescription('System config', bell)).toBe('System config · Bells and sounders · System config 05')
+  })
+  it('keeps a control timer’s period in its heading and result name', () => {
+    const on = field('On at', 'Global options (5.3)', 'Period a')
+    const off = field('Off at', 'Global options (5.3)', 'Period b')
+    expect(sections([on, off]).map(s => s.name)).toEqual(['Period A', 'Period B'])
+    expect(fieldLabel(on)).toBe('Period A · On at')
+    expect(fieldLabel(off)).toBe('Period B · Off at')
+    expect(settingDescription('Control timers', on)).toBe('Control timers · Global options (5.3)')
+  })
   it('links a setting the help names by number', () => {
     const parts = helpParts('Used unless System config option 5 is on, or System config 99.', resources)
     expect(parts.map(p => p.text)).toEqual(['Used unless ', 'System config option 5', ' is on, or System config 99.'])

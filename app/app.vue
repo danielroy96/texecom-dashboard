@@ -181,13 +181,7 @@ const searchGroups = computed(() => {
         return {
           label: fieldLabel(f),
           fieldName: f.label,
-          suffix: [
-            place.label,
-            fieldLabel(f) === f.label
-              ? f.section
-              : undefined,
-            f.ref,
-          ].filter(Boolean).join(' · '),
+          description: settingDescription(place.label, f),
           icon: viewFor(r.key).icon,
           to: place.to,
           // Searched too (searchFuse), not shown.
@@ -300,6 +294,7 @@ const menu = computed(() => [
             :items="group"
             orientation="vertical"
             :collapsed="collapsed"
+            :ui="{ linkLabel: collapsed ? 'sr-only block' : '' }"
             tooltip
             popover
           />
@@ -331,6 +326,11 @@ const menu = computed(() => [
       <UDashboardSearch
         :groups="searchGroups"
         :fuse="searchFuse"
+        :ui="{
+          modal: 'sm:h-[min(38rem,calc(100dvh-4rem))]',
+          itemLabel: 'whitespace-normal wrap-anywhere',
+          itemDescription: 'whitespace-normal text-xs text-balance wrap-anywhere',
+        }"
         placeholder="Find a setting, page or action"
         :color-mode="false"
         autofocus
