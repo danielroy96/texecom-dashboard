@@ -1,7 +1,7 @@
 # texecom-dashboard
 
-**A modern web app for your Texecom Premier Elite alarm: see it, set it, and change its settings
-from a browser instead of the keypad or Wintex.**
+**Monitor, arm and configure your Texecom Premier Elite alarm from a browser, instead of the
+keypad or Wintex.**
 
 It runs alongside [texecom-service](https://github.com/danielroy96/texecom-service), which owns the
 connection to the panel, and you sign in with your Home Assistant account.
