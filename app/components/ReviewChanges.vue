@@ -143,7 +143,10 @@ async function sendAll() {
     </template>
     <template #body>
       <div v-if="sending" class="space-y-3">
-        <UProgress :model-value="finished" :max="batch.length" aria-label="Sending settings" />
+        <UProgress
+          :model-value="finished" :max="batch.length"
+          :get-value-label="() => 'Sending settings'" :get-value-text="(value, total) => `${value} of ${total} complete`"
+        />
         <p role="status" class="text-sm text-muted tabular-nums">
           Sending changes · {{ finished }} of {{ batch.length }} complete
         </p>

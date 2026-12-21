@@ -329,7 +329,9 @@ const menu = computed(() => [
       <LazySignIn v-else />
     </main>
 
-    <UDashboardGroup v-else unit="rem" storage="local" storage-key="texecom-dashboard">
+    <!-- Only the individual panels scroll. An overflow-hidden frame can itself
+         scroll on focus, taking the navbar out of view with it. -->
+    <UDashboardGroup v-else class="overflow-clip" unit="rem" storage="local" storage-key="texecom-dashboard">
       <UDashboardSidebar
         id="nav"
         v-model:collapsed="sidebarCollapsed"

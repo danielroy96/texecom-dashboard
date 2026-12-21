@@ -33,23 +33,60 @@ html {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Printing a page with a .print-area (the walk test's result) prints just that. */
+/* Let a walk test span printed pages. The dashboard normally has a fixed
+   frame and scrollable panels, which otherwise cut off long results. */
 @media print {
-  body:has(.print-area) * {
-    visibility: hidden;
+  html:has([data-print-area]),
+  body:has([data-print-area]) {
+    color-scheme: light;
+    background: white;
   }
 
-  body:has(.print-area) .print-area,
-  body:has(.print-area) .print-area * {
-    visibility: visible;
+  [data-print-area] {
+    --ui-bg: white;
+    --ui-text: var(--color-slate-900);
+    --ui-text-highlighted: black;
+    --ui-text-muted: var(--color-slate-700);
+    --ui-success: var(--color-green-800);
+    --ui-warning: var(--color-amber-900);
+    --ui-border: var(--color-slate-200);
+    --ui-border-accented: var(--color-slate-300);
+
+    color: var(--ui-text);
+    box-shadow: none;
   }
 
-}
+  body:has([data-print-area]) *:not(:has([data-print-area]), [data-print-area], [data-print-area] *) {
+    display: none !important;
+  }
 
-@utility print-area {
-  @media print {
-    position: absolute;
-    inset: 0 0 auto;
+  body:has([data-print-area]) :is(:has([data-print-area]), [data-print-area]) {
+    position: static;
+    display: block;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+    container-type: normal;
+    margin: 0;
+    padding: 0;
+  }
+
+  [data-print-area] .table-scroll,
+  [data-print-area] table {
+    overflow: visible;
+    container-type: normal;
+    background: none;
+  }
+
+  [data-print-area] tr {
+    break-inside: avoid;
+  }
+
+  [data-print-area] :is(th, td) {
+    padding-block: 0.375rem;
+    font-size: 0.8125rem;
   }
 }
 
