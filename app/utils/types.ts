@@ -649,7 +649,7 @@ export interface WirelessDiagnostics {
     name: string
     device_mode: number | null
     type_name: string
-    condition: string | null
+    condition: ZoneState['condition'] | null
     last_active: string | null
     activations: number | null
     /** The weakest hop's signal in percent, as the keypad's Ricochet diagnostics show it. */

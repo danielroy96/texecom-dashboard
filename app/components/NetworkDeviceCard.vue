@@ -2,7 +2,7 @@
 import type { DeviceDiagnostics } from '~/utils/types'
 
 type Device = DeviceDiagnostics['keypads' | 'expanders'][number]
-const props = defineProps<{ device: Device, kind: 'keypads' | 'expanders' }>()
+const props = defineProps<{ device: Device, kind: 'keypads' | 'expanders', stale: boolean }>()
 const { schema } = usePanel()
 const title = computed(() => props.kind === 'keypads'
   ? `Keypad ${props.device.number}`
@@ -88,7 +88,7 @@ const readings = computed(() => {
       <span v-if="status" class="inline-flex flex-wrap gap-1 @max-[12.5rem]/device:basis-full">
         <UBadge v-if="status.missing" color="error" variant="subtle" label="Lost" />
         <UBadge v-else-if="!status.present" color="warning" variant="subtle" label="Not present" />
-        <UBadge v-else-if="!status.tamper" color="success" variant="subtle" label="Online" />
+        <UBadge v-else-if="!status.tamper" :color="stale ? 'neutral' : 'success'" variant="subtle" :label="stale ? 'Online at last read' : 'Online'" />
         <UBadge v-if="status.tamper" color="error" variant="subtle" label="Tamper" />
       </span>
     </div>

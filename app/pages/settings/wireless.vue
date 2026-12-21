@@ -12,7 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, schema } = usePanel()
 const { find } = useChanges()
-const { wireless, rows, notice, receiverStatus, loading, refetch } = useWireless()
+const { wireless, rows, notice, stale, okStatus, receiverStatus, loading, refetch } = useWireless()
 const zones = useConfigItems('zones')
 const devices = useConfigItems('wireless')
 
@@ -154,8 +154,15 @@ function zoneIcon(n: number) {
   return deviceIcon(rows.value.find(z => z.zone === n)?.radio ?? null, !!state.value?.zones[String(n)]?.active)
 }
 function now(z: Row) {
-  const live = state.value?.zones[String(z.zone)]
-  return live && zoneLiveBadge(live)
+  // The event stream can still be live after a radio read fails. When
+  // the stream lacks this zone, only fall back to a successful reading.
+  return zoneLiveBadge(state.value?.zones[String(z.zone)] ?? {
+    active: null,
+    condition: stale.value
+      ? undefined
+      : z.condition ?? undefined,
+    type_name: z.type_name,
+  })
 }
 // The zone's state is live, but its sensors are as of the last read: don't name one that has cleared.
 function detecting(z: Row) {
@@ -387,14 +394,13 @@ watch(hasTemperature, (show) => {
             <UBadge v-if="find('zones', z.zone)" class="mt-1" color="warning" variant="subtle" size="sm" label="Changed" />
           </template>
           <template #now-cell="{ row: { original: z } }">
-            <UBadge v-if="now(z)" :color="now(z)!.color" variant="subtle" :label="now(z)!.label" />
-            <span v-else class="text-muted">—</span>
+            <UBadge v-bind="now(z)" variant="subtle" />
             <span v-if="detecting(z)" class="block max-w-20 text-xs wrap-anywhere text-muted @4xl/table:max-w-28">{{ detecting(z) }}</span>
           </template>
           <template #health-cell="{ row: { original: z } }">
             <div class="flex flex-wrap gap-1">
               <UBadge v-for="p in z.problems" :key="p.label" :color="p.color" variant="subtle" :label="p.label" class="max-w-full" :ui="{ label: 'whitespace-normal wrap-anywhere' }" />
-              <UBadge v-if="!z.warnings.needsAttention && z.reported" color="success" variant="subtle" label="OK" />
+              <UBadge v-if="!z.warnings.needsAttention && z.reported" v-bind="okStatus" variant="subtle" />
               <UBadge v-else-if="!z.warnings.needsAttention" color="neutral" variant="subtle" :label="z.radio ? 'Awaiting report' : 'No reading'" />
             </div>
           </template>
@@ -409,7 +415,7 @@ watch(hasTemperature, (show) => {
           </template>
           <template #message-cell="{ row: { original: z } }">
             <span class="sr-only @min-[44rem]/table:hidden">Last message </span>
-            <span :class="{ 'text-warning': z.warnings.late }">{{ lastMessage(z.radio) }}</span>
+            <span :class="{ 'text-warning': z.warnings.late }">{{ lastMessage(z.radio, stale) }}</span>
           </template>
           <template #open-cell="{ row: { original: z } }">
             <UButton
@@ -587,15 +593,13 @@ watch(hasTemperature, (show) => {
                   Readings
                 </h3>
                 <dl :class="readings">
-                  <template v-if="now(picked)">
-                    <dt>Now</dt>
-                    <dd><UBadge :color="now(picked)!.color" variant="subtle" :label="now(picked)!.label" /></dd>
-                  </template>
+                  <dt>Now</dt>
+                  <dd><UBadge v-bind="now(picked)" variant="subtle" /></dd>
                   <template v-if="picked.radio && picked.reported">
                     <template v-for="c in deviceConditions(picked.radio, picked.warnings)" :key="c.key">
                       <dt>{{ c.name }}</dt>
                       <dd>
-                        <UBadge :color="c.color" variant="subtle" :label="c.value" />
+                        <UBadge :color="c.color === 'success' ? okStatus.color : c.color" variant="subtle" :label="c.value" />
                       </dd>
                     </template>
                   </template>
@@ -611,14 +615,14 @@ watch(hasTemperature, (show) => {
                   <dt>Supervision</dt>
                   <dd>
                     <UBadge v-if="picked.warnings.supervision" color="error" variant="subtle" label="Fault" />
-                    <UBadge v-else-if="picked.reported" color="success" variant="subtle" label="OK" />
+                    <UBadge v-else-if="picked.reported" :color="okStatus.color" variant="subtle" label="OK" />
                     <template v-else>
                       —
                     </template>
                   </dd>
                   <dt>Tamper</dt>
                   <dd>
-                    <UBadge v-if="picked.reported || picked.warnings.tamper" :color="picked.warnings.tamper ? 'error' : 'success'" variant="subtle" :label="picked.warnings.tamper ? 'Open' : 'OK'" />
+                    <UBadge v-if="picked.reported || picked.warnings.tamper" :color="picked.warnings.tamper ? 'error' : okStatus.color" variant="subtle" :label="picked.warnings.tamper ? 'Open' : 'OK'" />
                     <template v-else>
                       —
                     </template>
@@ -631,7 +635,7 @@ watch(hasTemperature, (show) => {
                   </template>
                   <dt>Last message</dt>
                   <dd :class="{ 'text-warning': picked.warnings.late }">
-                    {{ lastMessage(picked.radio) }}
+                    {{ lastMessage(picked.radio, stale) }}
                   </dd>
                   <dt>Last detection</dt>
                   <dd>

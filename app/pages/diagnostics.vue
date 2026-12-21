@@ -26,7 +26,7 @@ const deviceQuery = part<DeviceDiagnostics>('devices')
 const zoneQuery = part<ZonesDiagnostics>('zones')
 const queries = [deviceQuery, zoneQuery]
 const wirelessRead = useWireless()
-const { wireless, rows: wirelessRows, notice: wirelessNotice, receiverStatus } = wirelessRead
+const { wireless, rows: wirelessRows, notice: wirelessNotice, stale: wirelessStale, receiverStatus } = wirelessRead
 const devices = computed(() => deviceQuery.data.value ?? null)
 const zones = computed(() => zoneQuery.data.value ?? null)
 const error = computed(() => [
@@ -82,7 +82,7 @@ const receiverWarnings = computed(() => {
       : p)
 })
 const wirelessAttention = computed(() => wirelessRows.value.filter(z => z.warnings.needsAttention))
-const wirelessGlance = computed(() => wirelessSummary(wirelessRows.value))
+const wirelessGlance = computed(() => wirelessSummary(wirelessRows.value, wirelessStale.value))
 function wirelessLink(zone: number) {
   return {
     path: '/settings/wireless',
@@ -244,8 +244,8 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !netw
             :description="devices.status_error?.error ?? 'Only settings are available for devices on this panel.'"
           />
           <div v-if="knownKeypads.length || fittedExpanders.length" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-2">
-            <NetworkDeviceCard v-for="k in knownKeypads" :key="`k${k.number}`" kind="keypads" :device="k" />
-            <NetworkDeviceCard v-for="e in fittedExpanders" :key="`e${e.number}`" kind="expanders" :device="e" />
+            <NetworkDeviceCard v-for="k in knownKeypads" :key="`k${k.number}`" kind="keypads" :device="k" :stale="!!deviceQuery.error.value" />
+            <NetworkDeviceCard v-for="e in fittedExpanders" :key="`e${e.number}`" kind="expanders" :device="e" :stale="!!deviceQuery.error.value" />
           </div>
           <UEmpty v-else-if="devices.config_error" icon="i-lucide-unplug" description="Keypad and expander settings unavailable." variant="naked" size="sm" />
           <UEmpty v-else icon="i-lucide-network" description="No keypads or expanders to show." variant="naked" size="sm" />
@@ -357,7 +357,7 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !netw
               <dd>
                 <UButton v-bind="deviceLink(wirelessGlance.quietest)" />
                 <span class="block" :class="wirelessGlance.quietest.warnings.late ? 'text-warning' : 'text-muted'">
-                  {{ lastMessage(wirelessGlance.quietest.radio) }}
+                  {{ lastMessage(wirelessGlance.quietest.radio, wirelessStale) }}
                 </span>
               </dd>
             </div>

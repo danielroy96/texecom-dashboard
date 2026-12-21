@@ -31,17 +31,21 @@ export function useWireless() {
   // Receiver names come from expander settings.
   useDiagnosticRefresh(['zones', 'wireless', 'expanders'], query.refetch)
 
+  const stale = computed(() => !!query.error.value && !!wireless.value)
+  const okStatus = computed(() => stale.value
+    ? { color: 'neutral' as const, label: 'OK at last read' }
+    : { color: 'success' as const, label: 'OK' })
   const receiverStatus = computed(() => {
     if (!wireless.value?.receivers?.length || wireless.value.live_error)
       return { color: 'neutral' as const, label: 'Unknown' }
-    return query.error.value
-      ? { color: 'neutral' as const, label: 'OK at last read' }
-      : { color: 'success' as const, label: 'OK' }
+    return okStatus.value
   })
 
   return {
     wireless,
     rows,
+    stale,
+    okStatus,
     receiverStatus,
     notice: computed(() => wirelessReadNotice(wireless.value, query.error.value)),
     error: query.error,

@@ -320,6 +320,8 @@ describe('wireless devices', () => {
 
   it('says when a device was last heard from', () => {
     expect(lastMessage(null)).toBe('—')
+    expect(lastMessage({ over_an_hour: false, last_message_seconds: 270 }, true)).toBe('5 min before last read')
+    expect(lastMessage({ over_an_hour: true, last_message_seconds: null }, true)).toBe('Over an hour before last read')
     expect(lastMessage({ over_an_hour: true, last_message_seconds: null })).toBe('Over an hour ago')
     expect(lastMessage({ over_an_hour: false, last_message_seconds: null })).toBe('Not since the panel started')
     expect(lastMessage({ over_an_hour: false, last_message_seconds: 15 })).toBe('Under a minute ago')
@@ -437,6 +439,18 @@ describe('wirelessSummary', () => {
     expect(values([
       device(9, null, null),
     ])).toEqual(['Batteries: Unknown', 'Supervision: Unknown', 'Tampers: Unknown'])
+  })
+
+  it('keeps warnings and qualifies normal readings after a refresh fails', () => {
+    const rows = [
+      device(9, 80, { low_battery: true }),
+      device(10, 70, {}),
+    ]
+    expect(wirelessSummary(rows, true).checks.map(c => [c.color, c.value])).toEqual([
+      ['warning', '1 low'],
+      ['neutral', 'OK at last read'],
+      ['neutral', 'OK at last read'],
+    ])
   })
 
   it('counts a message older than an hour but waits for the first message after power-up', () => {

@@ -196,7 +196,7 @@ export function messageAge(radio: MessageTime) {
 type SummaryRow = Pick<WirelessDiagnostics['zones'][number], 'zone' | 'name' | 'signal' | 'radio'> & { warnings: WirelessWarnings }
 
 /** All the wireless devices at a glance: a count for each check, the weakest signal and the one quiet for longest. */
-export function wirelessSummary(rows: SummaryRow[]) {
+export function wirelessSummary(rows: SummaryRow[], stale = false) {
   const withRadio = rows.filter(z => z.radio)
   const reported = withRadio.filter(z => hasWirelessReport(z.radio))
   const check = (name: string, bad: (w: WirelessWarnings) => boolean, badly: string, color: 'error' | 'warning') => {
@@ -205,15 +205,11 @@ export function wirelessSummary(rows: SummaryRow[]) {
       return { name, value: `${count} ${badly}`, color }
     if (!reported.length)
       return { name, value: 'Unknown', color: 'neutral' as const }
-    return {
-      name,
-      value: reported.length === rows.length
-        ? 'All OK'
-        : `${reported.length} of ${rows.length} OK`,
-      color: reported.length === rows.length
-        ? 'success' as const
-        : 'neutral' as const,
-    }
+    if (reported.length < rows.length)
+      return { name, value: `${reported.length} of ${rows.length} OK`, color: 'neutral' as const }
+    return stale
+      ? { name, value: 'OK at last read', color: 'neutral' as const }
+      : { name, value: 'All OK', color: 'success' as const }
   }
   const quietFor = (z: SummaryRow) => messageAge(z.radio!)
   return {
@@ -322,17 +318,18 @@ export function matchesWireless(row: {
   return q.split(/\s+/).every(word => text.includes(word))
 }
 
-export function lastMessage(radio: MessageTime | null) {
+export function lastMessage(radio: MessageTime | null, stale = false) {
   if (!radio)
     return '—'
+  const when = stale ? 'before last read' : 'ago'
   if (radio.over_an_hour)
-    return 'Over an hour ago'
+    return `Over an hour ${when}`
   if (radio.last_message_seconds === null)
     return 'Not since the panel started'
   const m = Math.round(radio.last_message_seconds / 60)
   return m < 1
-    ? 'Under a minute ago'
-    : `${m} min ago`
+    ? `Under a minute ${when}`
+    : `${m} min ${when}`
 }
 
 /** Each hop of a device's last message: where it goes (with its icon, if asked for) and its signal, the last into the receiver. */

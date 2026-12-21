@@ -969,7 +969,7 @@ export function sameValue(a: FieldValue | undefined, b: FieldValue | undefined) 
 }
 
 /** A zone's live state as a badge: tamper, fault, omitted, open or clear. */
-export function zoneLiveBadge(z: ZoneState) {
+export function zoneLiveBadge(z: Pick<ZoneState, 'type_name' | 'active' | 'condition' | 'fault' | 'bypassed' | 'masked' | 'failed_test'>) {
   if (z.condition === 'tamper' || z.condition === 'short')
     return { label: 'Tamper', color: 'error' as const }
   if (z.fault || z.masked || z.failed_test)
