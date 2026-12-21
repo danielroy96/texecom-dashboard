@@ -189,9 +189,14 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
                   Settings changes
                 </dt>
                 <dd>
-                  <UTooltip :text="info?.writes ? 'Changes reviewed here can be sent to the panel.' : 'Turned off in the alarm service\'s settings: settings can be read and staged, but not sent.'">
-                    <UBadge :color="info?.writes ? 'primary' : 'neutral'" variant="subtle" :label="info?.writes ? 'Allowed' : 'Off'" />
-                  </UTooltip>
+                  <StatusDetails
+                    v-if="info" title="Settings changes" :color="info.writes ? 'primary' : 'neutral'"
+                    :label="info.writes ? 'Allowed' : 'Off'"
+                    :description="info.writes
+                      ? 'You can review changes and send them to the panel.'
+                      : 'The alarm service lets you read settings and prepare changes. Sending changes is turned off.'"
+                  />
+                  <UBadge v-else color="neutral" variant="subtle" label="Unknown" />
                 </dd>
               </div>
             </dl>

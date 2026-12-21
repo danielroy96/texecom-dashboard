@@ -12,14 +12,20 @@ const { state, recent } = usePanel()
 const toast = useToast()
 const alerts = ref<Alerts | null>(null)
 const error = ref<string | null>(null)
+let request = 0
 
 async function load() {
+  const id = ++request
   try {
-    alerts.value = await api<Alerts>('alerts')
+    const result = await api<Alerts>('alerts')
+    if (id !== request)
+      return
+    alerts.value = result
     error.value = null
   }
   catch (err) {
-    error.value = (err as Error).message
+    if (id === request)
+      error.value = (err as Error).message
   }
 }
 
@@ -41,14 +47,13 @@ watch(() => recent.value[0], (ev) => {
   }
 })
 
-const zoneName = (n: number) => state.value?.zones[n]?.name || `Zone ${n}`
-const areaName = (n: number) => `Area ${areaLetter(n)}`
+const areaName = useAreaName()
 const when = (e: LogEntry) => formatTime(e.panel_time)
-
-function alarmText(e: LogEntry) {
-  return ZONE_EVENTS.has(e.code)
-    ? `${zoneName(e.parameter)} (${e.name})`
-    : e.name
+function alarmZone(e: LogEntry) {
+  const name = state.value?.zones[e.parameter]?.name
+  return name
+    ? `Zone ${e.parameter} · ${name}`
+    : `Zone ${e.parameter}`
 }
 
 const inAlarm = computed(() => alerts.value?.areas.filter(a => a.alarm) ?? [])
@@ -56,10 +61,9 @@ const needReset = computed(() => alerts.value?.areas.filter(a => a.reset_require
 const conditions = computed(() => alerts.value?.conditions ?? state.value?.conditions)
 // The panel's own system flags (faults, service due...) that the conditions don't already show.
 const systemFlags = computed(() => systemAlerts(alerts.value?.system, conditions.value))
-const anything = computed(() => !!alerts.value && (
-  inAlarm.value.length || needReset.value.length || alerts.value.alarms.length || alerts.value.arm_failed
-  || conditions.value?.faults.length || conditions.value?.tampers.length || systemFlags.value.length
-))
+const anything = computed(() => error.value || inAlarm.value.length || needReset.value.length
+  || alerts.value?.alarms.length || alerts.value?.arm_failed || conditions.value?.faults.length
+  || conditions.value?.tampers.length || systemFlags.value.length)
 
 // The card's border and bell follow the most serious alert in it: red for alarms and tampers,
 // yellow for faults and what's waiting on someone, plain when it only holds notices (service due).
@@ -76,17 +80,13 @@ const RING = { error: 'ring-error/40', warning: 'ring-warning/40', info: '' }
 const BELL = { error: 'text-error', warning: 'text-warning', info: 'text-muted' }
 
 const alarmColumns: TableColumn<LogEntry>[] = [
-  {
-    id: 'zone',
-    header: 'Zone',
-    cell: ({ row }) => alarmText(row.original),
-  },
+  { id: 'event', header: 'Event' },
   {
     id: 'when',
-    header: 'When',
+    header: 'Panel time',
     cell: ({ row }) => when(row.original),
     meta: {
-      class: { th: 'w-0', td: 'whitespace-nowrap text-muted tabular-nums' },
+      class: { th: 'w-0 @max-md/table:hidden', td: 'whitespace-nowrap text-muted tabular-nums @max-md/table:hidden' },
     },
   },
 ]
@@ -98,8 +98,15 @@ const resetting = ref(false)
 const resetError = ref<string | null>(null)
 
 const live = useLivePanel()
+const canReset = computed(() => live.value && !error.value && !resetting.value
+  && alerts.value?.reset && inAlarm.value.some(a => a.area === confirming.value && a.resettable))
+
+watch(inAlarm, (areas) => {
+  if (!areas.some(a => a.area === confirming.value && a.resettable))
+    confirming.value = null
+})
 async function reset() {
-  if (!live.value)
+  if (!canReset.value)
     return
   const area = confirming.value
   if (area === null)
@@ -129,12 +136,17 @@ async function reset() {
           <UIcon name="i-lucide-bell-ring" class="size-5" :class="BELL[severity]" />
           System alerts
         </h2>
-        <UTooltip text="Read again">
-          <UButton color="neutral" variant="ghost" size="sm" icon="i-lucide-refresh-cw" aria-label="Read again" @click="load" />
+        <UTooltip text="Read system alerts again">
+          <UButton color="neutral" variant="ghost" size="sm" square loading-auto icon="i-lucide-refresh-cw" aria-label="Read system alerts again" @click="load" />
         </UTooltip>
       </div>
     </template>
     <div class="space-y-3">
+      <UAlert
+        v-if="error" color="warning" variant="subtle" icon="i-lucide-bell-off"
+        :title="alerts ? 'Couldn\'t refresh system alerts' : 'Couldn\'t check for system alerts'"
+        :description="alerts ? `${error} Previous readings may be out of date.` : error"
+      />
       <UAlert
         v-for="a in inAlarm"
         :key="`alarm${a.area}`"
@@ -142,49 +154,55 @@ async function reset() {
         variant="subtle"
         icon="i-lucide-siren"
         :title="`${areaName(a.area)} is in alarm`"
-        :description="a.resettable && alerts!.reset
+        :description="a.resettable && alerts?.reset
           ? 'Find what set it off, then reset it here or with a code at a keypad.'
           : 'Disarm it with a code to silence the bells. Then find what set it off before resetting.'"
-        :actions="a.resettable && alerts!.reset
-          ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'neutral', variant: 'outline', onClick: () => { confirming = a.area; resetError = null } }]
+        :actions="a.resettable && alerts?.reset
+          ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'neutral', variant: 'outline', disabled: !live || !!error, onClick: () => { confirming = a.area; resetError = null } }]
           : undefined"
       />
 
-      <div v-if="alerts!.alarms.length" class="rounded-md bg-elevated/50 px-3 py-2">
-        <p class="text-sm font-medium text-highlighted">
-          Alarms since the last reset<span v-if="alerts!.last_reset" class="font-normal text-muted"> ({{ formatTime(alerts!.last_reset) }})</span>
+      <div v-if="alerts?.alarms.length">
+        <h3 class="text-sm font-medium text-highlighted">
+          Alarms since the last reset
+        </h3>
+        <p v-if="alerts.last_reset" class="mt-1 text-xs text-muted">
+          Last reset · {{ formatTime(alerts.last_reset) }}
         </p>
         <UTable
-          :data="alerts!.alarms"
-          :columns="alarmColumns"
-          class="-mx-3 mt-1"
-          :ui="{ th: 'px-3 py-1.5', td: 'px-3 py-1.5 text-default' }"
-        />
+          tabindex="0" role="region" aria-label="Alarms since the last reset"
+          :data="alerts.alarms" :columns="alarmColumns" class="mt-1"
+          :ui="{ ...cardTableUI, thead: '@max-md/table:sr-only' }"
+        >
+          <template #event-cell="{ row: { original: event } }">
+            <span class="block font-medium wrap-anywhere text-highlighted">{{ event.name }}</span>
+            <span v-if="ZONE_EVENTS.has(event.code)" class="block wrap-anywhere">{{ alarmZone(event) }}</span>
+            <span class="block text-xs tabular-nums @md/table:hidden">
+              <span class="sr-only">Panel time</span>{{ when(event) }}
+            </span>
+          </template>
+        </UTable>
       </div>
-      <p v-else-if="alerts!.alarms_error && (inAlarm.length || needReset.length)" class="text-sm text-muted">
-        {{ alerts!.alarms_error_code === 'udl_busy'
-          ? 'Which zones caused it can\'t be read just now: the panel ignores reads for about a minute after a keypad is used. Checking again shortly.'
-          : `Couldn't read which zones caused it: ${alerts!.alarms_error}` }}
+      <p v-else-if="alerts?.alarms_error && (inAlarm.length || needReset.length)" class="text-sm wrap-anywhere text-muted">
+        {{ alerts.alarms_error_code === 'udl_busy'
+          ? 'The panel pauses reads for about a minute after keypad use. Checking again shortly for the zones that caused the alarm.'
+          : `Couldn't read which zones caused the alarm. ${alerts.alarms_error}` }}
       </p>
 
-      <div v-for="a in needReset" :key="`reset${a.area}`" class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/40 px-3 py-2">
-        <div class="min-w-0">
-          <p class="text-sm font-medium text-highlighted">
-            {{ areaName(a.area) }} needs an engineer reset
-          </p>
-          <p class="text-sm text-muted">
-            After this alarm the panel won't arm the area again until an engineer code, or the anti-code if allowed, is entered at a keypad. The app doesn't reset it: the panel would let it, but that would skip the engineer reset.
-          </p>
-        </div>
-      </div>
+      <UAlert
+        v-for="a in needReset" :key="`reset${a.area}`"
+        color="warning" variant="subtle" icon="i-lucide-key-round"
+        :title="`${areaName(a.area)} needs an engineer reset`"
+        description="Before this area can arm again, enter an engineer code or an authorised anti-code at a keypad."
+      />
 
       <UAlert
-        v-if="alerts!.arm_failed"
+        v-if="alerts?.arm_failed"
         color="warning"
         variant="subtle"
         icon="i-lucide-shield-x"
         title="The last attempt to arm failed"
-        :description="`${alerts!.arm_failed.name}, ${when(alerts!.arm_failed)}. Usually a door or detector was still open when the exit time ran out: check the zones, then arm again.`"
+        :description="`${alerts.arm_failed.name}, ${when(alerts.arm_failed)}. Usually a door or detector was still open when the exit time ran out: check the zones, then arm again.`"
       />
 
       <UAlert
@@ -224,24 +242,17 @@ async function reset() {
     >
       <template #body>
         <div class="space-y-3 text-sm">
-          <p>Make sure you know what set the alarm off first: the list above, or the event log.</p>
+          <p>Check what caused the alarm in System alerts or the event log before resetting.</p>
+          <UAlert v-if="error" color="warning" variant="subtle" title="Check system alerts again before resetting" :description="error" />
           <UAlert v-if="resetError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="resetError" />
         </div>
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = null" />
-          <UButton color="primary" icon="i-lucide-rotate-ccw" label="Reset" :disabled="!live" :loading="resetting" @click="reset" />
+          <UButton color="primary" icon="i-lucide-rotate-ccw" label="Reset" :disabled="!canReset" :loading="resetting" @click="reset" />
         </div>
       </template>
     </UModal>
   </UCard>
-  <UAlert
-    v-else-if="error && !alerts"
-    color="neutral"
-    variant="subtle"
-    icon="i-lucide-bell-off"
-    title="Couldn't check for system alerts"
-    :description="error"
-  />
 </template>

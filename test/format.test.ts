@@ -1,6 +1,6 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, bitsOn, csvCell, fieldLabel, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneSettings } from '~/utils/format'
+import { areasInUse, bitsOn, csvCell, fieldLabel, formatDrift, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneSettings } from '~/utils/format'
 
 describe('zone shortcuts', () => {
   const zones = [
@@ -35,6 +35,21 @@ describe('zone shortcuts', () => {
       '9',
     ])
       expect(matchingZones(q, zones)).toEqual([])
+  })
+})
+
+describe('panel clock drift', () => {
+  it('carries rounded minutes into the next hour in both directions', () => {
+    expect(formatDrift(7169)).toBe('1 h 59 min fast')
+    expect(formatDrift(7170)).toBe('2 h fast')
+    expect(formatDrift(-7199)).toBe('2 h slow')
+    expect(formatDrift(-7230)).toBe('2 h 1 min slow')
+  })
+
+  it('keeps seconds for short differences', () => {
+    expect(formatDrift(-1)).toBe('on time')
+    expect(formatDrift(10)).toBe('10 s fast')
+    expect(formatDrift(-3599)).toBe('59 min 59 s slow')
   })
 })
 

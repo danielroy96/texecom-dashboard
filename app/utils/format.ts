@@ -659,8 +659,9 @@ export function formatDrift(seconds: number): string {
       ? ` ${s % 60} s`
       : ''} ${way}`
   }
-  const h = Math.floor(s / 3600)
-  const m = Math.round((s % 3600) / 60)
+  const minutes = Math.round(s / 60)
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
   return `${h} h${m
     ? ` ${m} min`
     : ''} ${way}`

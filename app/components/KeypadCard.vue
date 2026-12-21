@@ -1,6 +1,3 @@
-<script lang="ts">
-</script>
-
 <script setup lang="ts">
 import type { KeypadScreen } from '~/utils/types'
 
@@ -101,7 +98,7 @@ const indicators = computed(() => {
   // while RAM 0x3831 is zero), on the hall keypad too. Seen as nothing but bit 0 while the area
   // states say a light would be on: the lights stay off, as on the wall, and the hint says why.
   const hidden = !!l && (l.raw & 0xFE) === 0 && (derivedArmed || derivedReady)
-  const why = '. The panel hides its lights until a code is entered at a keypad, as the hall keypad does'
+  const why = '. The panel hides its lights until a code is entered at a keypad'
   return [
     {
       icon: 'i-lucide-power',
@@ -519,16 +516,27 @@ const ledUnlit: Record<string, Record<string, string>> = {
         <div class="absolute" :style="{ left: '4%', right: '4%', top: '93.5%', height: '0.3cqw', background: 'rgb(0 0 0 / 0.08)' }" />
       </div>
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-1 px-4 py-3 @min-[20rem]/keypad:gap-2 sm:px-6">
-      <div class="flex min-w-0 flex-wrap items-center gap-1 @min-[20rem]/keypad:gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-1 px-3 py-3 @min-[20rem]/keypad:px-4 @min-[22rem]/keypad:gap-2 @md/keypad:px-6">
+      <div class="flex min-w-0 flex-1 items-center gap-1 @min-[22rem]/keypad:gap-2">
         <UTooltip v-if="screens.length > 1" text="Which keypad's screen to show">
-          <USelect v-model="selected" :items="pickerItems" size="sm" class="w-23 @max-[20rem]/keypad:ps-2 @max-[20rem]/keypad:pe-6 @min-[20rem]/keypad:w-28 @sm/keypad:w-36" :ui="{ content: 'min-w-36 max-w-[calc(100vw-2rem)]', itemLabel: 'whitespace-normal wrap-anywhere' }" aria-label="Keypad" />
+          <USelect v-model="selected" :items="pickerItems" size="sm" class="min-w-0 flex-1 max-w-28 @max-[22rem]/keypad:ps-2 @max-[22rem]/keypad:pe-6 @sm/keypad:max-w-36" :ui="{ content: 'min-w-36 max-w-[calc(100vw-2rem)]', itemLabel: 'whitespace-normal wrap-anywhere' }" aria-label="Keypad" />
         </UTooltip>
-        <UTooltip :text="status.detail">
-          <UBadge role="status" class="@max-[20rem]/keypad:px-1" :color="status.colour" variant="subtle" :label="status.text" />
-        </UTooltip>
+        <div role="status" class="shrink-0">
+          <StatusDetails
+            title="Keypad status" :label="status.text" :description="status.detail" :color="status.colour"
+            class="@max-[20rem]/keypad:gap-0.5 @max-[20rem]/keypad:px-1"
+          >
+            <USeparator />
+            <ul class="space-y-2">
+              <li v-for="indicator in indicators" :key="indicator.icon" class="flex items-start gap-2">
+                <UIcon :name="indicator.icon" class="mt-0.5 size-4 shrink-0 text-muted" />
+                {{ indicator.hint }}
+              </li>
+            </ul>
+          </StatusDetails>
+        </div>
       </div>
-      <div class="-me-2 ms-auto flex items-center @min-[20rem]/keypad:gap-1">
+      <div class="-me-2 ms-auto flex items-center @min-[22rem]/keypad:gap-1">
         <div class="flex items-center">
           <UTooltip :text="soundButton.hint">
             <UButton
