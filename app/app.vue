@@ -68,6 +68,7 @@ const settings = computed(() => {
   const resources = panel.schema.value?.resources ?? []
   return [
     ...resources.map(r => ({
+      key: r.key,
       group: viewFor(r.key).group,
       hidden: fitted.isHidden(r.key),
       label: resourceLabel(r),
@@ -77,6 +78,7 @@ const settings = computed(() => {
     ...Object.entries(TOPICS)
       .filter(([, t]) => t.parts.some(p => resources.some(r => r.key === p.resource)))
       .map(([slug, t]) => ({
+        key: slug,
         group: t.group,
         hidden: slug === 'reporting' && fitted.isHidden('arcs'),
         label: t.label,
@@ -94,6 +96,14 @@ const settingPages = computed(() => NAV_GROUPS.map(group => ({
   pages: settings.value.filter(p => p.group === group && !p.hidden)
     .map(({ label, icon, to }) => ({ label, icon, to })),
 })).filter(g => g.pages.length))
+// Count the actual links, including Reporting and excluding the current page
+// when it was opened from search or a direct link.
+const hiddenNote = computed(() => {
+  const hidden = settings.value.filter(p => p.group && p.hidden)
+  return hidden.length
+    ? notFittedNote(new Set(hidden.map(p => p.key)))
+    : undefined
+})
 const listPages = computed(() => settings.value.filter(p => !p.group || p.hidden))
 
 // Search the names already in the live snapshot. No extra panel reads or user records.
@@ -373,52 +383,24 @@ const menu = computed(() => [
           </div>
         </template>
         <template #default="{ collapsed }">
-          <UDashboardSearchButton :collapsed="collapsed" :tooltip="collapsed" label="Find a setting" class="mb-1" />
-          <!-- Nuxt UI reads defaultOpen when it mounts. On a direct visit the schema arrives after the sidebar. -->
-          <UNavigationMenu
-            v-for="(group, i) in nav"
-            :key="i === 1 ? `settings-${route.path}-${!!panel.schema.value}` : i"
-            :items="group"
-            orientation="vertical"
-            :collapsed="collapsed"
-            :ui="{ linkLabel: collapsed ? 'sr-only block' : '' }"
-            tooltip
-            :popover="{ mode: 'click' }"
-          >
-            <template v-if="collapsed" #item-leading="{ item, ui, active }">
-              <UTooltip v-if="item.children" :text="item.label" :content="{ side: 'right' }" :delay-duration="0">
-                <span class="relative -m-1.5 flex size-8 shrink-0 items-center justify-center">
-                  <UIcon :name="item.icon!" :class="ui.linkLeadingIcon({ active })" />
-                  <UIcon name="i-lucide-chevron-right" class="absolute -end-2 size-3 text-muted" />
-                </span>
-              </UTooltip>
-              <UChip v-else :show="!!item.badge" color="error" size="sm" inset>
-                <UIcon :name="item.icon!" :class="ui.linkLeadingIcon({ active })" />
-              </UChip>
-            </template>
-            <template v-if="collapsed" #item-label="{ item }">
-              {{ item.badge ? alertLabel : item.label }}
-            </template>
-            <!-- Close even on the current page, where no route change will dismiss the popover. -->
-            <template v-if="collapsed" #item-content="{ item, close }">
-              <UNavigationMenu
-                orientation="vertical"
-                :aria-label="item.label"
-                :items="[
-                  { type: 'label', label: item.label },
-                  ...(item.children ?? []).map(page => ({ ...page, onSelect: close })),
-                ]"
-              />
-            </template>
-          </UNavigationMenu>
-          <USwitch
-            v-if="!collapsed && fitted.hidden.value.size"
-            v-model="fitted.showAll.value"
-            size="xs"
-            class="mt-1 px-2.5 pb-1"
-            label="Show hidden settings"
-            :description="fitted.showAll.value ? undefined : notFittedNote(fitted.hidden.value)"
-          />
+          <UDashboardSearchButton :collapsed="collapsed" :tooltip="collapsed" label="Find a setting" class="shrink-0" />
+          <SidebarNavigation :groups="nav" :collapsed="collapsed" :alert-label="alertLabel" />
+          <div v-if="!collapsed && fitted.hidden.value.size" class="flex min-h-7 shrink-0 items-center justify-between gap-1 ps-2.5">
+            <USwitch
+              v-model="fitted.showAll.value"
+              size="sm"
+              label="Show hidden settings"
+              :aria-description="hiddenNote"
+            />
+            <UPopover v-if="hiddenNote" :content="{ side: 'top', align: 'end' }">
+              <UButton icon="i-lucide-info" size="sm" color="neutral" variant="ghost" aria-label="Why settings are hidden" />
+              <template #content>
+                <p class="max-w-[min(18rem,calc(100vw-2rem))] p-3 text-sm">
+                  {{ hiddenNote }}.
+                </p>
+              </template>
+            </UPopover>
+          </div>
         </template>
         <template #footer="{ collapsed }">
           <div class="flex w-full items-center gap-1" :class="collapsed ? 'justify-center' : 'justify-between'">

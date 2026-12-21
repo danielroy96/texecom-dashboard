@@ -1050,11 +1050,17 @@ export function formatTime(t: string | Date | null | undefined, opts: { seconds?
     : `${d} ${MONTHS[mo - 1]} ${y}, ${clock}`
 }
 
-/** The hidden-settings note: what wasn't found, from the pages hidden (useFitted). */
+/** Explain the pages currently hidden from the sidebar, including grouped topics. */
 export function notFittedNote(hidden: Set<string>): string {
   const what = [
     hidden.has('wireless') && 'no wireless devices are learned',
-    hidden.has('arcs') && 'no alarm receiving centre (ARC) is configured',
+    [
+      'arcs',
+      'zone_reports',
+      'event_reports',
+      'reporting',
+    ].some(key => hidden.has(key))
+    && 'no alarm receiving centre (ARC) is configured',
     hidden.has('expanders') && 'no expanders are fitted',
   ].filter(Boolean) as string[]
   const list = what.length > 1
