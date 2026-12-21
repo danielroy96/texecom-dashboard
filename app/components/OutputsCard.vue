@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { Outputs } from '~/utils/types'
+import type { DiagError, Outputs } from '~/utils/types'
 
 // The panel's outputs and which are on, as Wintex's "Zones & Outputs" status shows them. The
 // alarm service reads the panel's own output locations when it connects, then follows the
@@ -28,7 +28,7 @@ async function load() {
     error.value = null
   }
   catch (err) {
-    error.value = (err as Error).message
+    error.value = explainError(err)
   }
   finally {
     loading.value = false
@@ -45,16 +45,19 @@ defineExpose({
   },
 })
 
-/** The newest state of a location: the event stream's, else what the page loaded. */
-function location(n: number) {
-  return state.value?.outputs?.find(l => l.location === n) ?? data.value?.locations.find(l => l.location === n) ?? null
+const locations = computed(() => latestOutputs(data.value?.locations ?? [], state.value?.outputs ?? []))
+
+function readError(problem: DiagError) {
+  return problem.code === 'udl_busy'
+    ? 'The panel is busy. Select Read again in a minute.'
+    : problem.error
 }
 
 const rows = computed(() => (data.value?.outputs ?? [])
   .map((o) => {
     const loc = o.location === null
       ? null
-      : location(o.location)
+      : locations.value.get(o.location)
     return {
       ...o,
       on: loc && o.bit !== null
@@ -69,14 +72,8 @@ const rows = computed(() => (data.value?.outputs ?? [])
 /** Locations that aren't any configured output's (custom outputs, network devices). */
 const others = computed(() => {
   const covered = new Set((data.value?.outputs ?? []).map(o => o.location).filter(l => l !== null))
-  const all = new Map<number, { location: number, name: string, state: number, at: string }>()
-  for (const l of [
-    ...(data.value?.locations ?? []),
-    ...(state.value?.outputs ?? []),
-  ])
-    all.set(l.location, l)
   return [
-    ...all.values(),
+    ...locations.value.values(),
   ]
     .filter(l => !covered.has(l.location))
     .sort((a, b) => a.location - b.location)
@@ -86,28 +83,26 @@ const others = computed(() => {
 const pcOutputs = computed(() => (data.value?.pc_outputs ?? [])
   .filter(p => showAll.value || p.text || p.outputs.length || p.on))
 
-const outputName = (n: number) => data.value?.outputs.find(o => o.number === n)?.name ?? `Output ${n}`
-
-const areaLetters = (list: number[]) => list.map(a => String.fromCharCode(64 + a)).join(', ')
-
-/** What a timer drives, in words. */
-function timerDrives(t: Outputs['control_timers'][number]) {
-  const parts: string[] = []
-  if (t.outputs.length)
-    parts.push(`drives ${t.outputs.map(outputName).join(', ')}`)
-  if (t.arms.length)
-    parts.push(`arms area ${areaLetters(t.arms)}`)
-  if (t.disarms.length)
-    parts.push(`disarms area ${areaLetters(t.disarms)}`)
-  if (t.locks_out.length)
-    parts.push(`locks out ${t.locks_out.map(u => u.name || `user ${u.number}`).join(', ')} while on`)
-  const s = parts.join('; ') || 'Drives nothing'
-  return s.charAt(0).toUpperCase() + s.slice(1)
+// Keep the number with the last word when the name wraps on narrow screens.
+function numbered(name: string) {
+  return name.replace(/ (\d+)$/, '\u00A0$1')
 }
 
+type PCOutput = Outputs['pc_outputs'][number]
+const outputName = (n: number) => numbered(data.value?.outputs.find(o => o.number === n)?.name ?? `Output ${n}`)
+
+function pcAssignments(output: PCOutput) {
+  if (output.outputs.length)
+    return output.outputs.map(outputName).join(', ')
+  return data.value?.config_error ? 'Assignments unavailable' : 'No outputs assigned'
+}
+
+const incomplete = computed(() => !!(data.value?.config_error || data.value?.timers_error))
 const live = useLivePanel()
+const switchingDisabled = computed(() => !live.value || loading.value || switching.value !== null || !!error.value)
+
 async function setTimer(n: number, on: boolean) {
-  if (!live.value)
+  if (switchingDisabled.value || incomplete.value)
     return
   switching.value = 100 + n
   try {
@@ -135,7 +130,7 @@ async function setTimer(n: number, on: boolean) {
 }
 
 async function setPC(n: number, on: boolean) {
-  if (!live.value)
+  if (switchingDisabled.value || data.value?.config_error)
     return
   switching.value = n
   try {
@@ -198,13 +193,15 @@ const columns: TableColumn<Row>[] = [
     },
   },
   { id: 'now', header: 'Now' },
-  { id: 'at', header: 'Changed' },
+  { id: 'at', header: 'Updated' },
 ]
 
-type PCOutput = Outputs['pc_outputs'][number]
+const assignmentMeta = {
+  class: { th: '@max-sm/table:hidden', td: '@max-sm/table:hidden' },
+}
 const pcColumns: TableColumn<PCOutput>[] = [
   { id: 'name', header: 'Name' },
-  { id: 'drives', header: 'What it drives' },
+  { id: 'drives', header: 'What it drives', meta: assignmentMeta },
   {
     id: 'now',
     header: 'Now',
@@ -217,7 +214,7 @@ const pcColumns: TableColumn<PCOutput>[] = [
 type Timer = Outputs['control_timers'][number]
 const timerColumns: TableColumn<Timer>[] = [
   { id: 'timer', header: 'Timer' },
-  { id: 'drives', header: 'What it does' },
+  { id: 'drives', header: 'What it does', meta: assignmentMeta },
   {
     id: 'now',
     header: 'Now',
@@ -243,7 +240,7 @@ const otherColumns: TableColumn<Other>[] = [
       class: { td: 'tabular-nums' },
     },
   },
-  { id: 'at', header: 'Changed' },
+  { id: 'at', header: 'Updated' },
 ]
 </script>
 
@@ -261,18 +258,23 @@ const otherColumns: TableColumn<Other>[] = [
     <UAlert
       v-if="error" color="warning" variant="subtle" icon="i-lucide-circle-alert" :description="error" class="mb-3"
       :title="data ? 'Showing the last output settings' : 'Output readings unavailable'"
-    />
+    >
+      <template #actions>
+        <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read outputs again" :loading="loading" @click="load" />
+      </template>
+    </UAlert>
     <div v-if="!data && !error" class="space-y-2">
       <USkeleton v-for="n in 4" :key="n" class="h-8" />
     </div>
     <div v-else-if="data" class="space-y-3">
       <UAlert
         v-if="data.config_error"
-        color="neutral"
-        variant="subtle"
-        icon="i-lucide-info"
-        :description="data.config_error.code === 'udl_busy' ? 'The panel isn\'t letting us read the output settings just now, so their types are missing. They come back by themselves.' : data.config_error.error"
+        color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+        title="Output types and assignments unavailable" :description="readError(data.config_error)"
       />
+      <p v-if="!data.bits_mapped" class="text-xs text-muted">
+        The link between each output and its status bit hasn’t been verified on this panel.
+      </p>
       <UTable
         :expanded="true"
         tabindex="0" role="region" aria-label="Outputs"
@@ -293,12 +295,43 @@ const otherColumns: TableColumn<Other>[] = [
         <template #name-cell="{ row }">
           <span v-if="row.getIsGrouped()" class="text-xs font-semibold uppercase tracking-wide text-muted">{{ row.getValue('bank') }}s</span>
           <template v-else>
-            {{ row.original.name }}
+            {{ numbered(row.original.name) }}
             <span v-if="row.original.function" class="block text-xs font-normal text-muted @lg/table:hidden">{{ row.original.function }}</span>
           </template>
         </template>
         <template #function-cell="{ row }">
           <span v-if="!row.getIsGrouped()" class="text-muted">{{ row.original.function ?? '—' }}</span>
+        </template>
+        <template #now-header>
+          <UPopover :content="{ collisionPadding: 12 }">
+            <UButton
+              color="neutral" variant="ghost" size="md" label="Now" trailing-icon="i-lucide-info"
+              aria-label="Now · About output readings" class="-m-1.5 gap-1 p-1.5 font-semibold text-highlighted"
+              :ui="{ trailingIcon: 'size-3.5 text-muted' }"
+            />
+            <template #content>
+              <dl class="w-72 max-w-[calc(100vw-2rem)] space-y-3 p-3 text-sm">
+                <div>
+                  <dt class="font-medium text-highlighted">
+                    Updated
+                  </dt>
+                  <dd>The last reading or report for the output bank. Several outputs can share a timestamp even if only one changed.</dd>
+                </div>
+                <div>
+                  <dt class="font-medium text-highlighted">
+                    Not mapped
+                  </dt>
+                  <dd>The service doesn’t know where the panel reports this output’s state.</dd>
+                </div>
+                <div>
+                  <dt class="font-medium text-highlighted">
+                    Not reported
+                  </dt>
+                  <dd>The service hasn’t received a reading for this output since it started.</dd>
+                </div>
+              </dl>
+            </template>
+          </UPopover>
         </template>
         <template #now-cell="{ row }">
           <template v-if="!row.getIsGrouped()">
@@ -308,9 +341,7 @@ const otherColumns: TableColumn<Other>[] = [
               variant="subtle"
               :label="row.original.on ? 'On' : 'Off'"
             />
-            <UTooltip v-else :text="row.original.location === null ? 'Where the panel keeps this output\'s state hasn\'t been worked out yet' : 'The panel hasn\'t reported it since the alarm service started'">
-              <span class="text-xs text-muted">{{ row.original.location === null ? 'Not known yet' : 'Not reported' }}</span>
-            </UTooltip>
+            <span v-else class="text-xs text-muted">{{ row.original.location === null ? 'Not mapped' : 'Not reported' }}</span>
           </template>
         </template>
         <template #at-cell="{ row }">
@@ -320,13 +351,14 @@ const otherColumns: TableColumn<Other>[] = [
           </span>
         </template>
       </UTable>
-      <div v-if="data.pc_outputs.length" class="space-y-1 pt-2">
+      <div v-if="data.pc_outputs.length || data.pc_error" class="space-y-2 pt-2">
         <h3 class="text-sm font-medium text-highlighted">
           PC control outputs
         </h3>
-        <p v-if="data.pc_error" class="text-xs text-muted">
-          Couldn't read them: {{ data.pc_error.error }}
+        <p v-if="data.pc_control && data.config_error && !data.pc_error" class="text-xs text-muted">
+          Read the output assignments again before switching a PC control output.
         </p>
+        <UAlert v-if="data.pc_error" title="PC control outputs unavailable" :description="readError(data.pc_error)" color="warning" variant="subtle" icon="i-lucide-triangle-alert" />
         <UTable
           v-else-if="pcOutputs.length"
           tabindex="0" role="region" aria-label="PC control outputs"
@@ -334,18 +366,20 @@ const otherColumns: TableColumn<Other>[] = [
           :columns="pcColumns" :ui="cardTableUI"
         >
           <template #name-cell="{ row: { original: p } }">
-            {{ p.text || p.name }}<span v-if="p.text" class="text-muted"> · PC output {{ p.number }}</span>
+            <span class="font-medium wrap-anywhere text-highlighted">{{ p.text || numbered(p.name) }}</span>
+            <span v-if="p.text" class="block text-xs text-muted">PC output {{ p.number }}</span>
+            <span class="block text-xs wrap-anywhere text-muted @sm/table:hidden">{{ pcAssignments(p) }}</span>
           </template>
           <template #drives-cell="{ row: { original: p } }">
-            <span class="text-muted">{{ p.outputs.length ? p.outputs.map(outputName).join(', ') : 'No output set to follow it' }}</span>
+            <span class="wrap-anywhere text-muted">{{ pcAssignments(p) }}</span>
           </template>
           <template #now-cell="{ row: { original: p } }">
             <USwitch
               v-if="data.pc_control && p.on !== null"
               :model-value="p.on"
               :loading="switching === p.number"
-              :disabled="!live || loading || switching !== null"
-              :aria-label="`PC output ${p.number}`"
+              :disabled="switchingDisabled || !!data.config_error"
+              :aria-label="p.text ? `${p.text} · PC output ${p.number}` : `PC output ${p.number}`"
               class="justify-end"
               @update:model-value="v => setPC(p.number, v)"
             />
@@ -354,34 +388,40 @@ const otherColumns: TableColumn<Other>[] = [
           </template>
         </UTable>
         <p v-else class="text-xs text-muted">
-          No PC control outputs are named, in use or on. Select “Show unused” to see all {{ data.pc_outputs.length }}.
+          {{ data.config_error ? 'Output assignments are unavailable.' : 'No PC control outputs are named, in use or on.' }} Select “Show unused” to see all {{ data.pc_outputs.length }}.
         </p>
       </div>
-      <div v-if="data.control_timers?.length || data.timers_error" class="space-y-1 pt-2">
+      <div v-if="data.control_timers?.length || data.timers_error" class="space-y-2 pt-2">
         <h3 class="text-sm font-medium text-highlighted">
           Control timers
         </h3>
-        <p v-if="data.timers_error && !data.control_timers.length" class="text-xs text-muted">
-          Couldn't read them: {{ data.timers_error.error }}
+        <UAlert
+          v-if="data.timers_error" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+          :title="data.control_timers.length ? 'Some timer assignments are unavailable' : 'Control timers unavailable'"
+          :description="readError(data.timers_error)"
+        />
+        <p v-if="data.control_timers.length && data.pc_control" class="text-xs text-muted">
+          {{ incomplete ? 'Read the assignments again before switching a timer.' : 'A manual change lasts until the next scheduled change. Use a keypad for timers that arm or disarm an area.' }}
         </p>
         <UTable
-          v-else
+          v-if="data.control_timers.length"
           tabindex="0" role="region" aria-label="Control timers"
           :data="data.control_timers"
           :columns="timerColumns" :ui="cardTableUI"
         >
           <template #timer-cell="{ row: { original: t } }">
-            <span class="whitespace-nowrap">Control timer {{ t.number }}</span>
+            <span class="font-medium whitespace-nowrap text-highlighted">Control timer {{ t.number }}</span>
+            <span class="block text-xs wrap-anywhere text-muted @sm/table:hidden">{{ timerActions(t, outputName, incomplete) }}</span>
           </template>
           <template #drives-cell="{ row: { original: t } }">
-            <span class="text-muted">{{ timerDrives(t) }}</span>
+            <span class="wrap-anywhere text-muted">{{ timerActions(t, outputName, incomplete) }}</span>
           </template>
           <template #now-cell="{ row: { original: t } }">
             <USwitch
-              v-if="data.pc_control && !t.arms.length && !t.disarms.length && !data.timers_error"
+              v-if="data.pc_control && !t.arms.length && !t.disarms.length && !incomplete"
               :model-value="t.on"
               :loading="switching === 100 + t.number"
-              :disabled="!live || loading || switching !== null"
+              :disabled="switchingDisabled"
               :aria-label="`Control timer ${t.number}`"
               class="justify-end"
               @update:model-value="v => setTimer(t.number, v)"
@@ -407,11 +447,8 @@ const otherColumns: TableColumn<Other>[] = [
           </template>
         </UTable>
       </div>
-      <p class="text-xs text-muted">
-        The alarm service reads the outputs when it connects to the panel, and the panel reports each change.<template v-if="!data.bits_mapped">
-          Which output is which is worked out from the panel's memory and hasn't been checked on this panel yet.
-        </template>
-        PC control outputs and control timers can be switched here only when the alarm service allows control from the app; to drive something with one, set an output's type to PC control or Control timer. A switched timer still changes at its next scheduled time.
+      <p v-if="!data.pc_control" class="text-xs text-muted">
+        The alarm service has disabled switching PC control outputs and timers from the dashboard.
       </p>
     </div>
   </UCard>

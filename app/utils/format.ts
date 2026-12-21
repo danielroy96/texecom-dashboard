@@ -106,6 +106,14 @@ export function areaLetter(n: number) {
     : String(n) // the Elite 640's areas past Z
 }
 
+export function areaList(areas: number[] | null | undefined) {
+  if (!areas?.length)
+    return 'No areas'
+  return `${areas.length === 1
+    ? 'Area'
+    : 'Areas'} ${areas.map(areaLetter).join(', ')}`
+}
+
 /** Per resource: where it sits in the navigation, the table's columns, what counts as in use. */
 export interface ResourceView {
   /** The sidebar section it's in; none for the panel-wide lists, which their topics' pages link to. */

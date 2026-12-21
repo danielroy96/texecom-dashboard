@@ -21,14 +21,9 @@ watch(() => props.item, i => (isSet.value = Boolean(i.values.code)))
 
 const open = ref(false)
 const formId = useId()
-const savedAreas = computed(() => {
-  const areas = props.item.values.areas
-  if (!Array.isArray(areas) || !areas.length)
-    return 'No areas'
-  return `${areas.length === 1
-    ? 'Area'
-    : 'Areas'} ${areas.map(areaLetter).join(', ')}`
-})
+const savedAreas = computed(() => areaList(Array.isArray(props.item.values.areas)
+  ? props.item.values.areas
+  : undefined))
 const clearing = ref(false)
 const code = ref('')
 const again = ref('')

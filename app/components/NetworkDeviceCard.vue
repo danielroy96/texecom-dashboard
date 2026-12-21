@@ -79,7 +79,7 @@ function deviceDetail(s: DeviceStatus) {
       <p v-if="device.name" class="text-sm wrap-anywhere text-highlighted">
         {{ device.name }}
       </p>
-      <p>Areas {{ device.areas?.length ? device.areas.map(areaLetter).join(', ') : 'none' }} · Volume {{ device.volume }}</p>
+      <p>{{ areaList(device.areas) }} · Volume {{ device.volume }}</p>
       <p v-if="device.status">
         {{ deviceDetail(device.status) }}
       </p>
