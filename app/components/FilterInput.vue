@@ -11,8 +11,10 @@ function clear() {
 </script>
 
 <template>
+  <!-- Nuxt UI calculates icon padding from these props. A conditional slot
+       alone can leave the initial padding in place while the button is visible. -->
   <UInput
-    ref="input" v-model="query" icon="i-lucide-search"
+    ref="input" v-model="query" icon="i-lucide-search" leading :trailing="!!query"
     :placeholder="placeholder ?? label" :aria-label="label"
     class="min-w-0 max-w-64 flex-[1_1_8rem]" :ui="{ trailing: 'pe-1' }"
     @keydown.esc="clear"

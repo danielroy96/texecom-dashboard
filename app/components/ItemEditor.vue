@@ -235,7 +235,7 @@ function applyPreset(name: string | undefined) {
     <UEmpty
       v-if="!groups.length && !details.length"
       icon="i-lucide-search-x"
-      :title="changedOnly ? 'No changes in this section' : exact ? `“${filter}” does not apply to this item` : `No settings match “${filter}”`"
+      :title="changedOnly ? 'No changes in this section' : exact ? `“${filter}” does not apply to this item` : 'No matching settings'"
       :description="exact ? reason : undefined"
       variant="naked"
     />
