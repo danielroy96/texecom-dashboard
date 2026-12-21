@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { ArchivedEntry, DeviceDiagnostics, DeviceStatus, DiagError, ZoneDiagnostics, ZonesDiagnostics } from '~/utils/types'
+import type { ArchivedEntry, DeviceDiagnostics, DeviceStatus, DiagError, ZonesDiagnostics } from '~/utils/types'
 import { useQuery } from '@pinia/colada'
 
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
@@ -34,16 +34,6 @@ const error = computed(() => [
   ...queries.map(q => q.error.value),
   wirelessRead.error.value,
 ].find(Boolean)?.message ?? null)
-const attentionOnly = ref(false)
-const clearAttention = [
-  {
-    label: 'Show all zones',
-    icon: 'i-lucide-eye',
-    color: 'neutral' as const,
-    variant: 'outline' as const,
-    onClick: () => { attentionOnly.value = false },
-  },
-]
 const sections = [
   { label: 'Power', target: 'Power', icon: 'i-lucide-plug-zap' },
   { label: 'Network devices', target: 'Network-devices', icon: 'i-lucide-network' },
@@ -159,64 +149,6 @@ const otherKeypads = computed(() => devices.value?.keypads.filter(k => !isFitted
 const fittedExpanders = computed(() => devices.value?.expanders.filter(e => isFitted(e.status, true)) ?? [])
 const otherExpanders = computed(() => devices.value?.expanders.filter(e => !isFitted(e.status, true)) ?? [])
 
-/** A zone that hasn't been active in this long is worth a look (a dead detector, or a flat battery). */
-const QUIET_DAYS = 14
-
-function quiet(lastActive: string | null) {
-  if (!zones.value?.counting || !zones.value.since)
-    return false
-  const since = lastActive ?? zones.value.since
-  return Date.now() - new Date(since).getTime() > QUIET_DAYS * 86_400_000
-}
-
-/** A zone's state now, named and coloured as on the overview: the live state, else the diagnostics' own. */
-function zoneNow(z: ZoneDiagnostics) {
-  return zoneLiveBadge(state.value?.zones[String(z.zone)] ?? { ...z, active: z.active ?? null })
-}
-
-const activityRows = computed(() => (zones.value?.zones ?? [])
-  .filter(zone => !attentionOnly.value || quiet(zone.last_active) || zoneNow(zone).color !== 'success'))
-
-// On narrow cards, lay each reading out over a few lines. Keep the same
-// cells and headers, with visible labels for the values below the zone.
-const readingTableUI = {
-  root: '-mx-4 sm:-mx-6 focus-visible:-outline-offset-2',
-  base: '@max-2xl/table:block',
-  thead: '@max-2xl/table:sr-only',
-  tbody: '@max-2xl/table:block',
-  tr: '@max-2xl/table:grid @max-2xl/table:grid-cols-2 @max-2xl/table:items-center @max-2xl/table:gap-x-2 @max-2xl/table:gap-y-1.5 @max-2xl/table:px-4 sm:@max-2xl/table:px-6 @max-2xl/table:py-3',
-  th: cardTableUI.th,
-  td: 'p-0 whitespace-normal @2xl/table:p-2 @2xl/table:first:ps-6 @2xl/table:last:pe-6',
-}
-const zoneColumn = {
-  id: 'zone',
-  header: 'Zone',
-  meta: {
-    class: { td: 'wrap-anywhere @2xl/table:min-w-32 @2xl/table:max-w-60' },
-  },
-}
-const summary = {
-  class: { td: '@max-2xl/table:row-start-1 @max-2xl/table:col-start-2 @max-2xl/table:text-right' },
-}
-const detail = {
-  class: { td: '@max-2xl/table:col-span-2 @max-2xl/table:flex @max-2xl/table:items-baseline @max-2xl/table:justify-between @max-2xl/table:gap-2 @max-2xl/table:text-right @max-2xl/table:text-xs' },
-}
-const zoneColumns: TableColumn<ZoneDiagnostics>[] = [
-  zoneColumn,
-  { id: 'now', header: 'Now', meta: summary },
-  {
-    accessorKey: 'activations',
-    header: 'Activations',
-    meta: {
-      class: {
-        th: 'text-right',
-        td: `${detail.class.td} text-right tabular-nums`,
-      },
-    },
-  },
-  { id: 'active', header: 'Last active', meta: detail },
-  { id: 'alarm', header: 'Last alarm', meta: detail },
-]
 const eventColumns: TableColumn<ArchivedEntry>[] = [
   { accessorKey: 'name', header: 'Event' },
   { id: 'device', header: 'Device' },
@@ -495,70 +427,7 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
       </div>
     </UCard>
 
-    <UCard id="Zone-activity" tabindex="-1" class="scroll-mt-4">
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle :icon="viewFor('zones').icon">
-            Zone activity
-          </CardTitle>
-          <UButton to="/walk-test" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Walk test" />
-        </div>
-      </template>
-      <div v-if="!zones && loading" class="space-y-2">
-        <USkeleton v-for="n in 4" :key="n" class="h-8" />
-      </div>
-      <div v-else-if="zones" class="space-y-3">
-        <USwitch v-if="zones.zones.length" v-model="attentionOnly" label="Needs attention" />
-        <UAlert v-if="zoneQuery.error.value" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Showing the last activity counts" />
-        <UEmpty
-          v-if="!activityRows.length" :icon="viewFor('zones').icon" variant="naked" size="sm"
-          :title="!zones.zones.length ? 'No zone activity reported' : zoneQuery.error.value ? 'No warnings in the available readings' : 'No zones need attention'"
-          :actions="attentionOnly && zones.zones.length ? clearAttention : undefined"
-        />
-        <UTable
-          v-else
-          role="region" aria-label="Zone activity"
-          :data="activityRows" :columns="zoneColumns" :ui="readingTableUI"
-          :get-row-id="z => String(z.zone)"
-        >
-          <template #zone-cell="{ row: { original: z } }">
-            <span class="font-medium text-highlighted">{{ z.name || `Zone ${z.zone}` }}</span>
-            <span v-if="z.name" class="whitespace-nowrap text-muted"> · {{ z.zone }}</span>
-            <span class="block text-xs text-muted">{{ z.type_name }}{{ z.wireless ? ' · wireless' : '' }}</span>
-          </template>
-          <template #now-cell="{ row: { original: z } }">
-            <UBadge :color="zoneNow(z).color" variant="subtle" :label="zoneNow(z).label" />
-          </template>
-          <template #activations-cell="{ row: { original: z } }">
-            <span class="shrink-0 @2xl/table:hidden" aria-hidden="true">Activations</span>
-            {{ z.activations ?? '—' }}
-          </template>
-          <template #active-cell="{ row: { original: z } }">
-            <span class="shrink-0 @2xl/table:hidden" aria-hidden="true">Last active</span>
-            <span :class="{ 'text-warning': quiet(z.last_active) }">
-              <RelativeTime v-if="z.last_active" :at="z.last_active" />
-              <template v-else>{{ zones.counting ? 'None since counting began' : '—' }}</template>
-              <span v-if="quiet(z.last_active)" class="block text-xs font-medium">Check detector</span>
-            </span>
-          </template>
-          <template #alarm-cell="{ row: { original: z } }">
-            <span class="shrink-0 @2xl/table:hidden" aria-hidden="true">Last alarm</span>
-            <span class="text-muted">{{ z.last_alarm ? `${z.last_alarm.name}, ${formatTime(z.last_alarm.panel_time)}` : '—' }}</span>
-          </template>
-        </UTable>
-        <p class="text-xs text-muted">
-          <template v-if="zones.counting">
-            The alarm service counts live zone events.<span v-if="zones.since"> Counting started <RelativeTime :at="zones.since" />.</span>{{ zones.persisted ? '' : ' Counts reset when it restarts.' }}
-            Check detectors with no activity for over {{ QUIET_DAYS }} days.
-          </template>
-          <template v-else>
-            The alarm service isn't counting activations.
-          </template>
-          The keypad’s View Act. Counts uses the panel’s own counters, which the dashboard can’t read yet.
-        </p>
-      </div>
-      <UEmpty v-else :icon="viewFor('zones').icon" description="Zone activity unavailable." variant="naked" size="sm" />
-    </UCard>
+    <ZoneActivityCard id="Zone-activity" tabindex="-1" class="scroll-mt-4" :zones="zones" :loading="zoneQuery.isLoading.value" :failed="!!zoneQuery.error.value" />
 
     <OutputsCard id="Outputs" ref="outputs" tabindex="-1" class="scroll-mt-4" />
   </PagePanel>

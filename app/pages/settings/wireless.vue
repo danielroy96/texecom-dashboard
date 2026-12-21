@@ -264,28 +264,14 @@ const columns = computed<TableColumn<Row>[]>(() => [
   },
 ])
 
-// The compact layout keeps every reading, with a single sort control in place
-// of individual header buttons. Both views use the same TanStack sort state.
-const sortOptions = computed(() => columns.value.flatMap(column =>
-  column.enableSorting && column.id && typeof column.header === 'string'
-    ? [
-        { label: column.header, value: column.id },
-      ]
-    : []))
-const sortBy = computed({
-  get: () => sorting.value[0]?.id ?? 'zone',
-  set: (id: string) => {
-    sorting.value = [
-      { id, desc: id === 'health' },
-    ]
-  },
-})
+const sortOptions = computed(() => readingSortOptions(columns.value))
 watch(hasTemperature, (show) => {
-  if (!show && sortBy.value === 'temperature')
-    sortBy.value = 'zone'
+  if (!show && sorting.value[0]?.id === 'temperature') {
+    sorting.value = [
+      { id: 'zone', desc: false },
+    ]
+  }
 })
-const descending = computed(() => !!sorting.value[0]?.desc)
-const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort descending')
 </script>
 
 <template>
@@ -328,16 +314,7 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
       <template v-else>
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default px-3 py-2 @min-[44rem]/table:hidden">
           <span class="text-xs text-muted tabular-nums" role="status">{{ shown.length === 1 ? '1 device' : `${shown.length} devices` }}</span>
-          <UFieldGroup size="sm">
-            <USelect v-model="sortBy" :items="sortOptions" aria-label="Sort devices by" />
-            <UTooltip :text="sortAction">
-              <UButton
-                color="neutral" variant="outline" :aria-label="sortAction"
-                :icon="descending ? 'i-lucide-arrow-down-wide-narrow' : 'i-lucide-arrow-up-narrow-wide'"
-                @click="sorting = [{ id: sortBy, desc: !descending }]"
-              />
-            </UTooltip>
-          </UFieldGroup>
+          <ReadingSort v-model="sorting" :items="sortOptions" label="Sort devices by" />
         </div>
         <UTable
           v-model:sorting="sorting"
@@ -356,18 +333,13 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
           @select="(_, row) => { selected = row.original.zone }"
         >
           <template v-for="{ value: key, label } in sortOptions" :key="key" #[`${key}-header`]="{ column }">
-            <span class="@min-[44rem]/table:hidden">{{ label }}</span>
-            <UButton
-              color="neutral" variant="ghost" size="sm" class="-mx-2 -my-1 px-2 text-sm font-semibold text-highlighted @max-[44rem]/table:hidden"
-              :aria-label="`Sort by ${label.toLowerCase()}`"
-              :class="{ '@max-4xl/table:max-w-26': key === 'message' }"
-              :trailing-icon="column.getIsSorted() ? (column.getIsSorted() === 'asc' ? 'i-lucide-arrow-up-narrow-wide' : 'i-lucide-arrow-down-wide-narrow') : 'i-lucide-arrow-up-down'"
-              :ui="{ trailingIcon: 'size-3.5 text-muted' }"
+            <ReadingHeader
+              :label="label" :sorted="column.getIsSorted()" :class="{ '@max-4xl/table:max-w-26': key === 'message' }"
               @click="column.toggleSorting()"
             >
               <span v-if="key === 'temperature'" class="@4xl/table:hidden">Temp.</span>
               <span class="text-start whitespace-normal" :class="{ '@max-4xl/table:hidden': key === 'temperature' }">{{ label }}</span>
-            </UButton>
+            </ReadingHeader>
           </template>
           <template #zone-cell="{ row: { original: z } }">
             <span class="font-medium text-highlighted">{{ zoneTitle(z) }}</span>

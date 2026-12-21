@@ -1,6 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { activeSensors, backupRoutes, compareWirelessHealth, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesWireless, messageAge, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRoutes, compareWirelessHealth, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesActivity, matchesWireless, messageAge, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
+
+describe('zone activity search', () => {
+  const door = {
+    zone: 12,
+    name: 'Rear Door',
+    type_name: 'Entry/Exit 1',
+    wireless: true,
+  }
+
+  it('matches panel zone numbers without including other zones or their types', () => {
+    for (const query of [
+      '12',
+      'Z12',
+      'Zone #12',
+      '#12',
+      'zone 012',
+    ])
+      expect(matchesActivity(door, 'Open', query)).toBe(true)
+    expect(matchesActivity(door, 'Open', '1')).toBe(false)
+  })
+
+  it('finds words across the zone name, type and live state', () => {
+    expect(matchesActivity(door, 'Open', 'door wireless ENTRY open')).toBe(true)
+    expect(matchesActivity(door, 'Omitted', 'open')).toBe(false)
+    expect(matchesActivity({ ...door, wireless: null }, 'Unknown', 'wireless')).toBe(false)
+  })
+})
 
 describe('wireless diagnostics', () => {
   const radio = { low_battery: false, tamper: false, over_an_hour: false }

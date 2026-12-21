@@ -1,4 +1,4 @@
-import type { OutputLocation, Outputs, RicochetStatus, WirelessDiagnostics, WirelessReceiver } from './types'
+import type { OutputLocation, Outputs, RicochetStatus, WirelessDiagnostics, WirelessReceiver, ZoneDiagnostics } from './types'
 import { areaList } from './format'
 
 // A dashboard warning on the keypad's 0–100 scale. A weak link or slow
@@ -329,6 +329,23 @@ export function signalPath(radio: Pick<RicochetStatus, 'signal' | 'via'> | null,
 /** The other devices in range that could relay for this one, bar any that do now; null if not reported. */
 export function backupRoutes(radio: Pick<RicochetStatus, 'in_range' | 'via'> | null) {
   return radio?.in_range?.filter(zone => !radio.via?.includes(zone)) ?? null
+}
+
+/** Zone numbers are exact. Other words can span a name, zone type and current state. */
+export function matchesActivity(zone: Pick<ZoneDiagnostics, 'zone' | 'name' | 'type_name' | 'wireless'>, status: string, search: string) {
+  const q = search.toLowerCase().trim()
+  if (!q)
+    return true
+  const n = /^(?:zone\s*(?:#\s*)?|z|#)?(\d{1,3})$/.exec(q)
+  if (n)
+    return zone.zone === Number(n[1])
+  const text = [
+    zone.name,
+    zone.type_name,
+    zone.wireless ? 'wireless' : '',
+    status,
+  ].join(' ').toLowerCase()
+  return q.split(/\s+/).every(word => text.includes(word))
 }
 
 /** A diagnostic read can race a streamed update. Retain the latest report for each bank. */

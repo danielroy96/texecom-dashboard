@@ -1,3 +1,4 @@
+import type { TableColumn } from '@nuxt/ui'
 import type { Row } from '@tanstack/vue-table'
 import { getGroupedRowModel } from '@tanstack/vue-table'
 
@@ -38,4 +39,14 @@ export const cardTableUI = {
   root: 'table-scroll -mx-4 sm:-mx-6 focus-visible:-outline-offset-2',
   th: `${cell} whitespace-nowrap`,
   td: `${cell} whitespace-normal empty:p-0`,
+}
+
+/** Both layouts use the column's own label and initial sort direction. */
+export function readingSortOptions<T>(columns: TableColumn<T>[]) {
+  return columns.flatMap(column =>
+    column.enableSorting && column.id && typeof column.header === 'string'
+      ? [
+          { value: column.id, label: column.header, desc: column.sortDescFirst ?? false },
+        ]
+      : [])
 }
