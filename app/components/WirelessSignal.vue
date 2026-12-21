@@ -21,9 +21,9 @@ const bars = computed(() => [1, WEAK_SIGNAL, 50, 75].filter(limit => props.signa
     <UButton
       color="neutral" variant="ghost" size="sm"
       trailing-icon="i-lucide-chevron-down"
-      class="group -my-1 -ms-2 align-middle text-sm font-normal tabular-nums @max-[44rem]/table:-me-2"
+      class="group -my-1 -ms-2 inline-grid grid-cols-[auto_1fr_auto] gap-x-1.5 gap-y-0 align-middle text-sm font-normal tabular-nums @max-[44rem]/table:-me-2"
       :class="{ 'text-warning': weak }"
-      :ui="{ trailingIcon: 'size-3 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none' }"
+      :ui="{ trailingIcon: 'col-start-3 row-start-1 size-3 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none' }"
     >
       <span class="sr-only">{{ name }} signal</span>
       <span class="flex items-end gap-px" aria-hidden="true">
@@ -37,7 +37,9 @@ const bars = computed(() => [1, WEAK_SIGNAL, 50, 75].filter(limit => props.signa
       </span>
       <span class="text-start whitespace-nowrap @max-xs/table:text-xs">
         {{ signal }}%<span v-if="weak" class="@min-[44rem]/table:@max-4xl/table:sr-only"> · Weak</span>
-        <span v-if="radio?.repeaters" class="block text-xs text-muted">{{ radio.repeaters }} repeater{{ radio.repeaters === 1 ? '' : 's' }}</span>
+      </span>
+      <span v-if="radio?.repeaters" class="col-span-full text-start text-xs whitespace-nowrap text-muted">
+        {{ radio.repeaters }} repeater{{ radio.repeaters === 1 ? '' : 's' }}
       </span>
       <span class="sr-only">Show its route</span>
     </UButton>

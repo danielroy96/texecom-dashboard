@@ -370,8 +370,7 @@ watch(hasTemperature, (show) => {
               :label="label" :sorted="column.getIsSorted()" :class="{ '@max-4xl/table:max-w-26': key === 'message' }"
               @click="column.toggleSorting()"
             >
-              <span v-if="key === 'temperature'" class="@4xl/table:hidden">Temp.</span>
-              <span class="text-start whitespace-normal" :class="{ '@max-4xl/table:hidden': key === 'temperature' }">{{ label }}</span>
+              <span class="text-start whitespace-normal">{{ label }}</span>
             </ReadingHeader>
           </template>
           <template #zone-cell="{ row: { original: z } }">
