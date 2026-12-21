@@ -8,6 +8,7 @@ import type { WirelessRow } from '~/composables/useWireless'
 const props = defineProps<{ devices: WirelessRow[] }>()
 const emit = defineEmits<{ select: [zone: number] }>()
 
+const { state } = usePanel()
 // Too many names run into each other: then it's zone numbers, and the name of the one pointed at.
 const crowded = computed(() => props.devices.length > CROWDED)
 const points = computed(() => wirelessMap(props.devices.map(d => ({ zone: d.zone, via: d.radio?.via?.[0] ?? null }))))
@@ -16,6 +17,7 @@ function at(zone: number | null) {
     ? undefined
     : points.value.get(zone)) ?? { x: 50, y: 50 }
 }
+const icon = (d: WirelessRow) => deviceIcon(d.radio, !!state.value?.zones[String(d.zone)]?.active)
 const name = (zone: number) => props.devices.find(d => d.zone === zone)?.name || `Zone ${zone}`
 
 function hops(d: WirelessRow) {
@@ -65,16 +67,33 @@ function colour(level: number) {
     : 'stroke-success'
 }
 
+function title(d: WirelessRow) {
+  return d.name
+    ? `${d.name} (zone ${d.zone})`
+    : `Zone ${d.zone}`
+}
+function label(d: WirelessRow) {
+  const live = state.value?.zones[String(d.zone)]
+  return [
+    title(d),
+    d.radio?.type_name,
+    live && zoneLiveBadge(live).label,
+    d.signal === null
+      ? 'no signal reading'
+      : `signal ${d.signal}%`,
+    d.warnings.needsAttention && 'needs attention',
+  ].filter(Boolean).join(', ')
+}
 const caption = computed(() => {
   const d = active.value
   if (!d)
     return ''
   const path = signalPath(d.radio, name)
   if (!path.length)
-    return `${name(d.zone)}: no route reported yet.`
+    return `${title(d)}: no route reported yet.`
   const spare = backupRoutes(d.radio)
   return [
-    `${name(d.zone)} → ${path.map(hop => `${hop.to.replace(/^The/, 'the')} ${hop.level}%`).join(' → ')}.`,
+    `${title(d)} → ${path.map(hop => `${hop.to.replace(/^The/, 'the')} ${hop.level}%`).join(' → ')}.`,
     spare && (spare.length
       ? `Backup routes: ${spare.map(name).join(', ')}.`
       : 'No backup routes.'),
@@ -117,18 +136,18 @@ const caption = computed(() => {
       >
         <UChip :show="d.warnings.needsAttention" color="warning" size="xl" inset>
           <UButton
-            color="neutral" variant="outline" class="size-9 justify-center rounded-full p-0 text-xs tabular-nums"
-            :label="String(d.zone)"
-            :aria-label="`${name(d.zone)}, zone ${d.zone}. ${d.signal === null ? 'No signal reading' : `Signal ${d.signal}%`}${d.warnings.needsAttention ? ', needs attention' : ''}`"
+            color="neutral" variant="outline" class="size-9 justify-center rounded-full p-0"
+            :icon="icon(d)"
+            :aria-label="label(d)"
             @pointerenter="pointed = d.zone" @pointerleave="pointed = null"
             @focus="pointed = d.zone" @blur="pointed = null" @click="emit('select', d.zone)"
           />
         </UChip>
         <span
-          v-if="!crowded" aria-hidden="true"
-          class="pointer-events-none absolute top-5 w-28 text-center text-xs/4 text-balance wrap-anywhere text-muted"
+          aria-hidden="true"
+          class="pointer-events-none absolute top-5 w-28 text-center text-xs/4 text-balance wrap-anywhere text-muted tabular-nums"
         >
-          <span class="rounded-sm bg-default/80 px-1 box-decoration-clone text-default">{{ name(d.zone) }}</span>
+          <span class="rounded-sm bg-default/80 px-1 box-decoration-clone text-default">{{ crowded ? d.zone : name(d.zone) }}</span>
         </span>
       </div>
 
@@ -138,7 +157,8 @@ const caption = computed(() => {
         :style="{ left: `${hop.x}%`, top: `${hop.y}%` }"
       >{{ hop.level }}%</span>
     </div>
-    <figcaption class="mt-2 min-h-10 space-y-1 text-xs text-muted">
+    <!-- Clear of the lowest name, which hangs below the map. -->
+    <figcaption class="mt-8 min-h-10 space-y-1 text-xs text-muted">
       <p v-if="caption">
         {{ caption }}
       </p>

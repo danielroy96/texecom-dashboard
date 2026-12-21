@@ -124,12 +124,69 @@ export function deviceConditions(radio: Pick<RicochetStatus, 'conditions' | 'low
   }).sort((a, b) => Number(!(a.key in batteries)) - Number(!(b.key in batteries)))
 }
 
+// By the panel's device types (the wireless settings' "Type" options).
+const DEVICE_ICONS: Record<number, string> = {
+  1: 'i-lucide-person-walking', // PIR
+  2: 'i-lucide-door-closed', // contact
+  3: 'i-lucide-vibrate', // shock, glass break
+  4: 'i-lucide-alarm-smoke', // smoke, heat, gas
+  5: 'i-lucide-bell-ring', // sounder
+  6: 'i-lucide-hand', // panic button
+  7: 'i-lucide-cable', // input
+  9: 'i-lucide-person-walking', // external PIR
+  10: 'i-lucide-scan-line', // beam
+  13: 'i-lucide-cable', // input and output
+}
+
+/** An icon for what a wireless device is. Anything with a door contact is a door, open or closed as its zone is now. */
+export function deviceIcon(radio: Pick<RicochetStatus, 'type' | 'sensors'> | null, open = false) {
+  const contact = radio?.type === 2 || radio?.sensors?.some(s => /contact/i.test(s.label))
+  if (contact)
+    return open ? 'i-lucide-door-open' : 'i-lucide-door-closed'
+  return DEVICE_ICONS[radio?.type ?? 0] ?? 'i-lucide-radio'
+}
+
 /** Which of a multi-sensor device's sensors are detecting; nothing for a device with one, whose zone says it. */
 export function activeSensors(radio: Pick<RicochetStatus, 'sensors'> | null) {
   const sensors = radio?.sensors ?? []
   return sensors.length > 1
     ? sensors.filter(s => s.active).map(s => s.label)
     : []
+}
+
+type SummaryRow = Pick<WirelessDiagnostics['zones'][number], 'zone' | 'name' | 'signal' | 'radio'> & { warnings: WirelessWarnings }
+
+/** All the wireless devices at a glance: a count for each check, the weakest signal and the one quiet for longest. */
+export function wirelessSummary(rows: SummaryRow[]) {
+  const reported = rows.filter(z => z.radio)
+  const check = (name: string, bad: (w: WirelessWarnings) => boolean, badly: string, color: 'error' | 'warning') => {
+    const count = rows.filter(z => bad(z.warnings)).length
+    if (count)
+      return { name, value: `${count} ${badly}`, color }
+    if (!reported.length)
+      return { name, value: 'Unknown', color: 'neutral' as const }
+    return {
+      name,
+      value: reported.length === rows.length
+        ? 'All OK'
+        : `${reported.length} of ${rows.length} OK`,
+      color: 'success' as const,
+    }
+  }
+  const quietFor = (z: SummaryRow) => z.radio!.over_an_hour
+    ? 3600
+    : z.radio!.last_message_seconds ?? Infinity
+  return {
+    checks: [
+      check('Batteries', w => w.battery || w.others.some(c => c.key.endsWith('_battery')), 'low', 'warning'),
+      check('Supervision', w => w.supervision, 'in fault', 'error'),
+      check('Tampers', w => w.tamper, 'open', 'error'),
+    ],
+    weakest: rows.filter(z => z.signal !== null).sort((a, b) => a.signal! - b.signal!)[0] ?? null,
+    quietest: reported.sort((a, b) => quietFor(a) === quietFor(b)
+      ? 0
+      : quietFor(b) - quietFor(a))[0] ?? null,
+  }
 }
 
 export function receiverProblems(r: WirelessReceiver) {

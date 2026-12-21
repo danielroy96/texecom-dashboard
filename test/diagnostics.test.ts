@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeSensors, backupRoutes, deviceConditions, lastMessage, latestOutputs, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRoutes, deviceConditions, deviceIcon, lastMessage, latestOutputs, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
 
 describe('wireless diagnostics', () => {
@@ -236,5 +236,111 @@ describe('output readings', () => {
       disarms: [2, 26, 27, 32],
     }, name, false))
       .toBe('Arms Area A · Disarms Areas B, Z, 27, 32')
+  })
+})
+
+describe('wirelessSummary', () => {
+  const device = (zone: number, signal: number | null, radio: Record<string, unknown> | null) => {
+    const reading = {
+      zone,
+      name: '',
+      signal,
+      low_battery: false,
+      supervision_fault: false,
+      radio: radio && {
+        low_battery: false,
+        tamper: false,
+        over_an_hour: false,
+        last_message_seconds: 60,
+        ...radio,
+      },
+    } as unknown as Parameters<typeof wirelessSummary>[0][number] & Parameters<typeof wirelessWarnings>[0]
+    return {
+      ...reading,
+      warnings: wirelessWarnings(reading),
+    }
+  }
+  const values = (rows: ReturnType<typeof device>[]) => wirelessSummary(rows).checks.map(c => `${c.name}: ${c.value}`)
+
+  it('says all is well only for the devices it has heard from', () => {
+    expect(values([
+      device(9, 80, {}),
+      device(10, 70, {}),
+    ])).toEqual(['Batteries: All OK', 'Supervision: All OK', 'Tampers: All OK'])
+    expect(values([
+      device(9, 80, {}),
+      device(10, null, null),
+    ])).toEqual(['Batteries: 1 of 2 OK', 'Supervision: 1 of 2 OK', 'Tampers: 1 of 2 OK'])
+    expect(values([
+      device(9, null, null),
+    ])).toEqual(['Batteries: Unknown', 'Supervision: Unknown', 'Tampers: Unknown'])
+  })
+
+  it('counts problems, a sensor or module battery included', () => {
+    const module = {
+      conditions: [
+        { key: 'module_battery', label: 'Low module battery', active: true },
+      ],
+    }
+    expect(values([
+      device(9, 80, { low_battery: true, tamper: true }),
+      device(10, 70, module),
+    ]))
+      .toEqual(['Batteries: 2 low', 'Supervision: All OK', 'Tampers: 1 open'])
+  })
+
+  it('finds the weakest signal, zero included, and the device quiet for longest', () => {
+    const rows = [
+      device(9, 80, { last_message_seconds: 900 }),
+      device(10, 0, { last_message_seconds: 30 }),
+      device(11, null, null),
+    ]
+    expect(wirelessSummary(rows)).toMatchObject({
+      weakest: { zone: 10 },
+      quietest: { zone: 9 },
+    })
+    expect(wirelessSummary([
+      ...rows,
+      device(12, 90, { over_an_hour: true }),
+    ]).quietest?.zone).toBe(12)
+    expect(wirelessSummary([
+      device(11, null, null),
+    ])).toMatchObject({ weakest: null, quietest: null })
+  })
+})
+
+describe('deviceIcon', () => {
+  const sensor = (label: string) => ({ label, active: false })
+  it('shows a door as open or closed, whichever kind of device has the contact', () => {
+    expect(deviceIcon({ type: 2, sensors: null })).toBe('i-lucide-door-closed')
+    expect(deviceIcon({
+      type: 2,
+      sensors: [
+        sensor('Contact'),
+      ],
+    }, true)).toBe('i-lucide-door-open')
+    expect(deviceIcon({
+      type: 3,
+      sensors: [
+        sensor('Magnet contact'),
+        sensor('Shock'),
+      ],
+    }, true)).toBe('i-lucide-door-open')
+  })
+  it('goes by the type for the rest, with a plain one for a device it does not know', () => {
+    expect(deviceIcon({
+      type: 1,
+      sensors: [
+        sensor('Movement'),
+      ],
+    }, true)).toBe('i-lucide-person-walking')
+    expect(deviceIcon({
+      type: 3,
+      sensors: [
+        sensor('Shock'),
+      ],
+    })).toBe('i-lucide-vibrate')
+    expect(deviceIcon({ type: 14, sensors: [] })).toBe('i-lucide-radio')
+    expect(deviceIcon(null)).toBe('i-lucide-radio')
   })
 })

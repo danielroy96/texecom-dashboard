@@ -6,7 +6,7 @@ import { useQuery } from '@pinia/colada'
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
 // service can read it: the panel's power, the devices on its network, the wireless devices, how
 // often each zone has been active, and which outputs are on. Wireless devices have a page of their own
-// (settings/wireless.vue): here, only those that need attention.
+// (settings/wireless.vue): here, how they reach the receiver, a summary, and those that need attention.
 // Network devices' live status (fitted, missing, tamper, errors, outputs, supply) comes from the
 // panel's RAM, where the keypad's View RKP Status and View Exp. Status read it.
 
@@ -112,6 +112,21 @@ const receiverWarnings = computed(() => {
       : p)
 })
 const wirelessAttention = computed(() => wirelessRows.value.filter(z => z.warnings.needsAttention))
+const wirelessGlance = computed(() => wirelessSummary(wirelessRows.value))
+function wirelessLink(zone: number) {
+  return {
+    path: '/settings/wireless',
+    query: {
+      item: String(wirelessDevice(zone)),
+    },
+  }
+}
+// A map for each receiver with devices to draw.
+const wirelessMaps = computed(() => (wireless.value?.receivers ?? []).map(r => ({
+  key: r.expander,
+  title: r.name || `Expander ${r.expander}`,
+  devices: wirelessRows.value.filter(z => z.zone >= r.first_zone && z.zone <= r.last_zone),
+})).filter(m => m.devices.some(z => z.radio)))
 
 /** Fitted by the live status when it's read, else known from the service's config. */
 function isFitted(s: DeviceStatus | null, known = false) {
@@ -368,30 +383,81 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
             <UIcon name="i-lucide-radio" class="size-5 text-muted" />
             Wireless
           </h2>
-          <div class="flex flex-wrap items-center gap-2">
-            <UBadge v-for="p in receiverWarnings" :key="p.label" :color="p.color" variant="subtle" icon="i-lucide-radio-tower" :label="p.label" />
-            <UButton to="/settings/wireless" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Wireless devices" />
-          </div>
+          <UButton to="/settings/wireless" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Wireless devices" />
         </div>
       </template>
-      <USkeleton v-if="!wireless && wirelessRead.loading.value" class="h-8" />
+      <USkeleton v-if="!wireless && wirelessRead.loading.value" class="h-96" />
       <UEmpty v-else-if="!wireless" icon="i-lucide-radio" description="Wireless readings unavailable." variant="naked" size="sm" />
       <p v-else-if="!wirelessRows.length" class="text-sm text-muted">
         No wireless zones.
       </p>
-      <ul v-else-if="wirelessAttention.length" class="space-y-2 text-sm">
-        <li v-for="z in wirelessAttention" :key="z.zone" class="flex flex-wrap items-center justify-between gap-2">
-          <ULink :to="{ path: '/settings/wireless', query: { item: String(wirelessDevice(z.zone)) } }" class="font-medium text-primary underline-offset-2 hover:underline">
-            {{ z.name || `Zone ${z.zone}` }}<span v-if="z.name" class="font-normal text-muted"> · {{ z.zone }}</span>
-          </ULink>
-          <span class="flex flex-wrap gap-1">
-            <UBadge v-for="p in wirelessProblems(z.warnings)" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
-          </span>
-        </li>
-      </ul>
-      <p v-else class="text-sm text-muted">
-        {{ wirelessRead.error.value || wireless.live_error ? 'No warnings in the available readings.' : `${wirelessRows.length === 1 ? 'The wireless device has' : `All ${wirelessRows.length} wireless devices have`} no warnings.` }}
-      </p>
+      <div v-else class="space-y-6">
+        <UAlert v-if="wirelessRead.error.value" color="warning" variant="subtle" icon="i-lucide-history" title="Showing the last wireless readings" />
+        <UAlert v-else-if="wireless.live_error" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Some wireless readings are unavailable" />
+        <section v-if="wirelessAttention.length" class="space-y-2">
+          <h3 class="text-sm font-medium text-highlighted">
+            Needs attention
+          </h3>
+          <ul class="space-y-2 text-sm">
+            <li v-for="z in wirelessAttention" :key="z.zone" class="flex flex-wrap items-center justify-between gap-2">
+              <ULink :to="wirelessLink(z.zone)" class="font-medium text-primary underline-offset-2 hover:underline">
+                {{ z.name || `Zone ${z.zone}` }}<span v-if="z.name" class="font-normal text-muted"> · {{ z.zone }}</span>
+              </ULink>
+              <span class="flex flex-wrap gap-1">
+                <UBadge v-for="p in wirelessProblems(z.warnings)" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
+              </span>
+            </li>
+          </ul>
+        </section>
+        <div class="grid gap-6 @min-[46rem]/panel:grid-cols-[minmax(0,1fr)_15rem]">
+          <div v-if="wirelessMaps.length" class="min-w-0 space-y-6">
+            <section v-for="m in wirelessMaps" :key="m.key" :aria-label="`Signal map: ${m.title}`">
+              <h3 v-if="wirelessMaps.length > 1" class="text-sm font-medium text-highlighted">
+                {{ m.title }}
+              </h3>
+              <WirelessMap :devices="m.devices" @select="navigateTo(wirelessLink($event))" />
+            </section>
+          </div>
+          <UEmpty v-else icon="i-lucide-waypoints" variant="naked" size="sm" description="The routes can’t be read at the moment." />
+          <dl class="grid content-start gap-x-6 gap-y-3 text-sm @max-[46rem]/panel:grid-cols-2 [&_dt]:text-muted">
+            <div v-for="c in wirelessGlance.checks" :key="c.name" class="flex items-baseline justify-between gap-2">
+              <dt>{{ c.name }}</dt>
+              <dd><UBadge :color="c.color" variant="subtle" :label="c.value" /></dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-2">
+              <dt>{{ (wireless.receivers?.length ?? 0) > 1 ? 'Receivers' : 'Receiver' }}</dt>
+              <dd class="flex flex-wrap justify-end gap-1">
+                <UBadge v-for="p in receiverWarnings" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
+                <UBadge v-if="!receiverWarnings.length" :color="wireless.receivers?.length ? 'success' : 'neutral'" variant="subtle" :label="wireless.receivers?.length ? 'OK' : 'Unknown'" />
+              </dd>
+            </div>
+            <div v-if="wirelessGlance.weakest">
+              <dt>Weakest signal</dt>
+              <dd class="flex items-baseline justify-between gap-2">
+                <span class="min-w-0 wrap-anywhere">{{ wirelessGlance.weakest.name || `Zone ${wirelessGlance.weakest.zone}` }}</span>
+                <span class="tabular-nums" :class="{ 'text-warning': wirelessGlance.weakest.warnings.weak }">{{ wirelessGlance.weakest.signal }}%</span>
+              </dd>
+              <UProgress
+                class="mt-1.5" size="sm" :model-value="wirelessGlance.weakest.signal" :color="wirelessGlance.weakest.warnings.weak ? 'warning' : 'success'"
+                aria-label="Weakest signal"
+              />
+            </div>
+            <div v-if="wirelessGlance.quietest">
+              <dt>Quiet for longest</dt>
+              <dd class="wrap-anywhere">
+                {{ wirelessGlance.quietest.name || `Zone ${wirelessGlance.quietest.zone}` }}
+              </dd>
+              <dd :class="wirelessGlance.quietest.warnings.late ? 'text-warning' : 'text-muted'">
+                {{ lastMessage(wirelessGlance.quietest.radio) }}
+              </dd>
+            </div>
+            <div v-if="wireless.archive">
+              <dt>Last radio jamming</dt>
+              <dd>{{ wireless.jamming_events?.[0] ? formatTime(wireless.jamming_events[0].panel_time) : 'None in the event log' }}</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
     </UCard>
 
     <UCard id="Zone-activity" tabindex="-1" class="scroll-mt-4">
