@@ -83,7 +83,7 @@ const settingPages = computed(() => NAV_GROUPS.map(group => ({
 const listPages = computed(() => settings.value.filter(p => !p.group || p.hidden))
 
 // Search the names already in the live snapshot. No extra panel reads or user records.
-const zoneLinks = computed(() => {
+function buildZoneLinks() {
   const resource = panel.schema.value?.resources.find(r => r.key === 'zones')
   if (!resource)
     return []
@@ -96,7 +96,28 @@ const zoneLinks = computed(() => {
     to: zoneSettings(Number(n)),
     exactQuery: true,
   }))
+}
+
+// Nuxt UI highlights the first result when the groups change. Activity and alert
+// counts mustn't move the operator's selection, even on a busy panel.
+const zoneLinks = computed<ReturnType<typeof buildZoneLinks>>((previous) => {
+  const links = buildZoneLinks()
+  return previous?.length === links.length && previous.every((zone, i) =>
+    zone.number === links[i]!.number && zone.label === links[i]!.label && zone.description === links[i]!.description)
+    ? previous
+    : links
 })
+const overview = { label: 'Overview', icon: 'i-lucide-gauge', to: '/' }
+const statusPages = [
+  { label: 'Diagnostics', icon: 'i-lucide-activity', to: '/diagnostics' },
+  { label: 'Walk test', icon: 'i-lucide-footprints', to: '/walk-test' },
+  { label: 'System tests', icon: 'i-lucide-bell-ring', to: '/tests' },
+]
+const logPages = [
+  { label: 'Event logs', icon: 'i-lucide-scroll-text', to: '/log' },
+  { label: 'Settings history', icon: 'i-lucide-history', to: '/history' },
+  { label: 'Backup and restore', icon: 'i-lucide-archive-restore', to: '/backups' },
+]
 
 // The sidebar: the everyday pages, then the settings sections (a section with one page is that
 // page; the others fold, open where the current page is), then the logs. Folded to icons, a
@@ -104,9 +125,7 @@ const zoneLinks = computed(() => {
 const nav = computed<NavigationMenuItem[][]>(() => [
   [
     {
-      label: 'Overview',
-      icon: 'i-lucide-gauge',
-      to: '/',
+      ...overview,
       badge: alertCount.value
         ? {
             label: String(alertCount.value),
@@ -115,9 +134,7 @@ const nav = computed<NavigationMenuItem[][]>(() => [
           }
         : undefined,
     },
-    { label: 'Diagnostics', icon: 'i-lucide-activity', to: '/diagnostics' },
-    { label: 'Walk test', icon: 'i-lucide-footprints', to: '/walk-test' },
-    { label: 'System tests', icon: 'i-lucide-bell-ring', to: '/tests' },
+    ...statusPages,
   ],
   [
     { label: 'Settings', type: 'label' },
@@ -138,25 +155,17 @@ const nav = computed<NavigationMenuItem[][]>(() => [
   ],
   [
     { label: 'Logs and backups', type: 'label' },
-    { label: 'Event logs', icon: 'i-lucide-scroll-text', to: '/log' },
-    { label: 'Settings history', icon: 'i-lucide-history', to: '/history' },
-    { label: 'Backup and restore', icon: 'i-lucide-archive-restore', to: '/backups' },
+    ...logPages,
   ],
 ])
 
 const pages = computed(() => [
-  ...nav.value.flat().flatMap(i => i.children ?? [i]),
+  overview,
+  ...statusPages,
+  ...settingPages.value.flatMap(group => group.pages),
+  ...logPages,
   ...listPages.value,
-].flatMap(p => typeof p.label === 'string' && typeof p.to === 'string'
-  ? [
-      {
-        label: p.label,
-        icon: p.icon,
-        to: p.to,
-        exactQuery: true,
-      },
-    ]
-  : []))
+].map(({ label, icon, to }) => ({ label, icon, to, exactQuery: true })))
 
 // Match a page by its whole title before fuzzy field help, so "Reporting"
 // opens that page rather than one of the reporting channel settings.
@@ -165,8 +174,27 @@ function exactPage(query: string) {
   return pages.value.find(p => p.label.toLowerCase() === q)
 }
 
-const searchGroups = computed(() => {
+const searchFields = computed(() => {
   const resources = panel.schema.value?.resources ?? []
+  return resources.flatMap(r => r.fields.filter(f => !f.detail).map((f) => {
+    const place = settingPlace(r, f)
+    return {
+      label: fieldLabel(f),
+      fieldName: f.label,
+      description: settingDescription(place.label, f),
+      icon: viewFor(r.key).icon,
+      to: place.to,
+      exactQuery: true,
+      // Searched too (searchFuse), not shown.
+      searchOptions: f.options?.map(o => o.label).join(' · '),
+      refText: f.ref,
+      options: f.options?.map(o => o.label),
+      searchHelp: f.help,
+    }
+  }))
+})
+const searchTerm = ref('')
+const searchGroups = computed(() => {
   const dark = colorMode.value === 'dark'
   return [
     {
@@ -237,23 +265,8 @@ const searchGroups = computed(() => {
     {
       id: 'settings',
       label: 'Settings',
-      items: resources.flatMap(r => r.fields.filter(f => !f.detail).map((f) => {
-        const place = settingPlace(r, f)
-        return {
-          label: fieldLabel(f),
-          fieldName: f.label,
-          description: settingDescription(place.label, f),
-          icon: viewFor(r.key).icon,
-          to: place.to,
-          exactQuery: true,
-          // Searched too (searchFuse), not shown.
-          searchOptions: f.options?.map(o => o.label).join(' · '),
-          refText: f.ref,
-          options: f.options?.map(o => o.label),
-          searchHelp: f.help,
-        }
-      })),
-      postFilter: (q: string, items: Array<{ label?: string }>) => namesFirst(q, items).slice(0, 15),
+      items: searchFields.value,
+      postFilter: settingResults,
     },
   ]
 })
@@ -261,6 +274,8 @@ const searchGroups = computed(() => {
 // searched as well as each one's name and place.
 const searchFuse = {
   fuseOptions: {
+    // A query like "Entry 2 delay" should not offer every setting mentioning 2.
+    tokenMatch: 'all' as const,
     keys: [
       'fieldName',
       'searchOptions',
@@ -346,7 +361,7 @@ const menu = computed(() => [
           </div>
         </template>
         <template #default="{ collapsed }">
-          <UDashboardSearchButton :collapsed="collapsed" label="Find a setting" class="mb-1" />
+          <UDashboardSearchButton :collapsed="collapsed" :tooltip="collapsed" label="Find a setting" class="mb-1" />
           <UNavigationMenu
             v-for="(group, i) in nav"
             :key="`${i}-${i === 1 ? route.path : ''}`"
@@ -382,19 +397,32 @@ const menu = computed(() => [
         </template>
       </UDashboardSidebar>
 
+      <!-- Search local names immediately so Enter cannot run the previous query's first action. -->
       <UDashboardSearch
+        v-model:search-term="searchTerm"
+        title="Find a setting, zone or page"
         :groups="searchGroups"
         :fuse="searchFuse"
+        :search-delay="0"
         :ui="{
           modal: 'sm:h-[min(38rem,calc(100dvh-4rem))]',
           itemLabel: 'whitespace-normal wrap-anywhere',
-          itemDescription: 'whitespace-normal text-xs text-balance wrap-anywhere',
+          itemLabelSuffix: 'text-muted',
+          itemDescription: 'whitespace-normal text-xs wrap-anywhere',
         }"
         placeholder="Find a setting, zone or page"
         :color-mode="false"
         autofocus
         :content="{ onOpenAutoFocus: focusSearch }"
-      />
+        @update:open="v => { if (v) searchTerm = '' }"
+      >
+        <template #empty>
+          <UEmpty
+            size="sm" variant="naked" icon="i-lucide-search-x" title="No matches"
+            description="Try a zone number like Z9, a setting such as Force omit or a reference like Area timers 3."
+          />
+        </template>
+      </UDashboardSearch>
 
       <NuxtPage />
 

@@ -65,6 +65,11 @@ const drafts = computed(() => {
 // on a one-item page), which narrows the editor to that setting.
 const search = ref('')
 const findSetting = useSettingFilter()
+const targetField = computed(() => findSetting.value && !single.value && findSetting.value === route.query.find
+  ? resource.value?.fields.find(field => field.key === route.query.field)
+  : undefined)
+const tableFields = computed(() => settingColumns(view.value.columns, targetField.value))
+const targetKey = computed(() => targetField.value?.key)
 // When nothing on the page has been checked against the panel, say so once (it's read-only).
 const unconfirmed = computed(() => !!resource.value && resource.value.fields.every(f => f.status === 'inferred'))
 // On firmware the map wasn't made for, nothing can be changed; on a model it was placed on from
@@ -108,6 +113,7 @@ watch([
   () => resource.value?.key,
   compact,
   userColumns,
+  targetKey,
 ], ([key]) => {
   const narrow = compact.value
   columnVisibility.value = {
@@ -115,6 +121,9 @@ watch([
       ? Object.fromEntries((NARROW_HIDDEN[key ?? ''] ?? []).map(k => [k, false]))
       : {}),
     ...userColumns.value,
+    ...(targetKey.value
+      ? { [targetKey.value]: true }
+      : {}),
   }
 }, { immediate: true })
 
@@ -129,7 +138,12 @@ watch(() => resource.value?.key, () => {
   search.value = ''
 })
 
-watch([search, onlyInUse, resource], () => table.value?.$el.scrollTo(0, 0))
+watch([search, onlyInUse, resource, targetKey], () => table.value?.$el.scrollTo(0, 0))
+watch(targetKey, (_, before) => {
+  // Dropping a temporary column must also drop its sort.
+  if (before && !tableFields.value.some(([key]) => key === before))
+    table.value?.tableApi.getColumn(before)?.clearSorting()
+})
 function clearFind() {
   findSetting.value = ''
 }
@@ -194,11 +208,20 @@ function sortHeader(label: string) {
     'variant': 'ghost',
     'size': 'sm',
     label,
-    'class': '-mx-2 -my-1 px-2 text-sm font-semibold text-highlighted',
+    'class': [
+      '-mx-2 -my-1 px-2 text-sm font-semibold',
+      targetKey.value === column.id
+        ? 'text-primary'
+        : 'text-highlighted',
+    ],
     'ui': {
       trailingIcon: 'size-3.5 text-muted',
-      label: resource.value?.names ? '@max-[23rem]/table:whitespace-normal text-start' : '',
-      base: resource.value?.names ? '@max-[23rem]/table:max-w-28' : '',
+      label: targetKey.value === column.id
+        ? 'whitespace-normal text-start wrap-break-word'
+        : resource.value?.names ? '@max-[23rem]/table:whitespace-normal text-start' : '',
+      base: targetKey.value === column.id
+        ? 'min-w-28 max-w-44 @max-[23rem]/table:max-w-32'
+        : resource.value?.names ? '@max-[23rem]/table:max-w-28' : '',
     },
     'onFocus': revealSort,
     'trailingIcon': column.getIsSorted()
@@ -245,7 +268,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
   const r = resource.value
   if (!r)
     return []
-  const fieldColumns: TableColumn<Item>[] = view.value.columns.map(([key, header]) => ({
+  const fieldColumns: TableColumn<Item>[] = tableFields.value.map(([key, header]) => ({
     field: r.fields.find(f => f.key === key),
     header,
   })).filter(c => !!c.field).map(({ field: f, header }) => ({
@@ -284,13 +307,15 @@ const columns = computed<TableColumn<Item>[]>(() => {
           ])
         : shownValue
     },
-    ...(f!.key === 'name'
-      ? {
-          meta: {
-            class: { td: 'max-w-64 whitespace-normal wrap-break-word text-highlighted' },
-          },
-        }
-      : {}),
+    meta: {
+      class: {
+        td: f!.key === 'name'
+          ? 'max-w-64 whitespace-normal wrap-break-word text-highlighted'
+          : f!.key === targetKey.value
+            ? 'max-w-64 whitespace-normal wrap-anywhere @max-[23rem]/table:max-w-32'
+            : '',
+      },
+    },
   }))
   // Zones: what each sees right now, as on the overview, next to its name.
   if (r.key === 'zones') {
@@ -414,12 +439,16 @@ const columns = computed<TableColumn<Item>[]>(() => {
   ]
 })
 
-const columnItems = computed(() => view.value.columns
+const columnItems = computed(() => tableFields.value
   .filter(([key]) => resource.value?.fields.some(f => f.key === key))
   .map(([key, header]) => ({
     label: header,
     type: 'checkbox' as const,
     checked: columnVisibility.value[key] !== false,
+    disabled: targetKey.value === key,
+    description: targetKey.value === key
+      ? 'Shown for this search'
+      : undefined,
     onUpdateChecked: (v: boolean) => (userColumns.value = { ...userColumns.value, [key]: v }),
     onSelect: (e: Event) => e.preventDefault(),
   })))
@@ -460,14 +489,18 @@ function open(_e: Event, row: { original: Item, getIsGrouped: () => boolean }) {
   if (!row.getIsGrouped())
     selected.value = row.original
 }
+// The Overview may have already cached these items. Follow the link on mount,
+// even when no further read is needed, and close on browser Back.
 watch([
   items,
   () => route.query.item,
   () => route.query.field,
-], () => {
-  if (route.query.item)
-    selected.value = items.value.find(i => i.number === Number(route.query.item)) ?? null
-})
+], ([list, item], [, previousItem]) => {
+  if (item)
+    selected.value = list.find(i => i.number === Number(item)) ?? null
+  else if (previousItem)
+    selected.value = null
+}, { immediate: true })
 const noun = computed(() => resource.value
   ? resourceLabel(resource.value).toLowerCase()
   : '')
@@ -483,7 +516,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
     :fit-table="!!resource && !single"
     :title="resource ? resourceLabel(resource) : 'Settings'"
     :icon="view.icon"
-    :description="view.description"
+    :description="findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
   >
     <template v-if="resource" #filters>
       <FilterInput v-if="single" v-model="findSetting" label="Find a setting" />
@@ -493,8 +526,8 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
           v-if="findSetting"
           color="primary"
           variant="subtle"
-          :label="`Setting: ${findSetting}`"
-          class="order-last min-w-0 max-w-full"
+          :label="`Setting: ${targetField ? fieldLabel(targetField) : findSetting}`"
+          class="order-last min-w-0 max-w-full" :ui="{ label: 'whitespace-normal wrap-anywhere' }"
         >
           <template #trailing>
             <UButton icon="i-lucide-x" size="xs" color="primary" variant="link" class="-my-1 p-0" aria-label="Show every setting" @click="clearFind" />
