@@ -77,7 +77,7 @@ const severity = computed<'error' | 'warning' | 'info'>(() => {
   return 'info'
 })
 const RING = { error: 'ring-error/40', warning: 'ring-warning/40', info: '' }
-const BELL = { error: 'text-error', warning: 'text-warning', info: 'text-muted' }
+const ICON = { error: 'text-error', warning: 'text-warning', info: 'text-muted' }
 
 const alarmColumns: TableColumn<LogEntry>[] = [
   { id: 'event', header: 'Event' },
@@ -133,7 +133,7 @@ async function reset() {
     <template #header>
       <div class="flex items-center justify-between gap-2">
         <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-          <UIcon name="i-lucide-bell-ring" class="size-5" :class="BELL[severity]" />
+          <UIcon name="i-lucide-triangle-alert" class="size-5" :class="ICON[severity]" />
           System alerts
         </h2>
         <UTooltip text="Read system alerts again">
@@ -143,7 +143,7 @@ async function reset() {
     </template>
     <div class="space-y-3">
       <UAlert
-        v-if="error" color="warning" variant="subtle" icon="i-lucide-bell-off"
+        v-if="error" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
         :title="alerts ? 'Couldn\'t refresh system alerts' : 'Couldn\'t check for system alerts'"
         :description="alerts ? `${error} Previous readings may be out of date.` : error"
       />
@@ -243,7 +243,7 @@ async function reset() {
       <template #body>
         <div class="space-y-3 text-sm">
           <p>Check what caused the alarm in System alerts or the event log before resetting.</p>
-          <UAlert v-if="error" color="warning" variant="subtle" title="Check system alerts again before resetting" :description="error" />
+          <UAlert v-if="error" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Check system alerts again before resetting" :description="error" />
           <UAlert v-if="resetError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="resetError" />
         </div>
       </template>

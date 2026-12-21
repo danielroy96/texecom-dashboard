@@ -187,7 +187,7 @@ function press(key: string) {
         title: 'The panel didn\'t take that key',
         description: explainError(err, { busy: 'The app is in the middle of something else on the keypad (a test, say). Try again when it\'s done.' }),
         color: 'error',
-        icon: 'i-lucide-circle-alert',
+        icon: 'i-lucide-circle-x',
       })
     }
     finally {
@@ -578,15 +578,16 @@ const ledUnlit: Record<string, Record<string, string>> = {
         v-if="screensError"
         color="warning"
         variant="soft"
+        icon="i-lucide-triangle-alert"
         title="Showing this app’s keypad"
         :description="screensError"
         class="wrap-anywhere"
       >
         <template #actions>
-          <UButton label="Retry" size="sm" color="neutral" variant="outline" loading-auto @click="loadScreens" />
+          <UButton label="Retry" icon="i-lucide-refresh-cw" size="sm" color="neutral" variant="outline" loading-auto @click="loadScreens" />
         </template>
       </UAlert>
-      <UAlert v-if="status.colour === 'warning'" color="warning" variant="soft" :description="status.detail" class="wrap-anywhere" />
+      <UAlert v-if="status.colour === 'warning'" color="warning" variant="soft" :icon="busyError ? 'i-lucide-hourglass' : 'i-lucide-triangle-alert'" :description="status.detail" class="wrap-anywhere" />
     </div>
   </div>
 </template>

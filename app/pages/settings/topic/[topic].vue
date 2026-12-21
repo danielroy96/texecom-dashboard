@@ -100,21 +100,21 @@ const error = computed(() => readError.value && !panelBusy.busy.value
     <UEmpty v-else-if="!schema" loading icon="i-lucide-settings" title="Loading…" />
     <template v-else>
       <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
-      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the panel" :description="error" />
+      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't read the panel" :description="error" />
 
       <UEmpty
         v-if="(filter || onlyChanged) && !shownParts.length"
-        icon="i-lucide-search-x"
+        :icon="onlyChanged ? 'i-lucide-list-filter' : 'i-lucide-search-x'"
         :title="onlyChanged ? 'No changes in this topic' : `No settings match “${filter}”`"
-        :actions="[{ label: 'Show every setting', color: 'neutral', variant: 'outline', onClick: () => { filter = ''; onlyChanged = false } }]"
+        :actions="[{ label: 'Show every setting', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: () => { filter = ''; onlyChanged = false } }]"
       />
 
       <UCard v-for="part in shownParts" :key="part.resource.key" class="max-w-3xl">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="font-semibold text-highlighted">
+            <CardTitle :icon="viewFor(part.resource.key).icon">
               {{ resourceLabel(part.resource) }}
-            </h2>
+            </CardTitle>
             <UButton
               :to="`/settings/${part.resource.key}`" size="sm" variant="ghost" color="neutral"
               class="-me-2" label="View all" :aria-label="`View all ${resourceLabel(part.resource)}`" trailing-icon="i-lucide-arrow-right"
@@ -127,7 +127,7 @@ const error = computed(() => readError.value && !panelBusy.busy.value
           </div>
           <UEmpty
             v-else
-            icon="i-lucide-hourglass"
+            :icon="panelBusy.busy.value ? 'i-lucide-hourglass' : 'i-lucide-circle-x'"
             :description="panelBusy.busy.value ? 'Waiting for the panel…' : 'Nothing to show until the panel can be read.'"
             variant="naked"
           />

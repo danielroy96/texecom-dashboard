@@ -58,12 +58,12 @@ function describe(ev: LiveEvent) {
 }
 
 const EVENT_ICONS: Record<LiveEvent['type'], string> = {
-  zone: 'i-lucide-door-open',
-  area: 'i-lucide-shield',
+  zone: viewFor('zones').icon,
+  area: viewFor('areas').icon,
   user: 'i-lucide-user',
   log: 'i-lucide-scroll-text',
   power: 'i-lucide-plug-zap',
-  output: 'i-lucide-toggle-right',
+  output: viewFor('outputs').icon,
   security: 'i-lucide-shield-alert',
 }
 // Log entries that say again what an area's change already says: its group's Armed or Disarmed
@@ -90,7 +90,7 @@ const events = computed(() => recent.value
     value: i,
     title: describe(ev),
     date: formatTime(ev.at, { date: false, seconds: true }),
-    icon: EVENT_ICONS[ev.type],
+    icon: (ev.type === 'area' && AREA_STATES[ev.state]?.icon) || EVENT_ICONS[ev.type],
   })))
 const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (conditions.value?.faults.length ?? 0))
 </script>
@@ -139,7 +139,10 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
                   {{ keypadOpen ? 'Hide' : 'Show' }}
                   <UIcon name="i-lucide-chevron-down" class="size-4 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
                 </span>
-                <span class="order-first text-base font-semibold text-highlighted">Keypad</span>
+                <span class="order-first flex items-center gap-2 text-base font-semibold text-highlighted">
+                  <UIcon :name="viewFor('keypads').icon" class="size-5 shrink-0 text-muted" />
+                  Keypad
+                </span>
               </UButton>
               <template #content>
                 <KeypadCard id="overview-keypad" />
@@ -153,9 +156,9 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
         <div class="min-w-0 space-y-4">
           <UCard>
             <template #header>
-              <h2 class="font-semibold text-highlighted">
+              <CardTitle icon="i-lucide-server">
                 Panel
-              </h2>
+              </CardTitle>
             </template>
             <dl class="space-y-2 text-sm">
               <div class="flex items-center justify-between gap-2">
@@ -209,15 +212,15 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
           <UCard>
             <template #header>
               <div class="flex items-center justify-between">
-                <h2 class="font-semibold text-highlighted">
+                <CardTitle icon="i-lucide-rss">
                   Live
-                </h2>
+                </CardTitle>
                 <UBadge :color="live ? 'success' : 'neutral'" variant="subtle" :label="live ? 'Connected' : streaming ? 'Last known' : 'Reconnecting'" />
               </div>
             </template>
             <UEmpty
               v-if="!events.length"
-              icon="i-lucide-radio"
+              icon="i-lucide-rss"
               description="Events appear here as they happen."
               variant="naked"
               size="sm"

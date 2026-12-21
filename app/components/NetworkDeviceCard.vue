@@ -70,6 +70,7 @@ function deviceDetail(s: DeviceStatus) {
   >
     <template #title>
       <span class="inline-flex items-center gap-1" :class="{ 'text-primary': settings }">
+        <UIcon :name="viewFor(kind).icon" class="size-4 shrink-0" :class="{ 'text-muted': !settings }" />
         {{ title }}
         <UIcon v-if="settings" name="i-lucide-chevron-right" class="size-3.5" />
       </span>

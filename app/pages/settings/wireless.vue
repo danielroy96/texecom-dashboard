@@ -98,7 +98,7 @@ const tabs = computed(() => [
   { label: 'Health', icon: 'i-lucide-heart-pulse', slot: 'health' as const },
   {
     label: 'Settings',
-    icon: 'i-lucide-settings-2',
+    icon: 'i-lucide-settings',
     slot: 'settings' as const,
     badge: picked.value && find('zones', picked.value.zone)
       ? { label: 'Changed', color: 'warning' as const, variant: 'subtle' as const }
@@ -188,7 +188,7 @@ const columns = computed<TableColumn<Row>[]>(() => [
     </template>
 
     <UAlert
-      v-if="jamming" color="error" variant="subtle" icon="i-lucide-radio-tower"
+      v-if="jamming" color="error" variant="subtle" icon="i-lucide-triangle-alert"
       title="Radio jamming" description="The receiver has detected interference that could block its devices’ messages."
     />
     <UAlert
@@ -206,9 +206,9 @@ const columns = computed<TableColumn<Row>[]>(() => [
         <USkeleton v-for="n in 4" :key="n" class="h-10" />
       </div>
       <UEmpty
-        v-else-if="!shown.length" icon="i-lucide-radio" variant="naked"
+        v-else-if="!shown.length" :icon="viewFor('wireless').icon" variant="naked"
         :title="!wireless ? 'Wireless readings unavailable' : !rows.length ? 'No wireless zones' : wireless.live_error || error ? 'No warnings in the available readings' : 'No wireless devices need attention'"
-        :actions="attentionOnly && rows.length ? [{ label: 'Show all devices', color: 'neutral', variant: 'outline', onClick: () => { attentionOnly = false } }] : undefined"
+        :actions="attentionOnly && rows.length ? [{ label: 'Show all devices', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: () => { attentionOnly = false } }] : undefined"
       />
       <UTable
         v-else
@@ -269,10 +269,9 @@ const columns = computed<TableColumn<Row>[]>(() => [
     <UCard v-for="r in wireless?.receivers" :key="r.expander" :aria-label="receiverTitle(r)">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <UIcon name="i-lucide-radio-tower" class="size-5 text-muted" />
+          <CardTitle icon="i-lucide-radio-tower">
             {{ receiverTitle(r) }}
-          </h2>
+          </CardTitle>
           <div class="flex flex-wrap gap-1">
             <UBadge v-for="p in receiverProblems(r)" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
             <UBadge v-if="!receiverProblems(r).length" color="success" variant="subtle" label="OK" />
@@ -324,7 +323,7 @@ const columns = computed<TableColumn<Row>[]>(() => [
     </UCard>
 
     <UAccordion
-      v-if="rows.length" class="max-w-3xl" :items="[{ label: 'About these readings', icon: 'i-lucide-circle-help' }]"
+      v-if="rows.length" class="max-w-3xl" :items="[{ label: 'About these readings', icon: 'i-lucide-info' }]"
       :ui="{ trigger: 'text-sm', leadingIcon: 'size-4 text-muted', content: 'motion-reduce:animate-none' }"
     >
       <template #body>

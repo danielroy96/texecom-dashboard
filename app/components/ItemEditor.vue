@@ -139,7 +139,7 @@ function applyPreset(name: string | undefined) {
   </div>
   <div v-else class="@container/editor space-y-6">
     <div v-if="showToolbar" class="flex flex-wrap items-center gap-2">
-      <UButton v-if="filter" label="Show all settings" size="sm" variant="outline" @click="emit('clear')" />
+      <UButton v-if="filter" icon="i-lucide-eye" label="Show all settings" size="sm" variant="outline" @click="emit('clear')" />
       <template v-else>
         <USwitch v-if="showChangedOnly" v-model="changedOnly" label="Changed only" size="sm" />
         <JumpMenu v-if="sectionLinks.length > 2" :links="sectionLinks">
@@ -172,7 +172,7 @@ function applyPreset(name: string | undefined) {
         </p>
       </template>
       <template #footer>
-        <UButton :disabled="!plan.length" label="Stage these changes" @click="doPaste" />
+        <UButton :disabled="!plan.length" icon="i-lucide-clipboard-paste" label="Stage these changes" @click="doPaste" />
       </template>
     </UModal>
     <template v-for="block in blocks" :key="block.key">
@@ -234,7 +234,7 @@ function applyPreset(name: string | undefined) {
     </p>
     <UEmpty
       v-if="!groups.length && !details.length"
-      icon="i-lucide-search-x"
+      :icon="changedOnly ? 'i-lucide-list-filter' : 'i-lucide-search-x'"
       :title="changedOnly ? 'No changes in this section' : exact ? `“${filter}” does not apply to this item` : `No settings match “${filter}”`"
       :description="exact ? reason : undefined"
       variant="naked"

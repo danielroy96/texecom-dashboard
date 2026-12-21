@@ -347,9 +347,9 @@ async function undoRestore() {
       <div class="grid gap-4 @min-[46rem]/panel:grid-cols-2" :inert="restoring || comparing">
         <UCard>
           <template #header>
-            <h2 class="font-semibold text-highlighted">
+            <CardTitle icon="i-lucide-camera">
               A snapshot
-            </h2>
+            </CardTitle>
           </template>
           <p class="mb-3 text-sm text-muted">
             One of the copies in Settings history, to undo what's changed since.
@@ -369,9 +369,9 @@ async function undoRestore() {
 
         <UCard>
           <template #header>
-            <h2 class="font-semibold text-highlighted">
+            <CardTitle icon="i-lucide-file-up">
               A Wintex file
-            </h2>
+            </CardTitle>
           </template>
           <UFileUpload
             v-model="file"
@@ -387,7 +387,7 @@ async function undoRestore() {
       </div>
     </template>
 
-    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't compare" :description="error" />
+    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't compare" :description="error" />
     <UAlert v-if="stopped" color="error" variant="subtle" icon="i-lucide-circle-x" title="Restore stopped" :description="stopped" />
     <UAlert
       v-if="lastRestore"
@@ -396,14 +396,14 @@ async function undoRestore() {
       icon="i-lucide-undo-2"
       :title="`${lastRestore.count} ${lastRestore.count === 1 ? 'item' : 'items'} put back from the backup`"
       description="Undo puts every one back as the panel had it, as long as nothing has changed them since."
-      :actions="[{ label: 'Undo this restore', color: 'neutral', variant: 'outline', loading: undoingRestore, disabled: !live || restoring, onClick: undoRestore }]"
+      :actions="[{ label: 'Undo this restore', icon: 'i-lucide-undo-2', color: 'neutral', variant: 'outline', loading: undoingRestore, disabled: !live || restoring, onClick: undoRestore }]"
     />
 
     <UCard v-if="result">
       <template #header>
-        <h2 class="font-semibold text-highlighted">
+        <CardTitle icon="i-lucide-git-compare">
           {{ fileTitle }}
-        </h2>
+        </CardTitle>
         <p class="mt-1 text-sm text-muted">
           Latest panel snapshot · {{ when(result.panel.taken) }}, updated with subsequent dashboard writes. The service rechecks each proposed change.
           If something has changed since, take a new snapshot first (Settings history, Read again).

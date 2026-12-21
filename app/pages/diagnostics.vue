@@ -38,6 +38,7 @@ const attentionOnly = ref(false)
 const clearAttention = [
   {
     label: 'Show all zones',
+    icon: 'i-lucide-eye',
     color: 'neutral' as const,
     variant: 'outline' as const,
     onClick: () => { attentionOnly.value = false },
@@ -223,16 +224,16 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
 
     <div class="flex flex-wrap items-center justify-between gap-3">
       <nav class="flex flex-wrap gap-2" aria-label="Diagnostics sections">
-        <UButton v-for="section in ['Wireless', 'Zone activity', 'Outputs']" :key="section" :label="section" variant="soft" @click="jump(section)" />
+        <UButton v-for="[section, resource] in [['Wireless', 'wireless'], ['Zone activity', 'zones'], ['Outputs', 'outputs']] as const" :key="section" :icon="viewFor(resource).icon" :label="section" variant="soft" @click="jump(section)" />
       </nav>
       <USwitch v-model="attentionOnly" label="Needs attention" description="Zone activity" />
     </div>
-    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Some diagnostic readings are unavailable" :description="error" />
+    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Some diagnostic readings are unavailable" :description="error" />
     <UAlert
       v-else-if="configError"
       color="warning"
       variant="subtle"
-      icon="i-lucide-hourglass"
+      :icon="configError.code === 'udl_busy' ? 'i-lucide-hourglass' : 'i-lucide-triangle-alert'"
       title="Some of the panel's settings couldn't be read"
       :description="configError.code === 'udl_busy'
         ? 'The panel ignores reads for about a minute after someone uses a keypad. Device settings will show when it answers; read again shortly.'
@@ -243,10 +244,9 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
       <UCard>
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-              <UIcon name="i-lucide-plug-zap" class="size-5 text-muted" />
+            <CardTitle icon="i-lucide-plug-zap">
               Power
-            </h2>
+            </CardTitle>
             <UPopover v-if="devices?.power?.raw" :content="{ align: 'end', collisionPadding: 12 }">
               <UButton class="-me-2 -my-1" color="neutral" variant="ghost" size="sm" icon="i-lucide-binary" label="Raw reply" />
               <template #content>
@@ -312,20 +312,19 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
 
       <UCard>
         <template #header>
-          <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <UIcon name="i-lucide-network" class="size-5 text-muted" />
+          <CardTitle icon="i-lucide-network">
             Network devices
-          </h2>
+          </CardTitle>
         </template>
         <div v-if="!devices && loading" class="grid gap-2 sm:grid-cols-2">
           <USkeleton v-for="n in 4" :key="n" class="h-16" />
         </div>
         <div v-else-if="devices" class="space-y-3">
-          <UAlert v-if="deviceQuery.error.value" color="warning" variant="subtle" icon="i-lucide-history" title="Showing the last device readings" />
+          <UAlert v-if="deviceQuery.error.value" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Showing the last device readings" />
           <UAlert
             v-else-if="!devices.status_mapped"
             :color="devices.status_error ? 'warning' : 'neutral'"
-            variant="subtle" icon="i-lucide-info"
+            variant="subtle" :icon="devices.status_error ? 'i-lucide-triangle-alert' : 'i-lucide-info'"
             title="Live device status unavailable"
             :description="devices.status_error?.error ?? 'Only settings are available for devices on this panel.'"
           />
@@ -379,20 +378,19 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
     <UCard id="Wireless" tabindex="-1" class="scroll-mt-4">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <UIcon name="i-lucide-radio" class="size-5 text-muted" />
+          <CardTitle :icon="viewFor('wireless').icon">
             Wireless
-          </h2>
+          </CardTitle>
           <UButton to="/settings/wireless" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Wireless devices" />
         </div>
       </template>
       <USkeleton v-if="!wireless && wirelessRead.loading.value" class="h-96" />
-      <UEmpty v-else-if="!wireless" icon="i-lucide-radio" description="Wireless readings unavailable." variant="naked" size="sm" />
+      <UEmpty v-else-if="!wireless" :icon="viewFor('wireless').icon" description="Wireless readings unavailable." variant="naked" size="sm" />
       <p v-else-if="!wirelessRows.length" class="text-sm text-muted">
         No wireless zones.
       </p>
       <div v-else class="space-y-6">
-        <UAlert v-if="wirelessRead.error.value" color="warning" variant="subtle" icon="i-lucide-history" title="Showing the last wireless readings" />
+        <UAlert v-if="wirelessRead.error.value" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Showing the last wireless readings" />
         <UAlert v-else-if="wireless.live_error" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Some wireless readings are unavailable" />
         <section v-if="wirelessAttention.length" class="space-y-2">
           <h3 class="text-sm font-medium text-highlighted">
@@ -463,20 +461,19 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
     <UCard id="Zone-activity" tabindex="-1" class="scroll-mt-4">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <UIcon name="i-lucide-scan-eye" class="size-5 text-muted" />
+          <CardTitle :icon="viewFor('zones').icon">
             Zone activity
-          </h2>
-          <UButton to="/walk-test" color="neutral" variant="ghost" size="sm" icon="i-lucide-footprints" label="Walk test" />
+          </CardTitle>
+          <UButton to="/walk-test" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Walk test" />
         </div>
       </template>
       <div v-if="!zones && loading" class="space-y-2">
         <USkeleton v-for="n in 4" :key="n" class="h-8" />
       </div>
       <div v-else-if="zones" class="space-y-3">
-        <UAlert v-if="zoneQuery.error.value" color="warning" variant="subtle" icon="i-lucide-history" title="Showing the last activity counts" />
+        <UAlert v-if="zoneQuery.error.value" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Showing the last activity counts" />
         <UEmpty
-          v-if="!activityRows.length" icon="i-lucide-scan-eye" variant="naked" size="sm"
+          v-if="!activityRows.length" :icon="viewFor('zones').icon" variant="naked" size="sm"
           :title="!zones.zones.length ? 'No zone activity reported' : zoneQuery.error.value ? 'No warnings in the available readings' : 'No zones need attention'"
           :actions="attentionOnly && zones.zones.length ? clearAttention : undefined"
         />
@@ -522,7 +519,7 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
           The keypad’s View Act. Counts uses the panel’s own counters, which the dashboard can’t read yet.
         </p>
       </div>
-      <UEmpty v-else icon="i-lucide-scan-eye" description="Zone activity unavailable." variant="naked" size="sm" />
+      <UEmpty v-else :icon="viewFor('zones').icon" description="Zone activity unavailable." variant="naked" size="sm" />
     </UCard>
 
     <OutputsCard id="Outputs" ref="outputs" tabindex="-1" class="scroll-mt-4" />

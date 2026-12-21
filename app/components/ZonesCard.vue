@@ -56,7 +56,7 @@ async function submit(code: string) {
     title: `${t.name} ${t.omit ? 'omitted' : 'reinstated'}`,
     description: `With ${res.user}'s code.`,
     color: 'success',
-    icon: t.omit ? 'i-lucide-eye-off' : 'i-lucide-eye',
+    icon: t.omit ? 'i-lucide-circle-minus' : 'i-lucide-circle-plus',
   })
 }
 </script>
@@ -65,9 +65,9 @@ async function submit(code: string) {
   <UCard :ui="{ header: 'py-3.5', body: 'p-4 sm:p-4' }">
     <template #header>
       <div class="flex items-center justify-between">
-        <h2 class="font-semibold text-highlighted">
+        <CardTitle :icon="viewFor('zones').icon">
           Zones in use
-        </h2>
+        </CardTitle>
         <UButton v-if="settings" to="/settings/zones" class="-me-2" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Settings" />
       </div>
     </template>
@@ -96,7 +96,7 @@ async function submit(code: string) {
               color="neutral"
               variant="ghost"
               square
-              :icon="z.bypassed ? 'i-lucide-eye' : 'i-lucide-eye-off'"
+              :icon="z.bypassed ? 'i-lucide-circle-plus' : 'i-lucide-circle-minus'"
               :aria-label="`${z.bypassed ? 'Reinstate' : 'Omit'} ${z.name || `zone ${z.n}`}`"
               @click="start(z)"
             />
@@ -121,7 +121,7 @@ async function submit(code: string) {
         ? 'This zone will be omitted when you next arm the area. Disarming reinstates it unless the panel is set to keep omits.'
         : 'This zone will be included again when you arm its area.'"
       :label="target?.omit ? 'Omit' : 'Reinstate'"
-      :icon="target?.omit ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+      :icon="target?.omit ? 'i-lucide-circle-minus' : 'i-lucide-circle-plus'"
       :unavailable="unavailable" :send="submit" :explain="explain"
       @close="target = null"
     />

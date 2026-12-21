@@ -121,7 +121,7 @@ const overview = { label: 'Overview', icon: 'i-lucide-gauge', to: '/' }
 const statusPages = [
   { label: 'Diagnostics', icon: 'i-lucide-activity', to: '/diagnostics' },
   { label: 'Walk test', icon: 'i-lucide-footprints', to: '/walk-test' },
-  { label: 'System tests', icon: 'i-lucide-bell-ring', to: '/tests' },
+  { label: 'System tests', icon: 'i-lucide-flask-conical', to: '/tests' },
 ]
 const logPages = [
   { label: 'Event logs', icon: 'i-lucide-scroll-text', to: '/log' },
