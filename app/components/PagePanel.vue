@@ -28,30 +28,7 @@ const { info, state, schema, loadError, updatedAt, streaming, refresh } = usePan
 const { count } = useChanges()
 const reviewing = useReviewing()
 
-// The navbar's badge: one state for the whole house when every area in use agrees, otherwise
-// the most urgent (an alarm, then armed, then arming), naming the areas.
-const URGENCY = [
-  'triggered',
-  'pending',
-  'armed_away',
-  'armed_home',
-  'arming',
-  'disarmed',
-]
-const houseState = computed(() => {
-  const areas = areasInUse(state.value).filter(a => a.state && AREA_STATES[a.state])
-  if (!areas.length)
-    return null
-  const top = [...areas].sort((a, b) => URGENCY.indexOf(a.state!) - URGENCY.indexOf(b.state!))[0]!
-  const all = areas.every(a => a.state === top.state)
-  const look = AREA_STATES[top.state!]!
-  return {
-    ...look,
-    label: all || areas.length === 1
-      ? look.label
-      : `${look.label}: ${areas.filter(a => a.state === top.state).map(a => areaLetter(a.n)).join(', ')}`,
-  }
-})
+const houseState = computed(() => areaSummary(state.value))
 const unavailable = computed(() => !!loadError.value && (
   (props.requires === 'state' && !state.value) || (props.requires === 'schema' && !schema.value)
 ))
@@ -109,13 +86,41 @@ const connectionNotice = computed(() => {
         </template>
         <template #right>
           <slot v-if="!$slots.filters" name="actions" />
-          <UBadge
-            v-if="houseState && live"
-            :color="houseState.color"
-            variant="subtle"
-            :icon="houseState.icon"
-            :label="houseState.label"
-          />
+          <template v-if="houseState && live">
+            <UBadge
+              v-if="houseState.total === 1"
+              :color="houseState.color" variant="subtle" :icon="houseState.icon" :label="houseState.label"
+            />
+            <UPopover v-else :content="{ align: 'end', collisionPadding: 12 }">
+              <UButton
+                size="xs" variant="subtle" :color="houseState.color" :icon="houseState.icon"
+                :label="houseState.label" :aria-label="`Area status · ${houseState.label}`"
+                trailing-icon="i-lucide-chevron-down" class="group min-h-8 gap-1"
+                :ui="{ trailingIcon: 'size-3 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none' }"
+              />
+              <template #content>
+                <div class="w-80 max-w-[calc(100vw-2rem)] space-y-3 p-3 text-sm">
+                  <p class="font-semibold text-highlighted">
+                    Area status
+                  </p>
+                  <dl class="space-y-3" aria-live="polite">
+                    <div v-for="group in houseState.groups" :key="group.key" class="grid grid-cols-[7rem_1fr] items-start gap-2">
+                      <dt>
+                        <UBadge :color="group.color" variant="subtle" :icon="group.icon" :label="group.label" />
+                      </dt>
+                      <dd class="pt-0.5">
+                        {{ areaList(group.numbers) }}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p v-if="houseState.groups.some(group => group.key === 'unknown')" class="text-xs text-muted">
+                    Check the keypad for areas marked Unknown.
+                  </p>
+                  <UButton v-if="id !== 'overview'" to="/" variant="link" class="-ms-2" size="sm" trailing-icon="i-lucide-arrow-right" label="View areas on Overview" />
+                </div>
+              </template>
+            </UPopover>
+          </template>
           <UButton
             v-if="count"
             color="warning"

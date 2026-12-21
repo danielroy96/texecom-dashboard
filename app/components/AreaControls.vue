@@ -358,6 +358,10 @@ const setStates = new Set([
   'pending',
   'triggered',
 ])
+function hasAreaControls(status: string | null) {
+  return control.value && (status === 'disarmed' || setStates.has(status ?? ''))
+}
+
 const disarmUnavailable = computed(() => {
   const area = disarming.value
   if (area !== null && (!control.value || !setStates.has(state.value?.areas[area]?.state ?? '')))
@@ -404,6 +408,7 @@ async function disarm(code: string) {
             {{ areaName(a.n) }}
           </span>
           <UBadge v-if="a.state && AREA_STATES[a.state]" class="shrink-0" :color="AREA_STATES[a.state]!.color" variant="subtle" :icon="AREA_STATES[a.state]!.icon" :label="AREA_STATES[a.state]!.label" />
+          <UBadge v-else color="warning" variant="subtle" icon="i-lucide-circle-help" label="Unknown" />
           <UPopover v-if="a.ready === false && a.state === 'disarmed'">
             <UButton size="xs" color="neutral" variant="outline" label="Not ready" class="shrink-0" :ui="{ leadingIcon: 'hidden @xs/areas:block' }" icon="i-lucide-info" />
             <template #content>
@@ -419,17 +424,20 @@ async function disarm(code: string) {
             {{ exitWait(a.n) }}
           </span>
         </div>
-        <div class="flex w-full flex-wrap items-center justify-between gap-2 @min-[36rem]/areas:w-auto @min-[36rem]/areas:gap-3">
+        <div
+          v-if="hasAreaControls(a.state) || (chime?.mapped && chime.areas?.[a.n] !== undefined)"
+          class="flex w-full flex-wrap items-center justify-between gap-2 @min-[36rem]/areas:w-auto @min-[36rem]/areas:gap-3"
+        >
           <USwitch
             v-if="chime?.mapped && chime.areas && chime.areas[a.n] !== undefined"
             :model-value="chime.areas[a.n]"
-            label="Chime"
+            label="Chime" :aria-label="`Chime · ${areaName(a.n)}`"
             size="sm"
             :disabled="!live || !chime.chime || a.state !== 'disarmed' || chimeBusy !== null"
             :loading="chimeBusy === a.n"
             @update:model-value="v => setChime(a.n, !!v)"
           />
-          <div v-if="control" class="flex gap-1">
+          <div v-if="hasAreaControls(a.state)" class="flex gap-1">
             <template v-if="a.state === 'disarmed'">
               <UFieldGroup size="sm">
                 <UButton color="primary" variant="subtle" icon="i-lucide-shield-check" label="Full arm" :disabled="!live" :aria-label="`Full arm ${areaName(a.n)}`" @click="startArm(a.n, 'full')" />
@@ -439,7 +447,7 @@ async function disarm(code: string) {
               </UFieldGroup>
             </template>
             <UButton
-              v-else-if="a.state && setStates.has(a.state)"
+              v-else
               size="sm"
               color="primary"
               variant="subtle"

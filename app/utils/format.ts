@@ -85,6 +85,7 @@ export function formatValue(field: Field, value: FieldValue | undefined): string
 }
 
 export const AREA_STATES: Record<string, { label: string, color: 'success' | 'warning' | 'error' | 'secondary' | 'neutral', icon: string }> = {
+  unknown: { label: 'Unknown', color: 'warning', icon: 'i-lucide-circle-help' },
   disarmed: { label: 'Disarmed', color: 'success', icon: 'i-lucide-shield-off' },
   arming: { label: 'Exit delay', color: 'warning', icon: 'i-lucide-timer' },
   pending: { label: 'Entry delay', color: 'warning', icon: 'i-lucide-timer' },
@@ -812,12 +813,58 @@ export function bitsOn(mask: number, bits = 32): number[] {
  */
 export function areasInUse(state: StateSnapshot | null | undefined) {
   const used = Object.values(state?.zones ?? {}).reduce((mask, z) => mask | z.areas, 0)
-  return Object.entries(state?.areas ?? {})
-    .map(([n, a]) => ({
-      n: Number(n),
-      ...a,
-    }))
-    .filter(a => used & (1 << (a.n - 1)))
+  // A zone can refer to an area before its first status report arrives.
+  return bitsOn(used).map(n => ({
+    n,
+    ...(state?.areas[n] ?? { state: null, ready: null, reset_required: null }),
+  }))
+}
+
+// A missing area reading must not let the header claim every area is disarmed.
+const STATUS_PRIORITY = [
+  'triggered',
+  'pending',
+  'armed_away',
+  'armed_home',
+  'arming',
+  'unknown',
+  'disarmed',
+]
+
+export function areaSummary(state: StateSnapshot | null | undefined) {
+  const areas = areasInUse(state)
+  const byStatus = new Map<string, number[]>()
+  for (const area of areas) {
+    const key = area.state && STATUS_PRIORITY.includes(area.state)
+      ? area.state
+      : 'unknown'
+    const numbers = byStatus.get(key) ?? []
+    numbers.push(area.n)
+    byStatus.set(key, numbers)
+  }
+  const groups = STATUS_PRIORITY.flatMap((key) => {
+    const numbers = byStatus.get(key)
+    return numbers
+      ? [
+          { key, ...AREA_STATES[key]!, numbers },
+        ]
+      : []
+  })
+  const first = groups[0]
+  if (!first)
+    return null
+  const ids = first.numbers.length <= 2
+    ? first.numbers.map(areaLetter).join(', ')
+    : `${first.numbers.length} areas`
+  return {
+    groups,
+    total: areas.length,
+    color: first.color,
+    icon: first.icon,
+    label: groups.length === 1
+      ? first.label
+      : `${first.label} · ${ids}`,
+  }
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, bitsOn, csvCell, fieldLabel, formatDrift, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneSettings } from '~/utils/format'
+import { areasInUse, areaSummary, bitsOn, csvCell, fieldLabel, formatDrift, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneSettings } from '~/utils/format'
 
 describe('zone shortcuts', () => {
   const zones = [
@@ -116,6 +116,40 @@ describe('areasInUse', () => {
     } as unknown as StateSnapshot
     expect(areasInUse(state).map(a => a.n)).toEqual([1, 3])
     expect(areasInUse(null)).toEqual([])
+  })
+})
+
+describe('area status summary', () => {
+  function snapshot(states: (string | null)[], mask = 2 ** states.length - 1) {
+    return {
+      areas: Object.fromEntries(states.map((state, i) => [
+        i + 1,
+        { state },
+      ])),
+      zones: {
+        9: { areas: mask },
+      },
+    } as unknown as StateSnapshot
+  }
+
+  it('shows missing and unrecognised readings ahead of a disarmed area', () => {
+    const state = snapshot(['disarmed', null, 'unrecognised'], 15)
+    expect(areaSummary(state)?.label).toBe('Unknown · 3 areas')
+    expect(areaSummary(state)?.groups[0]?.numbers).toEqual([2, 3, 4])
+    expect(areaSummary(snapshot(['disarmed', 'disarmed']))?.label).toBe('Disarmed')
+    expect(areaSummary(snapshot(['armed_away'], 0))).toBeNull()
+  })
+
+  it('keeps urgent states visible and lists every active area through 32', () => {
+    const states = Array.from({ length: 32 }).fill('armed_away')
+    states[3] = 'pending'
+    const summary = areaSummary(snapshot(states))
+    expect(summary?.label).toBe('Entry delay · D')
+    expect(summary?.groups[1]?.numbers).toContain(32)
+    expect(summary?.groups[1]?.numbers).toHaveLength(31)
+    states[30] = 'triggered'
+    states[31] = 'triggered'
+    expect(areaSummary(snapshot(states))?.label).toBe('Alarm · 31, 32')
   })
 })
 

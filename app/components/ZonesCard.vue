@@ -19,9 +19,8 @@ type Zone = (typeof zones.value)[number]
 
 /** Whether every area the zone is in is disarmed. */
 function disarmed(z: Zone) {
-  return Object.entries(state.value?.areas ?? {})
-    .filter(([n]) => z.areas & (1 << (Number(n) - 1)))
-    .every(([, a]) => a.state === 'disarmed')
+  const assigned = bitsOn(z.areas)
+  return assigned.length > 0 && assigned.every(n => state.value?.areas[n]?.state === 'disarmed')
 }
 function canOmit(z: Zone) {
   return live.value && control.value && omittable.value.has(z.n) && disarmed(z)

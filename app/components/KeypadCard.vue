@@ -86,14 +86,20 @@ const indicators = computed(() => {
     ? !l.mains_off
     : state.value?.conditions.mains
   const alarm = areaStates.value.some(a => a.state === 'triggered')
-  const derivedArmed = areaStates.value.some(a => a.state?.startsWith('armed') || a.state === 'arming')
-  const derivedReady = !derivedArmed && areaStates.value.length > 0 && areaStates.value.every(a => a.ready !== false)
+  const derivedArmed = areaStates.value.some(a => a.state?.startsWith('armed') || a.state === 'arming' || a.state === 'pending')
+  const unconfirmed = !areaStates.value.length || areaStates.value.some(a => !a.state || !AREA_STATES[a.state] || a.state === 'unknown')
+  const derivedReady = areaStates.value.length > 0 && areaStates.value.every(a => a.state === 'disarmed' && a.ready === true)
   const armed = l ? l.armed : derivedArmed
   const ready = l ? l.ready : derivedReady
   const extra = l
     ? [l.attention && 'needs attention (reset required, service due or confirm devices)', l.omitted && 'zones omitted'].filter(Boolean).join('; ')
     : ''
-  const from = l ? '' : ' (worked out from the panel\'s state: its lights haven\'t been read)'
+  const armedText = unconfirmed && !l
+    ? 'Area status unknown'
+    : 'Unarmed'
+  const readinessText = !l && (unconfirmed || areaStates.value.some(a => a.ready === null))
+    ? 'Readiness unknown'
+    : 'Not ready'
   // The panel blanks all but the mains light until a code is entered at a keypad (firmware:
   // while RAM 0x3831 is zero), on the hall keypad too. Seen as nothing but bit 0 while the area
   // states say a light would be on: the lights stay off, as on the wall, and the hint says why.
@@ -108,7 +114,7 @@ const indicators = computed(() => {
       blink: mains === false,
       hint: (mains === false
         ? 'Power: on battery'
-        : mains ? 'Power: mains on' : 'Power: mains unknown') + from,
+        : mains ? 'Power: mains on' : 'Power: mains unknown'),
     },
     {
       icon: 'i-lucide-house',
@@ -120,9 +126,11 @@ const indicators = computed(() => {
         ? `Off${why}; the area is armed`
         : (alarm
             ? 'Alarm'
-            : armed ? 'Armed' : 'Unarmed') + (extra
+            : armed
+              ? 'Armed'
+              : armedText) + (extra
             ? `; ${extra}`
-            : '') + from,
+            : ''),
     },
     {
       icon: 'i-lucide-check',
@@ -132,10 +140,16 @@ const indicators = computed(() => {
       blink: false,
       hint: hidden && derivedReady
         ? `Off${why}; the panel reports the area ready to arm`
-        : (ready ? 'Ready to arm' : 'Not ready') + from,
+        : ready ? 'Ready to arm' : readinessText,
     },
   ]
 })
+
+function indicatorLabel(hint: string) {
+  return leds.value
+    ? hint
+    : `${hint} (from panel status)`
+}
 
 const busyError = computed(() => errorCode.value === 'udl_busy')
 const panelLive = useLivePanel()
@@ -411,11 +425,11 @@ const ledUnlit: Record<string, Record<string, string>> = {
         </div>
 
         <!-- Its three indicators, down the right: a printed symbol, and an LED beside it -->
-        <UTooltip v-for="i in indicators" :key="i.icon" :text="i.hint">
+        <UTooltip v-for="i in indicators" :key="i.icon" :text="indicatorLabel(i.hint)">
           <div
             class="absolute flex -translate-y-1/2 items-center"
             :style="{ left: '87.6%', top: i.top, gap: '1.3cqw' }"
-            :aria-label="i.hint"
+            :aria-label="indicatorLabel(i.hint)"
             role="img"
           >
             <UIcon :name="i.icon" :style="{ width: '3cqw', height: '3cqw', color: '#b9bcc6' }" />
@@ -527,6 +541,9 @@ const ledUnlit: Record<string, Record<string, string>> = {
             class="@max-[20rem]/keypad:gap-0.5 @max-[20rem]/keypad:px-1"
           >
             <USeparator />
+            <p v-if="!leds" class="text-xs text-muted">
+              Keypad lights unavailable. These indicators use the panel’s power and area readings.
+            </p>
             <ul class="space-y-2">
               <li v-for="indicator in indicators" :key="indicator.icon" class="flex items-start gap-2">
                 <UIcon :name="indicator.icon" class="mt-0.5 size-4 shrink-0 text-muted" />
