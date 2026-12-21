@@ -25,6 +25,7 @@ export function useWireless() {
       ...zone,
       device: wireless.value!.devices.find(d => d.number === wirelessDevice(zone.zone)) ?? null,
       warnings,
+      reported: hasWirelessReport(zone.radio),
       problems: wirelessProblems(warnings),
     }
   }))

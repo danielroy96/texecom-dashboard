@@ -23,14 +23,65 @@ const hasSupervision = computed(() => timerResource.value?.fields.some(f => f.se
 const timers = useConfigItems(() => hasSupervision.value ? 'system_timers' : undefined)
 const checkIn = computed(() => timers.items.value[0])
 
+// The learned device type can still be read when the device has no radio
+// report. Only use a setting that belongs to the same learned ID.
+const typeField = computed(() => resource('wireless')?.fields.find(f => f.key === 'device_type'))
+const learned = computed(() => new Map(devices.items.value.map(i => [i.number, i.values])))
+function deviceType(z: Row) {
+  if (z.radio?.type_name)
+    return z.radio.type_name
+  if (!z.device)
+    return ''
+  const values = learned.value.get(z.device.number)
+  return values && values.device_id === z.device.device_id && values.device_type != null && typeField.value
+    ? formatValue(typeField.value, values.device_type)
+    : ''
+}
+
 const search = ref('')
 const attentionOnly = ref(false)
 const attention = computed(() => rows.value.filter(z => z.warnings.needsAttention))
 const shown = computed(() => (attentionOnly.value ? attention.value : rows.value)
-  .filter(z => matchesWireless(z, search.value)))
+  .filter(z => matchesWireless(z, search.value, deviceType(z))))
 function clearFilters() {
   search.value = ''
   attentionOnly.value = false
+}
+
+// Keep the data beside the zone on a phone as well as in a wide table.
+// Find a setting temporarily reveals the requested field on this page too.
+const setting = useSettingFilter()
+const detailLabels = { device_type: 'Device type', model: 'Model', device_id: 'Device ID' }
+type Detail = keyof typeof detailLabels
+const details = ref<Record<Detail, boolean>>({ device_type: true, model: false, device_id: false })
+const target = computed(() => setting.value && setting.value === route.query.find
+  ? route.query.field
+  : undefined)
+watch(target, (key) => {
+  if (key)
+    clearFilters()
+})
+const showDetail = (key: Detail) => details.value[key] || key === target.value
+const detailItems = computed(() => [
+  { type: 'label' as const, label: 'Show under each zone' },
+  ...Object.entries(detailLabels).map(([id, label]) => {
+    const key = id as Detail
+    return {
+      type: 'checkbox' as const,
+      label,
+      checked: showDetail(key),
+      onUpdateChecked: (value: boolean) => {
+        if (key === target.value)
+          setting.value = ''
+        details.value[key] = value
+      },
+      onSelect: (event: Event) => event.preventDefault(),
+    }
+  }),
+])
+function matched(value?: string) {
+  const q = search.value.trim().toLowerCase()
+  return q.length >= 3 && value?.toLowerCase().includes(q)
 }
 
 const emptyTitle = computed(() => {
@@ -40,7 +91,7 @@ const emptyTitle = computed(() => {
     return 'No wireless zones'
   if (search.value.trim())
     return 'No matching wireless devices'
-  return notice.value || rows.value.some(z => !z.radio)
+  return notice.value || rows.value.some(z => !z.reported)
     ? 'No warnings in the available readings'
     : 'No wireless devices need attention'
 })
@@ -108,9 +159,11 @@ const open = computed({
 watch([
   rows,
   () => route.query.item,
-], () => {
-  if (route.query.item)
-    selected.value = rows.value.find(z => wirelessDevice(z.zone) === Number(route.query.item))?.zone ?? null
+], ([list, item], [, previousItem]) => {
+  if (item)
+    selected.value = list.find(z => wirelessDevice(z.zone) === Number(item))?.zone ?? null
+  else if (previousItem || !list.some(z => z.zone === selected.value))
+    selected.value = null
 }, { immediate: true })
 
 const tabs = computed(() => [
@@ -154,6 +207,7 @@ const columns = computed<TableColumn<Row>[]>(() => [
     id: 'health',
     header: 'Health',
     accessorFn: z => z.problems.length,
+    sortingFn: (a, b) => compareWirelessHealth(a.original, b.original),
     enableSorting: true,
     sortDescFirst: true,
     meta: {
@@ -191,9 +245,9 @@ const columns = computed<TableColumn<Row>[]>(() => [
   {
     id: 'message',
     header: 'Last message',
-    accessorFn: z => z.radio?.over_an_hour
-      ? 3600
-      : z.radio?.last_message_seconds ?? undefined,
+    accessorFn: z => z.radio
+      ? messageAge(z.radio)
+      : undefined,
     enableSorting: true,
     sortUndefined: 'last',
     sortDescFirst: false,
@@ -243,10 +297,16 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
     :description="viewFor('wireless').description"
   >
     <template #filters>
-      <FilterInput v-model="search" label="Search wireless devices" class="basis-52 @max-[31rem]/panel:max-w-none @max-[31rem]/panel:basis-full" />
+      <FilterInput v-model="search" label="Search wireless devices" placeholder="Search devices" class="basis-52 @max-[39rem]/panel:max-w-none @max-[39rem]/panel:basis-full" />
       <USwitch v-model="attentionOnly" :label="attention.length ? `Needs attention (${attention.length})` : 'Needs attention'" class="shrink-0" />
     </template>
     <template #actions>
+      <UDropdownMenu :items="detailItems" :content="{ align: 'end' }">
+        <UButton
+          label="Device details" aria-label="Device details" color="neutral" variant="outline" icon="i-lucide-list"
+          class="@max-[45rem]/panel:px-1.5" :ui="{ label: 'hidden @min-[45rem]/panel:inline' }"
+        />
+      </UDropdownMenu>
       <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read the wireless devices from the panel" :loading="loading || reading" @click="readAgain" />
     </template>
 
@@ -312,7 +372,14 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
           <template #zone-cell="{ row: { original: z } }">
             <span class="font-medium text-highlighted">{{ zoneTitle(z) }}</span>
             <span v-if="z.name" class="whitespace-nowrap text-muted"> · {{ z.zone }}</span>
-            <span class="block text-xs text-muted">{{ z.radio?.type_name ?? (wireless && !z.device && !wireless.config_error ? 'No device learned' : '') }}</span>
+            <span v-if="!z.radio && !z.device && !wireless?.config_error" class="block text-xs text-muted">No device learned</span>
+            <template v-else>
+              <span v-if="deviceType(z) && (showDetail('device_type') || matched(deviceType(z)))" class="block text-xs text-muted">{{ deviceType(z) }}</span>
+              <span v-if="z.radio?.model && (showDetail('model') || matched(z.radio.model))" class="block text-xs text-muted">{{ z.radio.model }}</span>
+              <span v-if="showDetail('device_id') || matched(z.device?.device_id)" class="block text-xs text-muted">
+                ID <span class="font-mono">{{ z.device?.device_id || '—' }}</span>
+              </span>
+            </template>
             <UBadge v-if="find('zones', z.zone)" class="mt-1" color="warning" variant="subtle" size="sm" label="Changed" />
           </template>
           <template #now-cell="{ row: { original: z } }">
@@ -323,8 +390,8 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
           <template #health-cell="{ row: { original: z } }">
             <div class="flex flex-wrap gap-1">
               <UBadge v-for="p in z.problems" :key="p.label" :color="p.color" variant="subtle" :label="p.label" class="max-w-full" :ui="{ label: 'whitespace-normal wrap-anywhere' }" />
-              <UBadge v-if="!z.warnings.needsAttention && z.radio" color="success" variant="subtle" label="OK" />
-              <span v-else-if="!z.warnings.needsAttention" class="text-muted">—</span>
+              <UBadge v-if="!z.warnings.needsAttention && z.reported" color="success" variant="subtle" label="OK" />
+              <UBadge v-else-if="!z.warnings.needsAttention" color="neutral" variant="subtle" :label="z.radio ? 'Awaiting report' : 'No reading'" />
             </div>
           </template>
           <template #signal-cell="{ row: { original: z } }">
@@ -449,7 +516,11 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                   :color="p.color" variant="subtle" icon="i-lucide-triangle-alert" :title="p.label" :description="p.advice"
                 />
               </div>
-              <UAlert v-else-if="picked.radio && !notice" color="success" variant="subtle" icon="i-lucide-circle-check" title="No problems reported" />
+              <UAlert v-else-if="picked.reported && !notice" color="success" variant="subtle" icon="i-lucide-circle-check" title="No problems reported" />
+              <UAlert
+                v-else-if="picked.radio && !notice" color="neutral" variant="subtle" icon="i-lucide-hourglass"
+                title="Awaiting first message" description="This device hasn’t reported since the panel started."
+              />
               <UAlert
                 v-else-if="!notice" color="neutral" variant="subtle" icon="i-lucide-unplug"
                 :title="picked.device ? 'No radio readings for this device' : 'No device learned to this zone'"
@@ -473,7 +544,7 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                 </div>
               </section>
 
-              <section v-if="(picked.radio?.sensors?.length ?? 0) > 1" class="space-y-3">
+              <section v-if="picked.reported && (picked.radio?.sensors?.length ?? 0) > 1" class="space-y-3">
                 <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
                   Sensors at last message
                 </h3>
@@ -496,7 +567,7 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                     <dt>Now</dt>
                     <dd><UBadge :color="now(picked)!.color" variant="subtle" :label="now(picked)!.label" /></dd>
                   </template>
-                  <template v-if="picked.radio">
+                  <template v-if="picked.radio && picked.reported">
                     <template v-for="c in deviceConditions(picked.radio, picked.warnings)" :key="c.key">
                       <dt>{{ c.name }}</dt>
                       <dd>
@@ -516,14 +587,14 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                   <dt>Supervision</dt>
                   <dd>
                     <UBadge v-if="picked.warnings.supervision" color="error" variant="subtle" label="Fault" />
-                    <UBadge v-else-if="picked.radio" color="success" variant="subtle" label="OK" />
+                    <UBadge v-else-if="picked.reported" color="success" variant="subtle" label="OK" />
                     <template v-else>
                       —
                     </template>
                   </dd>
                   <dt>Tamper</dt>
                   <dd>
-                    <UBadge v-if="picked.radio" :color="picked.warnings.tamper ? 'error' : 'success'" variant="subtle" :label="picked.warnings.tamper ? 'Open' : 'OK'" />
+                    <UBadge v-if="picked.reported || picked.warnings.tamper" :color="picked.warnings.tamper ? 'error' : 'success'" variant="subtle" :label="picked.warnings.tamper ? 'Open' : 'OK'" />
                     <template v-else>
                       —
                     </template>
@@ -571,7 +642,7 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                     <dd>{{ picked.radio.model }}</dd>
                   </template>
                   <dt>Type</dt>
-                  <dd>{{ picked.radio?.type_name || '—' }}</dd>
+                  <dd>{{ deviceType(picked) || '—' }}</dd>
                   <dt>Mode</dt>
                   <dd>{{ deviceMode(picked.device_mode) }}</dd>
                   <template v-if="picked.device">

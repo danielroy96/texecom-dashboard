@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeSensors, backupRoutes, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesWireless, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRoutes, compareWirelessHealth, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesWireless, messageAge, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
 
 describe('wireless diagnostics', () => {
@@ -51,6 +51,7 @@ describe('wireless diagnostics', () => {
     }
     expect(matchesWireless(unknown, 'Zone 9')).toBe(true)
     expect(matchesWireless(unknown, 'Contact')).toBe(false)
+    expect(matchesWireless(unknown, 'Contact', 'Contact')).toBe(true)
   })
 
   it('distinguishes missing readings from a weak link and includes zero signal', () => {
@@ -58,6 +59,31 @@ describe('wireless diagnostics', () => {
     expect(wirelessWarnings(normal).needsAttention).toBe(false)
     for (const signal of [0, 29])
       expect(wirelessWarnings({ ...normal, signal })).toMatchObject({ weak: true, needsAttention: true, supervision: false })
+  })
+
+  it('puts faults before warnings, missing readings and healthy devices when sorting worst first', () => {
+    const good = { reported: true, problems: [] }
+    const missing = { reported: false, problems: [] }
+    const warning = {
+      reported: true,
+      problems: [
+        { color: 'warning' },
+        { color: 'warning' },
+      ],
+    }
+    const fault = {
+      reported: true,
+      problems: [
+        { color: 'error' },
+      ],
+    }
+    expect([warning, good, fault, missing].sort(compareWirelessHealth).reverse()).toEqual([fault, warning, missing, good])
+  })
+
+  it('sorts last messages consistently even when the panel has stopped counting', () => {
+    expect(messageAge({ over_an_hour: false, last_message_seconds: 15 })).toBe(15)
+    expect(messageAge({ over_an_hour: true, last_message_seconds: null })).toBe(3600)
+    expect(messageAge({ over_an_hour: false, last_message_seconds: null })).toBe(Infinity)
   })
 
   it('keeps old messages in view without calling them supervision faults', () => {
@@ -347,6 +373,15 @@ describe('wirelessSummary', () => {
     expect(values([
       device(9, null, null),
     ])).toEqual(['Batteries: Unknown', 'Supervision: Unknown', 'Tampers: Unknown'])
+  })
+
+  it('counts a message older than an hour but waits for the first message after power-up', () => {
+    const rows = [
+      device(9, 64, { last_message_seconds: null, over_an_hour: true }),
+      device(10, null, { last_message_seconds: null }),
+    ]
+    expect(values(rows)).toEqual(['Batteries: 1 of 2 OK', 'Supervision: 1 of 2 OK', 'Tampers: 1 of 2 OK'])
+    expect(wirelessSummary(rows).quietest?.zone).toBe(10)
   })
 
   it('counts problems, a sensor or module battery included', () => {

@@ -154,11 +154,43 @@ export function activeSensors(radio: Pick<RicochetStatus, 'sensors'> | null) {
     : []
 }
 
+interface DeviceHealth { reported: boolean, problems: { color: string }[] }
+
+/**
+ * When sorting by health, faults outrank any number of warnings.
+ * Missing readings come between warnings and a confirmed OK.
+ */
+export function compareWirelessHealth(a: DeviceHealth, b: DeviceHealth) {
+  const faults = (d: DeviceHealth) => d.problems.filter(p => p.color === 'error').length
+  return faults(a) - faults(b) || a.problems.length - b.problems.length || Number(b.reported) - Number(a.reported)
+}
+
+type MessageTime = Pick<RicochetStatus, 'over_an_hour' | 'last_message_seconds'>
+
+/**
+ * Both the one-hour limit and no message since power-up have a null age.
+ * Only the first represents an actual report from the device.
+ */
+export function hasWirelessReport(radio: MessageTime | null) {
+  return !!radio && (radio.over_an_hour || radio.last_message_seconds !== null)
+}
+
+/**
+ * The table and the diagnostics summary use the same ordering for a panel
+ * that has heard nothing since start-up or stopped counting at an hour.
+ */
+export function messageAge(radio: MessageTime) {
+  return radio.over_an_hour
+    ? 3600
+    : radio.last_message_seconds ?? Infinity
+}
+
 type SummaryRow = Pick<WirelessDiagnostics['zones'][number], 'zone' | 'name' | 'signal' | 'radio'> & { warnings: WirelessWarnings }
 
 /** All the wireless devices at a glance: a count for each check, the weakest signal and the one quiet for longest. */
 export function wirelessSummary(rows: SummaryRow[]) {
-  const reported = rows.filter(z => z.radio)
+  const withRadio = rows.filter(z => z.radio)
+  const reported = withRadio.filter(z => hasWirelessReport(z.radio))
   const check = (name: string, bad: (w: WirelessWarnings) => boolean, badly: string, color: 'error' | 'warning') => {
     const count = rows.filter(z => bad(z.warnings)).length
     if (count)
@@ -175,9 +207,7 @@ export function wirelessSummary(rows: SummaryRow[]) {
         : 'neutral' as const,
     }
   }
-  const quietFor = (z: SummaryRow) => z.radio!.over_an_hour
-    ? 3600
-    : z.radio!.last_message_seconds ?? Infinity
+  const quietFor = (z: SummaryRow) => messageAge(z.radio!)
   return {
     checks: [
       check('Batteries', w => w.battery || w.others.some(c => c.key.endsWith('_battery')), 'low', 'warning'),
@@ -185,7 +215,7 @@ export function wirelessSummary(rows: SummaryRow[]) {
       check('Tampers', w => w.tamper, 'open', 'error'),
     ],
     weakest: rows.filter(z => z.signal !== null).sort((a, b) => a.signal! - b.signal!)[0] ?? null,
-    quietest: reported.sort((a, b) => quietFor(a) === quietFor(b)
+    quietest: withRadio.sort((a, b) => quietFor(a) === quietFor(b)
       ? 0
       : quietFor(b) - quietFor(a))[0] ?? null,
   }
@@ -243,7 +273,7 @@ export function matchesWireless(row: {
   device: { device_id: string } | null
   radio: { type_name?: string | null, model?: string | null } | null
   problems: { label: string }[]
-}, search: string) {
+}, search: string, type?: string) {
   const q = search.trim().toLowerCase()
   if (!q)
     return true
@@ -256,7 +286,7 @@ export function matchesWireless(row: {
   const text = [
     row.name,
     row.type_name,
-    row.radio?.type_name,
+    type || row.radio?.type_name,
     row.radio?.model,
     row.device?.device_id,
     ...row.problems.map(p => p.label),
@@ -264,7 +294,7 @@ export function matchesWireless(row: {
   return q.split(/\s+/).every(word => text.includes(word))
 }
 
-export function lastMessage(radio: Pick<RicochetStatus, 'over_an_hour' | 'last_message_seconds'> | null) {
+export function lastMessage(radio: MessageTime | null) {
   if (!radio)
     return '—'
   if (radio.over_an_hour)
