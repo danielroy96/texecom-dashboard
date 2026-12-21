@@ -27,7 +27,7 @@ const deviceQuery = part<DeviceDiagnostics>('devices')
 const zoneQuery = part<ZonesDiagnostics>('zones')
 const queries = [deviceQuery, zoneQuery]
 const wirelessRead = useWireless()
-const { wireless, rows: wirelessRows } = wirelessRead
+const { wireless, rows: wirelessRows, notice: wirelessNotice, receiverStatus } = wirelessRead
 const devices = computed(() => deviceQuery.data.value ?? null)
 const zones = computed(() => zoneQuery.data.value ?? null)
 const error = computed(() => [
@@ -120,6 +120,18 @@ function wirelessLink(zone: number) {
     query: {
       item: String(wirelessDevice(zone)),
     },
+  }
+}
+function deviceLink(z: { name: string, zone: number }) {
+  return {
+    to: wirelessLink(z.zone),
+    label: z.name
+      ? `${z.name} · ${z.zone}`
+      : `Zone ${z.zone}`,
+    variant: 'link' as const,
+    trailingIcon: 'i-lucide-arrow-right',
+    class: 'min-w-0 max-w-full gap-1 p-0 text-start',
+    ui: { label: 'whitespace-normal wrap-anywhere', trailingIcon: 'size-3.5' },
   }
 }
 // A map for each receiver with devices to draw.
@@ -385,68 +397,76 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
         </div>
       </template>
       <USkeleton v-if="!wireless && wirelessRead.loading.value" class="h-96" />
-      <UEmpty v-else-if="!wireless" :icon="viewFor('wireless').icon" description="Wireless readings unavailable." variant="naked" size="sm" />
-      <p v-else-if="!wirelessRows.length" class="text-sm text-muted">
-        No wireless zones.
-      </p>
-      <div v-else class="space-y-6">
-        <UAlert v-if="wirelessRead.error.value" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Showing the last wireless readings" />
-        <UAlert v-else-if="wireless.live_error" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Some wireless readings are unavailable" />
+      <div v-else class="space-y-5">
+        <UAlert v-if="wirelessNotice" v-bind="wirelessNotice" variant="subtle" />
+        <div v-if="!wirelessRows.length && receiverWarnings.length" class="flex flex-wrap items-center gap-2 text-sm">
+          <UBadge v-for="p in receiverWarnings" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
+        </div>
+        <UEmpty
+          v-if="!wirelessRows.length && !wirelessNotice"
+          :icon="viewFor('wireless').icon" variant="naked" size="sm"
+          :description="wireless ? 'No wireless zones.' : 'Wireless readings unavailable.'"
+        />
         <section v-if="wirelessAttention.length" class="space-y-2">
           <h3 class="text-sm font-medium text-highlighted">
             Needs attention
           </h3>
           <ul class="space-y-2 text-sm">
-            <li v-for="z in wirelessAttention" :key="z.zone" class="flex flex-wrap items-center justify-between gap-2">
-              <ULink :to="wirelessLink(z.zone)" class="font-medium text-primary underline-offset-2 hover:underline">
-                {{ z.name || `Zone ${z.zone}` }}<span v-if="z.name" class="font-normal text-muted"> · {{ z.zone }}</span>
-              </ULink>
-              <span class="flex flex-wrap gap-1">
-                <UBadge v-for="p in wirelessProblems(z.warnings)" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
+            <li v-for="z in wirelessAttention" :key="z.zone" class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <UButton v-bind="deviceLink(z)" />
+              <span class="flex min-w-0 flex-wrap gap-1">
+                <UBadge
+                  v-for="p in z.problems" :key="p.label" :color="p.color" variant="subtle" :label="p.label"
+                  class="max-w-full" :ui="{ label: 'whitespace-normal wrap-anywhere' }"
+                />
               </span>
             </li>
           </ul>
         </section>
-        <div class="grid gap-6 @min-[46rem]/panel:grid-cols-[minmax(0,1fr)_15rem]">
+        <div v-if="wireless && wirelessRows.length" class="grid gap-6" :class="{ '@min-[46rem]/panel:grid-cols-[minmax(0,1fr)_15rem]': wirelessMaps.length }">
           <div v-if="wirelessMaps.length" class="min-w-0 space-y-6">
             <section v-for="m in wirelessMaps" :key="m.key" :aria-label="`Signal map: ${m.title}`">
-              <h3 v-if="wirelessMaps.length > 1" class="text-sm font-medium text-highlighted">
+              <h3 v-if="wirelessMaps.length > 1" class="mb-3 text-sm font-medium wrap-anywhere text-highlighted">
                 {{ m.title }}
               </h3>
               <WirelessMap :devices="m.devices" @select="navigateTo(wirelessLink($event))" />
             </section>
           </div>
-          <UEmpty v-else icon="i-lucide-waypoints" variant="naked" size="sm" description="The routes can’t be read at the moment." />
-          <dl class="grid content-start gap-x-6 gap-y-3 text-sm @max-[46rem]/panel:grid-cols-2 [&_dt]:text-muted">
-            <div v-for="c in wirelessGlance.checks" :key="c.name" class="flex items-baseline justify-between gap-2">
+          <dl class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] content-start gap-x-6 gap-y-3 text-sm [&_dt]:text-muted">
+            <div v-for="c in wirelessGlance.checks" :key="c.name" class="flex flex-wrap items-center justify-between gap-2">
               <dt>{{ c.name }}</dt>
               <dd><UBadge :color="c.color" variant="subtle" :label="c.value" /></dd>
             </div>
-            <div class="flex items-baseline justify-between gap-2">
+            <div class="flex items-start justify-between gap-2">
               <dt>{{ (wireless.receivers?.length ?? 0) > 1 ? 'Receivers' : 'Receiver' }}</dt>
-              <dd class="flex flex-wrap justify-end gap-1">
-                <UBadge v-for="p in receiverWarnings" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
-                <UBadge v-if="!receiverWarnings.length" :color="wireless.receivers?.length ? 'success' : 'neutral'" variant="subtle" :label="wireless.receivers?.length ? 'OK' : 'Unknown'" />
+              <dd class="flex min-w-0 flex-wrap justify-end gap-1">
+                <UBadge
+                  v-for="p in receiverWarnings" :key="p.label" :color="p.color" variant="subtle" :label="p.label"
+                  class="max-w-full" :ui="{ label: 'whitespace-normal wrap-anywhere' }"
+                />
+                <UBadge v-if="!receiverWarnings.length" v-bind="receiverStatus" variant="subtle" />
               </dd>
             </div>
             <div v-if="wirelessGlance.weakest">
               <dt>Weakest signal</dt>
-              <dd class="flex items-baseline justify-between gap-2">
-                <span class="min-w-0 wrap-anywhere">{{ wirelessGlance.weakest.name || `Zone ${wirelessGlance.weakest.zone}` }}</span>
-                <span class="tabular-nums" :class="{ 'text-warning': wirelessGlance.weakest.warnings.weak }">{{ wirelessGlance.weakest.signal }}%</span>
+              <dd>
+                <div class="flex items-baseline justify-between gap-2">
+                  <UButton v-bind="deviceLink(wirelessGlance.weakest)" />
+                  <span class="tabular-nums" :class="{ 'text-warning': wirelessGlance.weakest.warnings.weak }">{{ wirelessGlance.weakest.signal }}%</span>
+                </div>
+                <UProgress
+                  class="mt-1.5" size="sm" :model-value="wirelessGlance.weakest.signal" :color="wirelessGlance.weakest.warnings.weak ? 'warning' : 'success'"
+                  aria-label="Weakest signal"
+                />
               </dd>
-              <UProgress
-                class="mt-1.5" size="sm" :model-value="wirelessGlance.weakest.signal" :color="wirelessGlance.weakest.warnings.weak ? 'warning' : 'success'"
-                aria-label="Weakest signal"
-              />
             </div>
             <div v-if="wirelessGlance.quietest">
-              <dt>Quiet for longest</dt>
-              <dd class="wrap-anywhere">
-                {{ wirelessGlance.quietest.name || `Zone ${wirelessGlance.quietest.zone}` }}
-              </dd>
-              <dd :class="wirelessGlance.quietest.warnings.late ? 'text-warning' : 'text-muted'">
-                {{ lastMessage(wirelessGlance.quietest.radio) }}
+              <dt>Longest since last message</dt>
+              <dd>
+                <UButton v-bind="deviceLink(wirelessGlance.quietest)" />
+                <span class="block" :class="wirelessGlance.quietest.warnings.late ? 'text-warning' : 'text-muted'">
+                  {{ lastMessage(wirelessGlance.quietest.radio) }}
+                </span>
               </dd>
             </div>
             <div v-if="wireless.archive">

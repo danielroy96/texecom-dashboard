@@ -12,7 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const { state, schema } = usePanel()
 const { find } = useChanges()
-const { wireless, rows, error, loading, refetch } = useWireless()
+const { wireless, rows, notice, receiverStatus, loading, refetch } = useWireless()
 const zones = useConfigItems('zones')
 const devices = useConfigItems('wireless')
 const timers = useConfigItems('system_timers')
@@ -41,7 +41,7 @@ const emptyTitle = computed(() => {
     return 'No wireless zones'
   if (search.value.trim())
     return 'No matching wireless devices'
-  return wireless.value.live_error || wireless.value.config_error || error.value
+  return notice.value || rows.value.some(z => !z.radio)
     ? 'No warnings in the available readings'
     : 'No wireless devices need attention'
 })
@@ -251,17 +251,9 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
       v-if="jamming" color="error" variant="subtle" icon="i-lucide-triangle-alert"
       title="Radio jamming" description="The receiver has detected interference that could block its devices’ messages."
     />
-    <UAlert
-      v-if="error" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
-      :title="wireless ? 'Showing the last wireless readings' : 'Wireless readings unavailable'" :description="error.message"
-    />
-    <UAlert
-      v-else-if="wireless?.live_error ?? wireless?.config_error" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
-      title="Some wireless readings are unavailable"
-      :description="(wireless.live_error ?? wireless.config_error)!.code === 'udl_busy' ? 'The panel is busy. Try reading again in a minute.' : (wireless.live_error ?? wireless.config_error)!.error"
-    />
+    <UAlert v-if="notice" v-bind="notice" variant="subtle" />
 
-    <UCard class="@container/table" :ui="{ body: 'p-0 sm:p-0' }">
+    <UCard v-if="rows.length || !notice" class="@container/table" :ui="{ body: 'p-0 sm:p-0' }">
       <div v-if="!wireless && loading" class="space-y-2 p-4">
         <USkeleton v-for="n in 4" :key="n" class="h-10" />
       </div>
@@ -363,19 +355,19 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
           </CardTitle>
           <div class="flex flex-wrap gap-1">
             <UBadge v-for="p in receiverProblems(r)" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
-            <UBadge v-if="!receiverProblems(r).length" color="success" variant="subtle" label="OK" />
+            <UBadge v-if="!receiverProblems(r).length" v-bind="receiverStatus" variant="subtle" />
           </div>
         </div>
       </template>
       <div class="grid gap-6 @min-[56rem]/panel:grid-cols-[minmax(0,1fr)_15rem]">
         <WirelessMap v-if="receiverRows(r).some(z => z.radio)" :devices="receiverRows(r)" @select="selected = $event" />
-        <UEmpty v-else icon="i-lucide-waypoints" variant="naked" size="sm" :description="wireless?.live_error ? 'The routes can’t be read at the moment.' : 'No devices on this receiver.'" />
+        <UEmpty v-else icon="i-lucide-waypoints" variant="naked" size="sm" :description="notice || receiverRows(r).length ? 'No routes available for this receiver.' : 'No devices on this receiver.'" />
         <div class="space-y-4">
           <dl class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm @min-[56rem]/panel:grid-cols-1 [&_dd]:tabular-nums [&_dt]:text-muted">
             <div>
               <dt>Zones</dt>
               <dd>{{ r.first_zone }} to {{ r.last_zone }}</dd>
-              <dd class="mt-1.5 flex items-center gap-2 text-xs text-muted">
+              <dd v-if="!wireless?.config_error" class="mt-1.5 flex items-center gap-2 text-xs text-muted">
                 <UProgress
                   :model-value="receiverRows(r).length" :max="r.last_zone - r.first_zone + 1" color="neutral" size="sm" class="max-w-40"
                   aria-label="Wireless zones in use"
@@ -441,13 +433,14 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
         <UTabs v-if="picked" :key="picked.zone" :items="tabs" variant="link">
           <template #health>
             <div class="space-y-6 pt-4">
+              <UAlert v-if="notice" v-bind="notice" variant="subtle" />
               <div v-if="picked.problems.length" class="space-y-2">
                 <UAlert
                   v-for="p in picked.problems" :key="p.label"
                   :color="p.color" variant="subtle" icon="i-lucide-triangle-alert" :title="p.label" :description="p.advice"
                 />
               </div>
-              <UAlert v-else-if="picked.radio" color="success" variant="subtle" icon="i-lucide-circle-check" title="No problems reported" />
+              <UAlert v-else-if="picked.radio && !notice" color="success" variant="subtle" icon="i-lucide-circle-check" title="No problems reported" />
 
               <section class="space-y-3">
                 <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">

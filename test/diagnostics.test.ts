@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeSensors, backupRoutes, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesWireless, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRoutes, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesWireless, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
 
 describe('wireless diagnostics', () => {
@@ -281,6 +281,33 @@ describe('output readings', () => {
   })
 })
 
+describe('wireless read notices', () => {
+  const none = {
+    zones: [],
+    config_error: null,
+    live_error: null,
+    signal_mapped: true,
+  }
+
+  it('distinguishes an empty network from a failed read and a failed refresh', () => {
+    const error = new Error('No response')
+    expect(wirelessReadNotice(none, null)).toBeNull()
+    expect(wirelessReadNotice(null, error)).toMatchObject({ title: 'Wireless readings unavailable', color: 'error' })
+    expect(wirelessReadNotice(none, error)).toMatchObject({ title: 'Showing the last wireless readings', color: 'warning' })
+  })
+
+  it('does not treat a busy panel or a missing radio read as an empty network', () => {
+    expect(wirelessReadNotice({
+      ...none,
+      config_error: { code: 'udl_busy', error: 'Busy' },
+    }, null)).toMatchObject({ icon: 'i-lucide-hourglass', color: 'warning' })
+    expect(wirelessReadNotice({
+      ...none,
+      live_error: { error: 'Link down' },
+    }, null)).toMatchObject({ description: 'Link down', color: 'warning' })
+  })
+})
+
 describe('wirelessSummary', () => {
   const device = (zone: number, signal: number | null, radio: Record<string, unknown> | null) => {
     const reading = {
@@ -313,6 +340,10 @@ describe('wirelessSummary', () => {
       device(9, 80, {}),
       device(10, null, null),
     ])).toEqual(['Batteries: 1 of 2 OK', 'Supervision: 1 of 2 OK', 'Tampers: 1 of 2 OK'])
+    expect(wirelessSummary([
+      device(9, 80, {}),
+      device(10, null, null),
+    ]).checks.every(check => check.color === 'neutral')).toBe(true)
     expect(values([
       device(9, null, null),
     ])).toEqual(['Batteries: Unknown', 'Supervision: Unknown', 'Tampers: Unknown'])

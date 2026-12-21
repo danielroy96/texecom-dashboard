@@ -170,7 +170,9 @@ export function wirelessSummary(rows: SummaryRow[]) {
       value: reported.length === rows.length
         ? 'All OK'
         : `${reported.length} of ${rows.length} OK`,
-      color: 'success' as const,
+      color: reported.length === rows.length
+        ? 'success' as const
+        : 'neutral' as const,
     }
   }
   const quietFor = (z: SummaryRow) => z.radio!.over_an_hour
@@ -187,6 +189,39 @@ export function wirelessSummary(rows: SummaryRow[]) {
       ? 0
       : quietFor(b) - quietFor(a))[0] ?? null,
   }
+}
+
+/** An unsuccessful read is different from a successful read that found no wireless zones. */
+export function wirelessReadNotice(data: Pick<WirelessDiagnostics, 'config_error' | 'live_error' | 'signal_mapped' | 'zones'> | null, error: { message: string } | null) {
+  if (error) {
+    return {
+      title: data ? 'Showing the last wireless readings' : 'Wireless readings unavailable',
+      description: error.message,
+      icon: 'i-lucide-circle-x',
+      color: data ? 'warning' as const : 'error' as const,
+    }
+  }
+  const problem = data?.live_error ?? data?.config_error
+  if (problem) {
+    const busy = problem.code === 'udl_busy'
+    return {
+      title: data?.zones.length ? 'Some wireless readings are unavailable' : 'Wireless readings unavailable',
+      description: busy
+        ? 'The panel is busy. Try reading again in a minute.'
+        : problem.error,
+      icon: busy ? 'i-lucide-hourglass' : 'i-lucide-triangle-alert',
+      color: 'warning' as const,
+    }
+  }
+  if (data?.zones.length && !data.signal_mapped && !data.zones.some(z => z.radio)) {
+    return {
+      title: 'Live radio readings unavailable',
+      description: 'The alarm service can’t read signal levels or routes on this panel.',
+      icon: 'i-lucide-unplug',
+      color: 'neutral' as const,
+    }
+  }
+  return null
 }
 
 export function receiverProblems(r: WirelessReceiver) {

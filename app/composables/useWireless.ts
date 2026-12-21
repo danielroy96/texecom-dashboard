@@ -65,9 +65,19 @@ export function useWireless() {
     }
   })
 
+  const receiverStatus = computed(() => {
+    if (!wireless.value?.receivers?.length || wireless.value.live_error)
+      return { color: 'neutral' as const, label: 'Unknown' }
+    return query.error.value
+      ? { color: 'neutral' as const, label: 'OK at last read' }
+      : { color: 'success' as const, label: 'OK' }
+  })
+
   return {
     wireless,
     rows,
+    receiverStatus,
+    notice: computed(() => wirelessReadNotice(wireless.value, query.error.value)),
     error: query.error,
     loading: query.isLoading,
     refetch: query.refetch,
