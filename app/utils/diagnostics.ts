@@ -213,18 +213,21 @@ export function lastMessage(radio: Pick<RicochetStatus, 'over_an_hour' | 'last_m
     : `${m} min ago`
 }
 
-/** Each hop of a device's last message: where it goes and its signal, the last into the receiver. */
-export function signalPath(radio: Pick<RicochetStatus, 'signal' | 'via'> | null, zoneName: (zone: number) => string) {
+/** Each hop of a device's last message: where it goes (with its icon, if asked for) and its signal, the last into the receiver. */
+export function signalPath(radio: Pick<RicochetStatus, 'signal' | 'via'> | null, zoneName: (zone: number) => string, zoneIcon?: (zone: number) => string) {
   const levels = radio?.signal ?? []
   return levels.map((level, i) => {
     if (i === levels.length - 1)
-      return { to: 'The receiver', level }
+      return { to: 'The receiver', level, icon: 'i-lucide-radio-tower' }
     const zone = radio?.via?.[i]
     return {
       to: zone
         ? zoneName(zone)
         : `Repeater ${i + 1}`,
       level,
+      icon: zone && zoneIcon
+        ? zoneIcon(zone)
+        : 'i-lucide-repeat-2',
     }
   })
 }

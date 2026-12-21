@@ -3,6 +3,8 @@ import type { RicochetStatus } from '~/utils/types'
 
 const props = defineProps<{
   name: string
+  /** The device's, from deviceIcon. */
+  icon: string
   signal: number
   radio: RicochetStatus | null
   weak: boolean
@@ -44,7 +46,7 @@ const bars = computed(() => [1, WEAK_SIGNAL, 50, 75].filter(limit => props.signa
         <p class="font-medium text-highlighted">
           Route to the receiver
         </p>
-        <WirelessRoute :from="name" :path="path" />
+        <WirelessRoute :from="name" :icon="icon" :path="path" />
       </div>
     </template>
   </UPopover>

@@ -3,27 +3,20 @@
 // the signal of each hop.
 const props = defineProps<{
   from: string
+  /** The device's own, from deviceIcon. */
+  icon: string
   /** Each hop, from signalPath. */
   path: ReturnType<typeof signalPath>
 }>()
 
 const items = computed(() => [
-  props.from,
-  ...props.path.map(hop => hop.to),
-].map((title, i) => ({
-  value: i,
-  title,
-  level: props.path[i]?.level,
-  icon: i === 0
-    ? 'i-lucide-radio'
-    : i === props.path.length
-      ? 'i-lucide-radio-tower'
-      : 'i-lucide-repeat-2',
-})))
+  { title: props.from, icon: props.icon },
+  ...props.path.map(hop => ({ title: hop.to, icon: hop.icon })),
+].map((stop, i) => ({ ...stop, value: i, level: props.path[i]?.level })))
 </script>
 
 <template>
-  <UTimeline v-if="path.length" :items="items" size="xs" color="neutral" :ui="{ wrapper: 'min-w-0', title: 'wrap-anywhere' }">
+  <UTimeline v-if="path.length" :items="items" size="sm" color="neutral" :ui="{ wrapper: 'min-w-0', title: 'wrap-anywhere' }">
     <template #description="{ item }">
       <div v-if="item.level !== undefined" class="flex items-center gap-3 pt-1 pb-3">
         <UProgress

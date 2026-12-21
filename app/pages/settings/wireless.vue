@@ -54,6 +54,9 @@ const receiverRows = (r: WirelessReceiver) => rows.value.filter(z => z.zone >= r
 const jamming = computed(() => !!wireless.value?.jamming || !!wireless.value?.receivers?.some(r => r.jamming))
 const lastJamming = computed(() => wireless.value?.jamming_events?.[0])
 const zoneName = (n: number) => rows.value.find(z => z.zone === n)?.name || `Zone ${n}`
+function zoneIcon(n: number) {
+  return deviceIcon(rows.value.find(z => z.zone === n)?.radio ?? null, !!state.value?.zones[String(n)]?.active)
+}
 function now(z: Row) {
   const live = state.value?.zones[String(z.zone)]
   return live && zoneLiveBadge(live)
@@ -244,7 +247,7 @@ const columns = computed<TableColumn<Row>[]>(() => [
         </template>
         <template #signal-cell="{ row: { original: z } }">
           <span v-if="z.signal !== null" @click.stop>
-            <WirelessSignal :name="zoneTitle(z)" :signal="z.signal" :radio="z.radio" :weak="z.warnings.weak" :path="signalPath(z.radio, zoneName)" />
+            <WirelessSignal :name="zoneTitle(z)" :icon="zoneIcon(z.zone)" :signal="z.signal" :radio="z.radio" :weak="z.warnings.weak" :path="signalPath(z.radio, zoneName, zoneIcon)" />
           </span>
           <span v-else class="text-muted">—</span>
         </template>
@@ -362,13 +365,13 @@ const columns = computed<TableColumn<Row>[]>(() => [
                 <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
                   Route to the receiver
                 </h3>
-                <WirelessRoute :from="zoneTitle(picked)" :path="signalPath(picked.radio, zoneName)" />
+                <WirelessRoute :from="zoneTitle(picked)" :icon="zoneIcon(picked.zone)" :path="signalPath(picked.radio, zoneName, zoneIcon)" />
                 <div v-if="backups" class="space-y-1.5 text-sm">
                   <p class="text-muted">
                     {{ backups.length ? 'If that route is blocked, these are in range and could pass its messages on:' : 'No other wireless device is in range to pass its messages on if that route is blocked.' }}
                   </p>
                   <div v-if="backups.length" class="flex flex-wrap gap-1">
-                    <UBadge v-for="zone in backups" :key="zone" color="neutral" variant="subtle" icon="i-lucide-repeat-2" :label="zoneName(zone)" />
+                    <UBadge v-for="zone in backups" :key="zone" color="neutral" variant="subtle" :icon="zoneIcon(zone)" :label="zoneName(zone)" />
                   </div>
                 </div>
               </section>

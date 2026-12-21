@@ -48,13 +48,13 @@ describe('wireless devices', () => {
     expect(signalPath({
       signal: [77, 100],
       via: [10],
-    }, name)).toEqual([
-      { to: 'Landing', level: 77 },
-      { to: 'The receiver', level: 100 },
+    }, name, () => 'i-lucide-person-walking')).toEqual([
+      { to: 'Landing', level: 77, icon: 'i-lucide-person-walking' },
+      { to: 'The receiver', level: 100, icon: 'i-lucide-radio-tower' },
     ])
     expect(signalPath({
       signal: [77, 100],
-    }, name)[0]!.to).toBe('Repeater 1')
+    }, name, () => 'i-lucide-person-walking')[0]).toMatchObject({ to: 'Repeater 1', icon: 'i-lucide-repeat-2' })
     expect(signalPath(null, name)).toEqual([])
   })
 
