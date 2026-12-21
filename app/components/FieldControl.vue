@@ -121,7 +121,19 @@ const schedule = computed(() => {
     ? undefined
     : new Time(Math.floor(v / 100), v % 100)
 })
-const textLength = computed(() => String(props.value ?? '').length)
+const hint = computed(() => {
+  const { kind, writable, min = 0, max, unit, size } = props.field
+  if (!writable)
+    return undefined
+  if (kind === 'text')
+    return `${String(props.value ?? '').length}/${size}`
+  if (kind === 'int' && unit !== 'hhmm' && max !== undefined) {
+    return min < 0
+      ? `${min} to ${max}`
+      : `${min}–${max}`
+  }
+  return undefined
+})
 </script>
 
 <template>
@@ -132,7 +144,7 @@ const textLength = computed(() => String(props.value ?? '').length)
     :orientation="isSwitch ? 'horizontal' : 'vertical'"
     :ui="isSwitch ? switchUI : { label: 'min-w-0 wrap-anywhere', hint: 'shrink-0 tabular-nums' }"
     :error="field.unit === 'hhmm' && !mixed && !schedule ? 'Enter a valid 24-hour time' : undefined"
-    :hint="field.kind === 'text' && field.writable ? `${textLength}/${field.size}` : undefined"
+    :hint="hint"
   >
     <template #label>
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -225,12 +237,15 @@ const textLength = computed(() => String(props.value ?? '').length)
     <div v-else-if="field.kind === 'int'" class="@container/timer">
       <div class="flex flex-col items-start gap-2 @min-[28rem]/timer:flex-row @min-[28rem]/timer:items-center">
         <UFieldGroup>
+          <!-- A blank input cancels the edit. Zero must be entered explicitly.
+               The service omits a zero minimum, including on panel timers. -->
           <UInputNumber
+            disable-wheel-change
             :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
-            :min="field.min"
+            :min="field.min ?? 0"
             :max="field.max"
             class="w-36"
-            @update:model-value="v => emit('change', v ?? 0)"
+            @update:model-value="v => v != null && emit('change', v)"
           />
           <UBadge
             v-if="field.unit" color="neutral" variant="outline" size="lg" :label="field.unit"

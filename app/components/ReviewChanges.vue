@@ -235,7 +235,6 @@ async function sendAll() {
         <UButton color="neutral" variant="ghost" label="Discard all" @click="confirmDiscard = true" />
         <UButton
           v-if="!writesOff" icon="i-lucide-send" label="Send to panel"
-          :color="canSend ? 'primary' : 'neutral'" :variant="canSend ? 'solid' : 'subtle'"
           :disabled="!canSend"
           @click="sendAll"
         />

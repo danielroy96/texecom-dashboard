@@ -18,6 +18,22 @@ export default defineAppConfig({
         description: 'wrap-anywhere',
       },
     },
+    // Inactive actions should look distinct from actions ready to send.
+    // Keep the action colour and spinner while a request is under way.
+    button: {
+      compoundVariants: [
+        {
+          variant: 'solid',
+          loading: false,
+          class: {
+            base: [
+              'disabled:bg-elevated disabled:text-muted disabled:ring disabled:ring-inset disabled:ring-default disabled:opacity-100',
+              'aria-disabled:bg-elevated aria-disabled:text-muted aria-disabled:ring aria-disabled:ring-inset aria-disabled:ring-default aria-disabled:opacity-100',
+            ],
+          },
+        },
+      ],
+    },
     popover: {
       slots: {
         content: 'max-h-(--reka-popover-content-available-height) overflow-y-auto overscroll-contain',

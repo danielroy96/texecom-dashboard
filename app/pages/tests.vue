@@ -562,7 +562,6 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" :disabled="busy" @click="choosing = null" />
           <UButton
-            :color="canStart ? 'primary' : 'neutral'" :variant="canStart ? 'solid' : 'subtle'"
             icon="i-lucide-play" label="Start"
             :loading="busy" :disabled="!canStart"
             @click="startTest"
