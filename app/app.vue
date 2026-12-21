@@ -321,12 +321,13 @@ const menu = computed(() => [
 
 <template>
   <UApp :toaster="{ position: 'bottom-right' }">
-    <div v-if="auth.status.value !== 'ready'" class="min-h-dvh bg-default">
-      <div v-if="auth.status.value === 'idle' || auth.status.value === 'checking'" class="flex justify-center py-24">
-        <UIcon name="i-lucide-loader" class="size-8 animate-spin text-dimmed" />
+    <main v-if="auth.status.value !== 'ready'" class="flex min-h-dvh items-center justify-center bg-muted p-4 short:py-2">
+      <div v-if="auth.status.value === 'idle' || auth.status.value === 'checking'" role="status" class="flex items-center gap-2 text-sm text-muted">
+        <UIcon name="i-lucide-loader-circle" class="size-5 motion-safe:animate-spin" />
+        Checking sign-in…
       </div>
-      <SignIn v-else />
-    </div>
+      <LazySignIn v-else />
+    </main>
 
     <UDashboardGroup v-else unit="rem" storage="local" storage-key="texecom-dashboard">
       <UDashboardSidebar

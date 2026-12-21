@@ -1,40 +1,45 @@
 <script setup lang="ts">
 const auth = useAuth()
+const forbidden = computed(() => auth.status.value === 'forbidden')
 </script>
 
 <template>
-  <div class="mx-auto flex max-w-md flex-col items-center gap-6 py-16 text-center">
-    <UIcon name="i-lucide-shield" class="size-12 text-primary" />
-    <div class="space-y-2">
-      <h1 class="text-2xl font-semibold text-highlighted">
-        Texecom Dashboard
-      </h1>
-      <p class="text-muted">
-        Sign in with a Home Assistant admin account. This device stays signed in until you sign out.
-      </p>
-    </div>
-    <UAlert
-      v-if="auth.status.value === 'forbidden'"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-user-x"
-      title="Access denied"
-      description="This account doesn’t have access to Texecom Dashboard."
-      class="text-left"
-    />
-    <UAlert
-      v-else-if="auth.error.value"
-      color="error"
-      variant="subtle"
-      icon="i-lucide-triangle-alert"
-      title="Couldn't sign in"
-      :description="auth.error.value"
-      class="text-left"
-    />
-    <UButton v-if="auth.status.value === 'forbidden'" size="xl" color="neutral" icon="i-lucide-log-out" label="Use another account" @click="auth.signOut()" />
-    <UButton v-else size="xl" icon="i-lucide-log-in" label="Sign in with Home Assistant" @click="auth.signIn()" />
-    <p class="text-xs text-dimmed">
-      {{ auth.hassUrl }}
-    </p>
-  </div>
+  <UCard class="w-full max-w-md" :ui="{ body: 'short:py-3' }">
+    <UAuthForm
+      :as="{ title: 'h1' }" title="Texecom Dashboard" icon="i-lucide-shield"
+      description="Use a Home Assistant admin account."
+      :ui="{
+        root: 'space-y-5 short:space-y-3',
+        leading: 'mx-auto flex size-12 items-center justify-center rounded-xl bg-primary/10 short:hidden',
+        leadingIcon: 'size-7 text-primary',
+        description: 'text-sm',
+        footer: 'space-y-2 text-xs wrap-anywhere',
+      }"
+    >
+      <template #providers>
+        <UAlert
+          v-if="forbidden" color="warning" variant="subtle" icon="i-lucide-user-x"
+          title="Access denied" description="This account doesn’t have access to Texecom Dashboard."
+        />
+        <UAlert
+          v-else-if="auth.error.value" color="error" variant="subtle" icon="i-lucide-triangle-alert"
+          title="Couldn't sign in" :description="auth.error.value"
+        />
+        <UButton
+          v-if="forbidden" block loading-auto size="lg" color="neutral"
+          icon="i-lucide-log-out" label="Use another account" @click="auth.signOut"
+        />
+        <UButton
+          v-else block loading-auto size="lg" icon="i-lucide-log-in"
+          label="Sign in with Home Assistant" :ui="{ label: 'whitespace-normal text-balance' }" @click="auth.signIn"
+        />
+      </template>
+      <template #footer>
+        <p>{{ auth.hassUrl }}</p>
+        <p v-if="!forbidden" class="text-balance">
+          This device stays signed in until you sign out.
+        </p>
+      </template>
+    </UAuthForm>
+  </UCard>
 </template>
