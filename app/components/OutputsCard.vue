@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
 import type { Outputs } from '~/utils/types'
-import { getGroupedRowModel } from '@tanstack/vue-table'
 
 // The panel's outputs and which are on, as Wintex's "Zones & Outputs" status shows them. The
 // alarm service reads the panel's own output locations when it connects, then follows the
@@ -160,14 +159,8 @@ type Row = (typeof rows.value)[number]
 
 // Grouped by bank, as on the Outputs settings page: Panel outputs, Digi outputs...
 const bankOf = (o: Row) => o.name.replace(/\s*\d+$/, '')
-const grouping = ref(['bank'])
-const expanded = ref<true | Record<string, boolean>>(true)
-const groupingOptions = {
-  getGroupedRowModel: getGroupedRowModel(),
-  groupedColumnMode: 'remove' as const,
-}
-// Every bank stays open: the rows reloading mustn't fold them away.
-const expandedOptions = { autoResetExpanded: false }
+const grouping = ['bank']
+const { groupingOptions, expandedOptions, bankTableBody } = outputBankOptions<Row>()
 
 const columns: TableColumn<Row>[] = [
   { id: 'bank', accessorFn: bankOf, header: 'Bank' },
@@ -175,10 +168,21 @@ const columns: TableColumn<Row>[] = [
     accessorKey: 'name',
     header: 'Output',
     meta: {
-      class: { td: 'whitespace-nowrap font-medium text-highlighted' },
+      class: { td: 'font-medium text-highlighted @lg/table:whitespace-nowrap' },
+      colspan: {
+        td: ({ row }) => row.getIsGrouped()
+          ? String(row.getVisibleCells().length)
+          : '1',
+      },
     },
   },
-  { id: 'function', header: 'Type' },
+  {
+    id: 'function',
+    header: 'Type',
+    meta: {
+      class: { th: '@max-lg/table:hidden', td: '@max-lg/table:hidden' },
+    },
+  },
   { id: 'now', header: 'Now' },
   { id: 'at', header: 'Changed' },
 ]
@@ -215,7 +219,7 @@ const otherColumns: TableColumn<Other>[] = [
     accessorKey: 'name',
     header: 'Name',
     meta: {
-      class: { td: 'whitespace-nowrap' },
+      class: { td: '@xs/table:whitespace-nowrap' },
     },
   },
   {
@@ -253,19 +257,27 @@ const otherColumns: TableColumn<Other>[] = [
         :description="data.config_error.code === 'udl_busy' ? 'The panel isn\'t letting us read the output settings just now, so their types are missing. They come back by themselves.' : data.config_error.error"
       />
       <UTable
-        v-model:expanded="expanded"
+        :expanded="true"
         tabindex="0" role="region" aria-label="Outputs"
         :data="rows"
         :columns="columns"
         :grouping="grouping"
         :grouping-options="groupingOptions"
         :expanded-options="expandedOptions"
-        :ui="cardTableUI"
+        :ui="{ ...cardTableUI, tbody: [bankTableBody, '[&>tr[data-expanded=true]>td:not(:first-child)]:hidden'] }"
       >
+        <template #empty>
+          <UEmpty
+            icon="i-lucide-toggle-right" variant="naked" size="sm"
+            :title="data.outputs.length ? 'All outputs are unused' : 'No outputs reported'"
+            :actions="data.outputs.length ? [{ label: 'Show unused', color: 'neutral', variant: 'outline', onClick: () => { showAll = true } }] : undefined"
+          />
+        </template>
         <template #name-cell="{ row }">
           <span v-if="row.getIsGrouped()" class="text-xs font-semibold uppercase tracking-wide text-muted">{{ row.getValue('bank') }}s</span>
           <template v-else>
             {{ row.original.name }}
+            <span v-if="row.original.function" class="block text-xs font-normal text-muted @lg/table:hidden">{{ row.original.function }}</span>
           </template>
         </template>
         <template #function-cell="{ row }">
@@ -288,8 +300,8 @@ const otherColumns: TableColumn<Other>[] = [
           <span v-if="!row.getIsGrouped()" class="whitespace-nowrap text-muted">{{ row.original.at ? ago(row.original.at) : '—' }}</span>
         </template>
       </UTable>
-      <div v-if="data.pc_outputs.length" class="text-sm">
-        <h3 class="text-xs font-medium text-muted">
+      <div v-if="data.pc_outputs.length" class="space-y-1 pt-2">
+        <h3 class="text-sm font-medium text-highlighted">
           PC control outputs
         </h3>
         <p v-if="data.pc_error" class="text-xs text-muted">
@@ -322,11 +334,11 @@ const otherColumns: TableColumn<Other>[] = [
           </template>
         </UTable>
         <p v-else class="text-xs text-muted">
-          None named, used or on. "Show unused" lists all eight.
+          No PC control outputs are named, in use or on. Select “Show unused” to see all {{ data.pc_outputs.length }}.
         </p>
       </div>
-      <div v-if="data.control_timers?.length || data.timers_error" class="text-sm">
-        <h3 class="text-xs font-medium text-muted">
+      <div v-if="data.control_timers?.length || data.timers_error" class="space-y-1 pt-2">
+        <h3 class="text-sm font-medium text-highlighted">
           Control timers
         </h3>
         <p v-if="data.timers_error && !data.control_timers.length" class="text-xs text-muted">
@@ -358,8 +370,8 @@ const otherColumns: TableColumn<Other>[] = [
           </template>
         </UTable>
       </div>
-      <div v-if="others.length" class="text-sm">
-        <h3 class="text-xs font-medium text-muted">
+      <div v-if="others.length" class="space-y-1 pt-2">
+        <h3 class="text-sm font-medium text-highlighted">
           Also reported
         </h3>
         <UTable

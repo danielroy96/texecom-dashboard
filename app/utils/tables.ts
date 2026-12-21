@@ -1,3 +1,23 @@
+import type { Row } from '@tanstack/vue-table'
+import { getGroupedRowModel } from '@tanstack/vue-table'
+
+// Both output tables keep banks open across refreshes. UTable also gives
+// each expanded row a detail slot, which would add a second row divider.
+// Only expand the banks and hide their unused detail rows.
+export function outputBankOptions<T>() {
+  return {
+    groupingOptions: {
+      getGroupedRowModel: getGroupedRowModel<T>(),
+      groupedColumnMode: 'remove' as const,
+    },
+    expandedOptions: {
+      autoResetExpanded: false,
+      getIsRowExpanded: (row: Row<T>) => row.getIsGrouped(),
+    },
+    bankTableBody: '[&>tr[data-expanded=true]+tr]:hidden',
+  }
+}
+
 // Long lists scroll under their headings. On short screens leave enough space
 // to read a row and let the page scroll past any notices above the table.
 export const listTableCardUI = {

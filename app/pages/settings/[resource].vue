@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { Column, Row } from '@tanstack/vue-table'
+import type { Column } from '@tanstack/vue-table'
 import type { Item, Resource } from '~/utils/types'
-import { getGroupedRowModel } from '@tanstack/vue-table'
 import { refDebounced, useElementSize } from '@vueuse/core'
 
 // One kind of setting (zones, users...), built from the service's schema: a table of every
@@ -170,16 +169,7 @@ const grouped = computed(() => resource.value?.key === 'outputs' && !!resource.v
 const grouping = computed(() => grouped.value
   ? ['bank']
   : [])
-const groupingOptions = {
-  getGroupedRowModel: getGroupedRowModel(),
-  groupedColumnMode: 'remove' as const,
-}
-// Keep output banks open. Expanding their items would add an empty detail row
-// after every setting, including settings on pages without groups.
-const expandedOptions = {
-  autoResetExpanded: false,
-  getIsRowExpanded: (row: Row<Item>) => row.getIsGrouped(),
-}
+const { groupingOptions, expandedOptions, bankTableBody } = outputBankOptions<Item>()
 
 // Native focus scrolling can leave a sort button behind the pinned columns.
 // Only adjust keyboard focus so a pointer press never moves its target.
@@ -609,7 +599,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
           sticky
           :ui="{
             tr: 'group/row cursor-pointer data-[selected=true]:bg-elevated',
-            tbody: '[&>tr]:data-[selectable=true]:hover:bg-elevated [&>tr[data-expanded=true]+tr]:hidden',
+            tbody: ['[&>tr]:data-[selectable=true]:hover:bg-elevated', bankTableBody],
             th: 'not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2',
             td: [
               'empty:p-0 not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2 @max-[23rem]/table:last:px-1',
