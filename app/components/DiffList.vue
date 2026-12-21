@@ -18,6 +18,8 @@ export interface DiffRow {
 
 export interface DiffGroup {
   key: string
+  /** An optional in-page destination for jumping within a long review. */
+  target?: string
   title: string
   rows: DiffRow[]
   /** Where the item's settings are. */
@@ -61,10 +63,15 @@ const ui = {
 
 <template>
   <div class="space-y-3">
-    <div v-for="g in groups" :key="g.key" class="overflow-hidden rounded-lg border border-default">
+    <div
+      v-for="g in groups" :id="g.target" :key="g.key"
+      :role="g.target ? 'group' : undefined"
+      :aria-label="g.target ? g.title : undefined" :tabindex="g.target ? -1 : undefined"
+      class="@container/diff scroll-mt-3 overflow-hidden rounded-lg border border-default focus-visible:outline-2 focus-visible:outline-primary"
+    >
       <div class="flex flex-wrap items-center gap-2 border-b border-default bg-elevated/40 px-2 py-2 sm:px-4">
         <slot name="leading" :group="g" />
-        <span class="min-w-0 flex-auto font-medium wrap-anywhere text-highlighted">{{ g.title }}</span>
+        <span class="min-w-0 flex-auto font-medium wrap-anywhere text-highlighted @max-xs/diff:text-sm">{{ g.title }}</span>
         <div v-if="$slots.actions" class="ms-auto flex flex-wrap items-center justify-end gap-1">
           <slot name="actions" :group="g" />
         </div>
