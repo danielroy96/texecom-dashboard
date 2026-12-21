@@ -279,7 +279,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
     description="The panel's power, the devices on its network and their live status, the wireless devices and how often each zone is active."
   >
     <template #actions>
-      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="load" />
+      <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Refresh device and zone readings" :loading="loading" @click="load" />
     </template>
 
     <div class="flex flex-wrap items-center justify-between gap-3">

@@ -340,8 +340,8 @@ const readAtText = computed(() => readAt.value
       </UFieldGroup>
     </template>
     <template #actions>
-      <UButton color="neutral" variant="outline" icon="i-lucide-download" label="Export" aria-label="Export" :ui="{ label: 'hidden @md/panel:inline' }" :loading="exporting" :disabled="loading || (!next && !filtered.length)" @click="exportCsv" />
-      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="load(true)" />
+      <PanelAction icon="i-lucide-download" label="Export" hint="Download matching events as CSV" :loading="exporting" :disabled="loading || (!next && !filtered.length)" @click="exportCsv" />
+      <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read the latest events from the panel" :loading="loading" @click="load(true)" />
     </template>
 
     <UTabs

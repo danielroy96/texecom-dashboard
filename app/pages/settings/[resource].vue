@@ -3,7 +3,7 @@ import type { TableColumn } from '@nuxt/ui'
 import type { Column, Row } from '@tanstack/vue-table'
 import type { Item, Resource } from '~/utils/types'
 import { getGroupedRowModel } from '@tanstack/vue-table'
-import { useMediaQuery } from '@vueuse/core'
+import { refDebounced, useElementSize } from '@vueuse/core'
 
 // One kind of setting (zones, users...), built from the service's schema: a table of every
 // item, and an editor for the one you pick. A panel-wide list (System timers...) has one item,
@@ -93,8 +93,13 @@ const NARROW_HIDDEN: Record<string, string[]> = {
   zones: ['wiring', 'chime'],
   users: ['keyfob'],
 }
-const phone = useMediaQuery('(max-width: 479px)')
-const compact = useMediaQuery('(max-width: 1100px)')
+// The sidebar can take up more room than two columns. Measure the scrolling
+// viewport so its collapse button and browser resizing give the same defaults.
+const { width } = useElementSize(() => table.value?.$el)
+// Changing columns can change row heights. Let the resize observer finish first.
+const tableWidth = refDebounced(width, 30)
+const phone = computed(() => tableWidth.value < 440)
+const compact = computed(() => tableWidth.value < 780)
 const userColumns = ref<Record<string, boolean>>({})
 const columnVisibility = ref<Record<string, boolean>>({})
 watch(() => resource.value?.key, () => {
@@ -419,26 +424,33 @@ const columns = computed<TableColumn<Item>[]>(() => {
   ]
 })
 
-const columnItems = computed(() => [
-  view.value.columns
-    .filter(([key]) => resource.value?.fields.some(f => f.key === key))
-    .map(([key, header]) => ({
-      label: header,
-      type: 'checkbox' as const,
-      checked: columnVisibility.value[key] !== false,
-      onUpdateChecked: (v: boolean) => (userColumns.value = { ...userColumns.value, [key]: v }),
-      onSelect: (e: Event) => e.preventDefault(),
-    })),
-])
+const columnItems = computed(() => view.value.columns
+  .filter(([key]) => resource.value?.fields.some(f => f.key === key))
+  .map(([key, header]) => ({
+    label: header,
+    type: 'checkbox' as const,
+    checked: columnVisibility.value[key] !== false,
+    onUpdateChecked: (v: boolean) => (userColumns.value = { ...userColumns.value, [key]: v }),
+    onSelect: (e: Event) => e.preventDefault(),
+  })))
 
+// A second menu beside this one can fall outside the screen on a phone.
 const moreItems = computed(() => [
-  { label: 'Columns', icon: 'i-lucide-columns-3', children: columnItems.value },
-  {
-    label: 'Read again',
-    icon: 'i-lucide-refresh-cw',
-    disabled: loading.value,
-    onSelect: () => void readAgain(),
-  },
+  [
+    {
+      label: 'Read again',
+      description: tableWidth.value < 480 || ticked.value.length
+        ? readNote.value || undefined
+        : undefined,
+      icon: 'i-lucide-refresh-cw',
+      disabled: loading.value,
+      onSelect: () => void readAgain(),
+    },
+  ],
+  [
+    { label: 'Columns', type: 'label' as const },
+    ...columnItems.value,
+  ],
 ])
 
 const editorOpen = computed({
@@ -486,7 +498,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
     <template v-if="resource" #filters>
       <FilterInput v-if="single" v-model="findSetting" label="Find a setting" />
       <template v-else>
-        <FilterInput v-model="search" :label="searchLabel" :placeholder="phone ? 'Search' : searchLabel" class="basis-28" />
+        <FilterInput v-model="search" :label="searchLabel" :placeholder="tableWidth < 600 ? 'Search' : searchLabel" class="basis-28" />
         <UBadge
           v-if="findSetting"
           color="primary"
@@ -507,15 +519,18 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         <UButton v-if="ticked.length > 1" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
         <UButton color="neutral" variant="ghost" label="Clear" @click="rowSelection = {}" />
       </template>
-      <UButton v-else-if="free" icon="i-lucide-plus" :label="view.add" @click="selected = free" />
-      <UDropdownMenu v-if="compact && !single && columnItems[0]?.length" :items="moreItems" :content="{ align: 'end' }">
-        <UButton color="neutral" variant="outline" icon="i-lucide-ellipsis" label="More" aria-label="More table actions" :ui="{ label: 'hidden @md/panel:inline' }" />
+      <UButton v-else-if="free" icon="i-lucide-plus" :aria-label="view.add" @click="selected = free">
+        <span class="@md/panel:hidden">Add</span>
+        <span class="hidden @md/panel:inline">{{ view.add }}</span>
+      </UButton>
+      <UDropdownMenu v-if="compact && !single && columnItems.length" :items="moreItems" :modal="false" :content="{ align: 'end' }" :ui="{ content: 'min-w-44', item: 'py-2' }">
+        <UButton color="neutral" variant="outline" icon="i-lucide-ellipsis" label="More" aria-label="More table actions" class="@max-md/panel:px-1.5" :ui="{ label: 'hidden @md/panel:inline' }" />
       </UDropdownMenu>
       <template v-else>
-        <UDropdownMenu v-if="!single && columnItems[0]?.length" :items="columnItems" :content="{ align: 'end' }">
+        <UDropdownMenu v-if="!single && columnItems.length" :items="columnItems" :modal="false" :content="{ align: 'end' }">
           <UButton color="neutral" variant="outline" icon="i-lucide-columns-3" label="Columns" />
         </UDropdownMenu>
-        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="readAgain" />
+        <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read these settings from the panel" :loading="loading" @click="readAgain" />
       </template>
     </template>
 

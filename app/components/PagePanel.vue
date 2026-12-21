@@ -95,10 +95,17 @@ const connectionNotice = computed(() => {
           <UButton color="neutral" variant="outline" size="sm" label="Retry" loading-auto @click="refresh" />
         </template>
       </UBanner>
-      <UDashboardNavbar :title="title" :ui="{ root: 'h-auto min-h-16 flex-wrap py-2', title: 'whitespace-normal', right: 'ms-auto max-w-full flex-wrap justify-end gap-2' }">
+      <UDashboardNavbar
+        :title="title"
+        :ui="{
+          root: 'h-auto min-h-16 flex-wrap py-2 short:min-h-12',
+          title: 'whitespace-normal',
+          right: 'ms-auto max-w-full flex-wrap justify-end gap-2',
+        }"
+      >
         <template #leading="{ ui }">
           <UDashboardSidebarCollapse />
-          <UIcon v-if="icon" :name="icon" :class="ui.icon()" />
+          <UIcon v-if="icon" :name="icon" class="hidden @lg/panel:block" :class="ui.icon()" />
         </template>
         <template #right>
           <slot v-if="!$slots.filters" name="actions" />
@@ -114,6 +121,8 @@ const connectionNotice = computed(() => {
             color="warning"
             variant="subtle"
             icon="i-lucide-git-compare"
+            class="@max-md/panel:px-2 @max-md/panel:py-2 @max-md/panel:text-xs"
+            :ui="{ leadingIcon: 'hidden @xl/panel:block' }"
             :aria-label="`Review (${count}) · ${count} ${count === 1 ? 'change' : 'changes'} to review`"
             :label="`Review (${count})`"
             @click="reviewing = true"

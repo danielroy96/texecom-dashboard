@@ -93,7 +93,7 @@ const error = computed(() => readError.value && !panelBusy.busy.value
       <USwitch v-if="!filter" v-model="onlyChanged" label="Changed only" class="shrink-0 @max-[22rem]/panel:order-last @max-[22rem]/panel:basis-full" />
     </template>
     <template v-if="topic && schema" #actions>
-      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" aria-label="Read again" :ui="{ label: 'hidden @md/panel:inline' }" :loading="loading" @click="readAgain" />
+      <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read these settings from the panel" :loading="loading" @click="readAgain" />
     </template>
 
     <UEmpty v-if="!topic" icon="i-lucide-settings" title="No such setting" />
