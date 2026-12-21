@@ -1,6 +1,6 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, areaSummary, bitsOn, csvCell, fieldLabel, formatDrift, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneSettings } from '~/utils/format'
+import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, fieldLabel, formatDrift, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneSettings } from '~/utils/format'
 
 describe('zone shortcuts', () => {
   const zones = [
@@ -334,5 +334,29 @@ describe('namesFirst', () => {
   })
   it('leaves the order alone with nothing typed', () => {
     expect(namesFirst(' ', items)).toBe(items)
+  })
+})
+
+describe('commonTimes', () => {
+  const timer = (unit: string, max = 999) => ({
+    key: 't',
+    label: 'T',
+    kind: 'int',
+    unit,
+    max,
+  }) as Field
+  it('offers times around the one on the panel', () => {
+    expect(commonTimes(timer('min'), 120)).toEqual([45, 60, 90, 120, 180, 240]) // supervision time
+    expect(commonTimes(timer('min'), 15)).toEqual([3, 5, 10, 15, 20, 30]) // bell duration
+    expect(commonTimes(timer('s'), 180)).toEqual([60, 90, 120, 180, 240, 300]) // menu time out
+    expect(commonTimes(timer('s'), 7)).toEqual([5, 10, 15, 20, 30, 45]) // double knock
+  })
+  it('keeps to the ends of the list, and the setting\'s limits', () => {
+    expect(commonTimes(timer('min'), 0)).toEqual([1, 2, 3, 5, 10, 15])
+    expect(commonTimes(timer('min'), 999)).toEqual([45, 60, 90, 120, 180, 240])
+    expect(commonTimes(timer('s', 20), 10)).toEqual([5, 10, 15, 20])
+  })
+  it('offers nothing for other units', () => {
+    expect(commonTimes(timer('weeks'), 52)).toEqual([])
   })
 })

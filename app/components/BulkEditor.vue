@@ -88,7 +88,7 @@ function undo() {
           <UAlert v-if="field.risk" class="mt-2" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :description="field.risk" />
         </fieldset>
         <FieldControl
-          v-else :field="field" :value="records[0]?.[field.key]" :mixed="differs(field)" :original="records[0]?.[field.key]"
+          v-else :field="field" :value="records[0]?.[field.key]" :mixed="differs(field)" :original="records[0]?.[field.key]" :times-near="Number(initial[0]?.[field.key])"
           @change="v => set(field, () => v)"
         />
       </div>

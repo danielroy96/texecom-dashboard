@@ -12,6 +12,8 @@ const props = defineProps<{
   mixed?: boolean
   value: FieldValue | undefined
   original: FieldValue | undefined
+  /** The value to offer common times around, if it isn't `original` (several items at once). */
+  timesNear?: number
   /** The item's values with its staged changes, for settings that depend on another of its own. */
   values?: Values
   /** Mark unconfirmed fields (when the page mixes them with confirmed ones). */
@@ -108,13 +110,9 @@ const helpShown = computed(() => helpParts(shortHelp.value && !showAllHelp.value
   ? shortHelp.value
   : props.field.help ?? '', schema.value?.resources ?? []))
 
-// Common times, one click each, for timers.
-const CHIPS: Record<string, number[]> = {
-  s: [10, 20, 30, 45, 60, 120],
-  min: [1, 2, 3, 5, 10, 15, 20],
-}
-const chips = computed(() => (CHIPS[props.field.unit ?? ''] ?? [])
-  .filter(v => (props.field.min ?? 0) <= v && v <= (props.field.max ?? Infinity)))
+// Common times, one click each, for timers. They follow the panel's value, not the edit, so they
+// stay put while someone tries them.
+const chips = computed(() => commonTimes(props.field, props.timesNear ?? props.original))
 const schedule = computed(() => {
   const v = Number(props.value)
   return props.mixed || formatSchedule(v).startsWith('Invalid')

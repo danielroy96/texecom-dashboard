@@ -94,6 +94,49 @@ export const AREA_STATES: Record<string, { label: string, color: 'success' | 'wa
   triggered: { label: 'Alarm', color: 'error', icon: 'i-lucide-siren' },
 }
 
+const COMMON_TIMES: Record<string, number[]> = {
+  s: [
+    5,
+    10,
+    15,
+    20,
+    30,
+    45,
+    60,
+    90,
+    120,
+    180,
+    240,
+    300,
+  ],
+  min: [
+    1,
+    2,
+    3,
+    5,
+    10,
+    15,
+    20,
+    30,
+    45,
+    60,
+    90,
+    120,
+    180,
+    240,
+  ],
+}
+
+// Six common times to offer for a timer, around the one on the panel: timers in minutes run from
+// a bell delay of 1 to a supervision time of 120.
+export function commonTimes(field: Field, onPanel: FieldValue | undefined): number[] {
+  const { unit = '', min = 0, max = Infinity } = field
+  const times = (COMMON_TIMES[unit] ?? []).filter(t => min <= t && t <= max)
+  const shorter = times.filter(t => t < Number(onPanel ?? 0)).length
+  const start = Math.max(0, Math.min(shorter - 3, times.length - 6))
+  return times.slice(start, start + 6)
+}
+
 /** Whether a field applies to an item (see Field.when). */
 export function applies(field: Field, values: Values) {
   if (field.exclude_when?.in.includes(values[field.exclude_when.field]!))
