@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { DeviceDiagnostics, DiagError, ZonesDiagnostics } from '~/utils/types'
-import { useQuery } from '@pinia/colada'
+import type { DiagError } from '~/utils/types'
 
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
 // service can read it: the panel's power, the devices on its network, the wireless devices, how
@@ -9,21 +8,10 @@ import { useQuery } from '@pinia/colada'
 // Network devices' live status (fitted, missing, tamper, errors, outputs, supply) comes from the
 // panel's RAM, where the keypad's View RKP Status and View Exp. Status read it.
 
-const { api } = useApi()
 const { state } = usePanel()
 
-// Each part is kept for the sign-in (so coming back shows the last read at once) and shown as
-// soon as it arrives, not when the slowest is in. Under the config key: signing out forgets them
-// and a send reads them again.
-function part<T>(name: string) {
-  return useQuery({
-    key: [CONFIG_KEY, 'diagnostics', name],
-    query: ({ signal }) => api<T>(`diagnostics/${name}`, { signal }),
-    staleTime: 0,
-  })
-}
-const deviceQuery = part<DeviceDiagnostics>('devices')
-const zoneQuery = part<ZonesDiagnostics>('zones')
+const deviceQuery = useDiagnosticQuery('devices')
+const zoneQuery = useDiagnosticQuery('zones')
 const queries = [deviceQuery, zoneQuery]
 const wirelessRead = useWireless()
 const { wireless, rows: wirelessRows, notice: wirelessNotice, stale: wirelessStale, receiverStatus } = wirelessRead

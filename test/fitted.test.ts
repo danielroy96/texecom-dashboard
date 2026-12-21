@@ -1,0 +1,138 @@
+import { PiniaColada } from '@pinia/colada'
+import { createPinia, disposePinia } from 'pinia'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { computed, createApp, effectScope, nextTick, ref, shallowRef, toValue, watch } from 'vue'
+import { CONFIG_KEY, useConfig, useConfigItems } from '~/composables/useConfig'
+import { useDiagnosticQuery } from '~/composables/useDiagnosticQuery'
+import { useFitted } from '~/composables/useFitted'
+import { networkDeviceInUse } from '~/utils/diagnostics'
+import { wirelessLearned } from '~/utils/format'
+
+describe('sidebar settings visibility', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  // Use real cache invalidation: a config event can cancel an outstanding
+  // read before the service's first answer reaches the sidebar.
+  function setup() {
+    const api = vi.fn()
+    const schema = shallowRef<{ resources: { key: string }[] } | null>(null)
+    const runtime = {
+      ref,
+      computed,
+      watch,
+      toValue,
+      wirelessLearned,
+      networkDeviceInUse,
+      CONFIG_KEY,
+      useConfig,
+      useConfigItems,
+      useDiagnosticQuery,
+      useApi: () => ({ api }),
+      usePanel: () => ({ schema }),
+      notePanelValues: vi.fn(),
+    }
+    for (const [key, value] of Object.entries(runtime))
+      vi.stubGlobal(key, value)
+
+    const pinia = createPinia()
+    const app = createApp({}).use(pinia).use(PiniaColada)
+    const scope = effectScope()
+    const view = app.runWithContext(() => scope.run(() => ({
+      fitted: useFitted(),
+      config: useConfig(),
+    }))!)
+    const load = (...keys: string[]) => {
+      schema.value = {
+        resources: keys.map(key => ({ key })),
+      }
+      return nextTick()
+    }
+    return {
+      ...view,
+      api,
+      load,
+      schema,
+      openDevices: () => app.runWithContext(() => scope.run(() => useDiagnosticQuery('devices'))!),
+      stop() {
+        scope.stop()
+        disposePinia(pinia)
+      },
+    }
+  }
+
+  it('recovers when the panel finishes reading wireless during the initial request', async ({ onTestFinished }) => {
+    const { fitted, config, api, load, stop } = setup()
+    onTestFinished(stop)
+    const first = Promise.withResolvers<unknown>()
+    api.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ items: [] })
+    expect(api).not.toHaveBeenCalled()
+    await load('wireless')
+    expect(api).toHaveBeenCalledTimes(1)
+    expect(fitted.isHidden('wireless')).toBe(false)
+    config.changed('wireless')
+    expect(api.mock.calls[0]![1].signal.aborted).toBe(true)
+    await vi.waitFor(() => expect(fitted.isHidden('wireless')).toBe(true))
+    const learned = {
+      values: { device_id: 1, device_type: 1 },
+    }
+    first.resolve({
+      items: [learned],
+    })
+    await first.promise
+    await nextTick()
+    expect(fitted.isHidden('wireless')).toBe(true)
+    api.mockResolvedValueOnce({
+      items: [learned],
+    })
+    config.changed('wireless')
+    await vi.waitFor(() => expect(fitted.isHidden('wireless')).toBe(false))
+  })
+
+  it('shares the initial read and keeps the same directory until the hardware changes', async ({ onTestFinished }) => {
+    const { fitted, api, load, openDevices, stop } = setup()
+    onTestFinished(stop)
+    const first = Promise.withResolvers<unknown>()
+    api.mockReturnValueOnce(first.promise)
+    await load('expanders')
+    const page = openDevices()
+    const network = (present: boolean) => ({
+      status_mapped: true,
+      expanders: [
+        {
+          status: { present },
+        },
+      ],
+    })
+    first.resolve(network(false))
+    await vi.waitFor(() => expect(fitted.isHidden('expanders')).toBe(true))
+    expect(api).toHaveBeenCalledTimes(1)
+    const directory = fitted.hidden.value
+    api.mockResolvedValueOnce(network(false))
+    await page.refetch()
+    expect(fitted.hidden.value).toBe(directory)
+    api.mockResolvedValueOnce(network(true))
+    await page.refetch()
+    expect(fitted.isHidden('expanders')).toBe(false)
+  })
+
+  it('forgets the previous panel at sign-out and leaves unknown settings visible', async ({ onTestFinished }) => {
+    const { fitted, config, api, load, schema, stop } = setup()
+    onTestFinished(stop)
+    const unused = {
+      values: { protocol: 0 },
+    }
+    api.mockResolvedValueOnce({
+      items: [unused],
+    })
+    await load('arcs')
+    await vi.waitFor(() => expect(fitted.isHidden('event_reports')).toBe(true))
+    schema.value = null
+    config.clear()
+    await nextTick()
+    expect(fitted.hidden.value.size).toBe(0)
+    api.mockRejectedValueOnce(new Error('Panel unavailable'))
+    await load('arcs')
+    await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(2))
+    expect(fitted.hidden.value.size).toBe(0)
+  })
+})

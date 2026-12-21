@@ -39,6 +39,7 @@ Run the following checks against the simulated Premier Elite 64 with its example
 
 | Check | Expected result |
 | --- | --- |
+| Open Wireless devices directly in a short window, then reopen the menu on a phone. | The current page is in view with Find a setting and Show hidden settings. The information button explains why the simulated panel hides four pages, including Reporting. |
 | Search for `Z9`, `Device 1`, the device ID, then `Low battery`. Clear the search with Escape. | The first three find Front Door. The warning finds Bathroom. Clearing the search keeps focus in the field. |
 | Sort by signal, change from a wide table to a phone layout and reverse the order. | The compact sort control keeps the column and direction. Missing readings stay last. |
 | Choose Bathroom in the receiver’s route menu. Focus Front Door, then return to the menu. | Bathroom reaches the receiver via Living Room. Keyboard focus previews Front Door and leaving it restores the selected route. |
@@ -48,4 +49,4 @@ Run the following checks against the simulated Premier Elite 64 with its example
 
 Additional browser checks used modified responses to cover cases the simulator does not normally produce. With two receivers, check that each lists its own zones and the panel’s jamming history appears once. A present but unconfirmed keypad and a lost expander must remain visible. A simultaneous tamper must still show. Fail the second diagnostic read, check that old healthy readings are labelled and old warnings remain visible, then retry. A hidden tab should defer scheduled reads and catch up once on return.
 
-The follow-up covered 33 routes in Chromium and 15 in WebKit. Both engines were used for the focused checks in light and dark modes. The temporary browser harness used a simulated clipboard. The permanent tests cover [diagnostic refreshes](../test/diagnosticRefresh.test.ts), [readings and warnings](../test/diagnostics.test.ts) and [route layout](../test/wirelessMap.test.ts).
+The follow-up covered 33 routes in Chromium and 15 in WebKit. Both engines were used for the focused checks in light and dark modes. The temporary browser harness used a simulated clipboard. The permanent tests cover [sidebar updates and interrupted reads](../test/fitted.test.ts), [diagnostic refreshes](../test/diagnosticRefresh.test.ts), [readings and warnings](../test/diagnostics.test.ts) and [route layout](../test/wirelessMap.test.ts).

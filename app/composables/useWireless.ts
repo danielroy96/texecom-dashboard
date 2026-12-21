@@ -1,6 +1,3 @@
-import type { WirelessDiagnostics } from '~/utils/types'
-import { useQuery } from '@pinia/colada'
-
 // Every wireless device's health as the service last read it, shared by the Wireless page and
 // the summary on Diagnostics. Read again every minute while someone has a page open that shows
 // it, and shortly after the panel logs something or a zone changes.
@@ -8,14 +5,7 @@ import { useQuery } from '@pinia/colada'
 export type WirelessRow = ReturnType<typeof useWireless>['rows']['value'][number]
 
 export function useWireless() {
-  const { api } = useApi()
-
-  // Under the config key: signing out forgets it and a send reads it again.
-  const query = useQuery({
-    key: [CONFIG_KEY, 'diagnostics', 'wireless'],
-    query: ({ signal }) => api<WirelessDiagnostics>('diagnostics/wireless', { signal }),
-    staleTime: 0,
-  })
+  const query = useDiagnosticQuery('wireless')
   const wireless = computed(() => query.data.value ?? null)
   const rows = computed(() => (wireless.value?.zones ?? []).map((zone) => {
     const warnings = wirelessWarnings(zone)

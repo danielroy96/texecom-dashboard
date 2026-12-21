@@ -1,68 +1,45 @@
-import type { DeviceDiagnostics, Item } from '~/utils/types'
-
-// Which settings are for hardware this panel hasn't got, so the sidebar can leave them out:
-// wireless with no device learned, ARCs (and what's sent to them) with none set up, expanders
-// when the panel's live status shows none fitted. Anything not known stays shown. "Show all"
-// brings them back; a hidden page still opens from its link or search.
-
-const hidden = ref<Set<string>>(new Set())
-const showAll = ref(false)
-let checked = false
+// Hide only pages we know aren't used. The sidebar follows the same reads
+// as settings and Diagnostics, including a replacement when a panel update
+// interrupts the first read. A direct link or search still opens any page.
 
 export function useFitted() {
-  const { api } = useApi()
-  const config = useConfig()
   const { schema } = usePanel()
+  const supported = (key: string) => schema.value?.resources.some(r => r.key === key)
+  const wireless = useConfigItems(() => supported('wireless')
+    ? 'wireless'
+    : undefined)
+  const arcs = useConfigItems(() => supported('arcs')
+    ? 'arcs'
+    : undefined)
+  const devices = useDiagnosticQuery('devices', {
+    enabled: () => !!supported('expanders'),
+    // The sidebar only needs a first read and invalidations. Diagnostics
+    // checks again whenever it opens and shares its later updates here.
+    staleTime: Infinity,
+  })
 
-  if (import.meta.client && !checked)
-    showAll.value = localStorage.getItem('texecom-dashboard-show-all') === '1'
+  const showAll = ref(import.meta.client && localStorage.getItem('texecom-dashboard-show-all') === '1')
   watch(showAll, v => localStorage.setItem('texecom-dashboard-show-all', v
     ? '1'
     : '0'))
 
-  async function none(resource: string, inUse: (i: Item) => boolean) {
-    if (!schema.value?.resources.some(r => r.key === resource))
-      return false
-    try {
-      return !(await config.items(resource)).some(inUse)
-    }
-    catch {
-      return false
-    }
-  }
-
-  /** Check once per sign-in, after the schema has loaded. */
-  async function check(force = false) {
-    if ((checked && !force) || !schema.value)
-      return
-    checked = true
+  const hidden = computed<Set<string>>((previous) => {
     const out = new Set<string>()
-    const [noWireless, noArcs, devices] = await Promise.all([
-      none('wireless', i => wirelessLearned(i.values)),
-      none('arcs', i => i.values.protocol !== 0),
-      api<DeviceDiagnostics>('diagnostics/devices').catch(() => null),
-    ])
-    if (noWireless)
+    if (wireless.status.value === 'success' && !wireless.items.value.some(i => wirelessLearned(i.values)))
       out.add('wireless')
-    if (noArcs)
+    if (arcs.status.value === 'success' && arcs.items.value.every(i => i.values.protocol === 0))
       ['arcs', 'zone_reports', 'event_reports'].forEach(k => out.add(k))
-    if (devices?.status_mapped && devices.expanders.length && devices.expanders.every(e => !networkDeviceInUse(e.status, true)))
+    const network = devices.data.value
+    if (devices.status.value === 'success' && network?.status_mapped && network.expanders.length
+      && network.expanders.every(e => !networkDeviceInUse(e.status, true))) {
       out.add('expanders')
-    hidden.value = out
-  }
-
-  function reset() {
-    checked = false
-    hidden.value = new Set()
-  }
+    }
+    // Preserving the directory also preserves the selection in Find a setting.
+    return previous?.size === out.size && [...out].every(key => previous.has(key))
+      ? previous
+      : out
+  })
 
   const isHidden = (key: string) => !showAll.value && hidden.value.has(key)
-
-  return {
-    hidden,
-    showAll,
-    check,
-    reset,
-    isHidden,
-  }
+  return { hidden, showAll, isHidden }
 }

@@ -28,7 +28,6 @@ watch(() => auth.status.value, (s) => {
     panel.stop()
     config.clear()
     forgetScreens()
-    fitted.reset()
     reviewing.value = false
     // Staged changes survive a reload (the sign-in is checked again first), but not a sign-out
     // or a refused sign-in.
@@ -42,9 +41,8 @@ panel.onConfigRead(config.changed)
 
 // After a send, every settings read is out of date: pages showing one read again now.
 watch(savedAt, () => {
-  void config.invalidate().finally(() => fitted.check(true))
+  void config.invalidate()
 })
-watch(() => panel.schema.value, s => s && void fitted.check(), { immediate: true })
 
 // What needs someone now, for the Overview's badge: areas in alarm, and the panel's faults and
 // tampers.
