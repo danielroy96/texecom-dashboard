@@ -25,10 +25,27 @@ The numbers below match the [original findings](ui-review.md). The [development 
 | 17 · Language | Confirm Guard (Interior) on the setup table and find Guard Access (Perimeter) by either name. Check field references and help. | Simulated profile, schema tests and existing firmware and manual evidence. Keyswitch attribute meanings remain unconfirmed, so use the keypad for those attributes. |
 | 18 · Sign-in | Return HTTP 403 from the account check. Verify the neutral denial and Use another account. | Intercepted response in the development build. |
 
-## Coverage and limits
+## Coverage and limits of the original review
 
 Chromium rendered 33 routes at 1440, 1024, 768 and 390 px. Axe sampled 11 light pages, dark Overview and Bells and sounders, plus the zone, bulk and review drawers. The browser checks used a temporary Playwright harness. The permanent dashboard tests include [editing](../test/editing.test.ts) and [formatting](../test/format.test.ts). Service tests include `internal/api/editing_test.go`, `availability_test.go` and `backups_test.go`.
 
 Dashboard lint, type checking, 75 Vitest tests and the production build passed. The service passed `go test -race ./...` and `go vet ./...`. The build emitted warnings about CSS source maps and bundle size.
 
 No live panel, physical sounders, real Home Assistant sign-in, real user credentials, other firmware profiles or assistive technology sessions were involved. The accessibility sample cannot establish full WCAG conformance.
+
+## Wireless devices and Diagnostics
+
+Run the following checks against the simulated Premier Elite 64 with its example devices and a disposable history directory. The rename and restore steps need settings writes enabled on the simulator.
+
+| Check | Expected result |
+| --- | --- |
+| Search for `Z9`, `Device 1`, the device ID, then `Low battery`. Clear the search with Escape. | The first three find Front Door. The warning finds Bathroom. Clearing the search keeps focus in the field. |
+| Sort by signal, change from a wide table to a phone layout and reverse the order. | The compact sort control keeps the column and direction. Missing readings stay last. |
+| Choose Bathroom in the receiver’s route menu. Focus Front Door, then return to the menu. | Bathroom reaches the receiver via Living Room. Keyboard focus previews Front Door and leaving it restores the selected route. |
+| Open Diagnostics and use Sections to reach Wireless. Follow the weakest signal and longest time since a message. | Each link opens the corresponding device’s Health tab. Zone 9 is device 1. An event marked Restore is distinguishable from an active fault. |
+| In Wireless devices, rename Zone 9 from Front Door to Entrance Hall in Settings. Review and send. | The name changes in the readings and on the Diagnostics map. Restore Front Door the same way and read it back. |
+| Open Raw reply with Enter on both the power card and a device with a receiver report. Press Escape. | The displayed bytes match the service reply. Escape returns to the button and leaves the device drawer open. |
+
+Additional browser checks used modified responses to cover cases the simulator does not normally produce. With two receivers, check that each lists its own zones and the panel’s jamming history appears once. A present but unconfirmed keypad and a lost expander must remain visible. A simultaneous tamper must still show. Fail the second diagnostic read, check that old healthy readings are labelled and old warnings remain visible, then retry. A hidden tab should defer scheduled reads and catch up once on return.
+
+The follow-up covered 33 routes in Chromium and 15 in WebKit. Both engines were used for the focused checks in light and dark modes. The temporary browser harness used a simulated clipboard. The permanent tests cover [diagnostic refreshes](../test/diagnosticRefresh.test.ts), [readings and warnings](../test/diagnostics.test.ts) and [route layout](../test/wirelessMap.test.ts).
