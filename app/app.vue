@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
+import { useMediaQuery } from '@vueuse/core'
 
 const auth = useAuth()
 const panel = usePanel()
@@ -11,6 +12,9 @@ const route = useRoute()
 const colorMode = useColorMode()
 // The sidebar folded to its icons (the navbar's button, remembered with the sidebar's width).
 const sidebarCollapsed = ref(false)
+// DashboardSidebar hides its desktop layout at lg. Retire its portalled popovers
+// and the mobile drawer when the visible layout changes, e.g. rotating a tablet.
+const desktop = useMediaQuery('(min-width: 64rem)')
 
 onMounted(() => {
   void auth.start()
@@ -51,6 +55,12 @@ const alertCount = computed(() => {
   return Object.values(s.areas ?? {}).filter(a => a.state === 'triggered').length
     + (s.conditions?.faults.length ?? 0) + (s.conditions?.tampers.length ?? 0)
 })
+
+const alertLabel = computed(() => alertCount.value
+  ? `Overview · ${alertCount.value} ${alertCount.value === 1
+    ? 'alert'
+    : 'alerts'}`
+  : 'Overview')
 
 // Keep one directory for navigation, search and tab titles. The sidebar omits
 // whole panel-wide lists and unconfigured hardware, but direct links still work.
@@ -120,12 +130,13 @@ const logPages = [
 ]
 
 // The sidebar: the everyday pages, then the settings sections (a section with one page is that
-// page; the others fold, open where the current page is), then the logs. Folded to icons, a
-// section lists its pages on hover and, tapped, opens its first page (a tablet can't hover).
+// page; the others fold, open where the current page is), then the logs. A section
+// always opens its list, even after switching from the desktop rail to the mobile menu.
 const nav = computed<NavigationMenuItem[][]>(() => [
   [
     {
       ...overview,
+      tooltip: { text: alertLabel.value },
       badge: alertCount.value
         ? {
             label: String(alertCount.value),
@@ -145,12 +156,7 @@ const nav = computed<NavigationMenuItem[][]>(() => [
           icon: NAV_GROUP_ICONS[group],
           defaultOpen: pages.some(p => route.path === p.to),
           children: pages,
-          ...(sidebarCollapsed.value
-            ? {
-                to: pages[0]!.to,
-                active: pages.some(p => route.path === p.to),
-              }
-            : {}),
+          active: desktop.value && sidebarCollapsed.value && pages.some(p => route.path === p.to),
         }),
   ],
   [
@@ -349,13 +355,14 @@ const menu = computed(() => [
     <UDashboardGroup v-else class="overflow-clip" unit="rem" storage="local" storage-key="texecom-dashboard">
       <UDashboardSidebar
         id="nav"
+        :key="desktop ? 'desktop' : 'mobile'"
         v-model:collapsed="sidebarCollapsed"
         collapsible
         :default-size="17"
         :ui="{ body: 'gap-2', footer: 'border-t border-default' }"
       >
         <template #header="{ collapsed }">
-          <div class="flex items-center gap-2 px-1">
+          <div class="flex items-center gap-2" :class="collapsed ? 'w-full justify-center' : 'px-1'">
             <UIcon name="i-lucide-shield" class="size-5 shrink-0 text-primary" />
             <span v-if="!collapsed" class="truncate font-semibold text-highlighted">Texecom Dashboard</span>
           </div>
@@ -370,8 +377,34 @@ const menu = computed(() => [
             :collapsed="collapsed"
             :ui="{ linkLabel: collapsed ? 'sr-only block' : '' }"
             tooltip
-            popover
-          />
+            :popover="{ mode: 'click' }"
+          >
+            <template v-if="collapsed" #item-leading="{ item, ui, active }">
+              <UTooltip v-if="item.children" :text="item.label" :content="{ side: 'right' }" :delay-duration="0">
+                <span class="relative -m-1.5 flex size-8 shrink-0 items-center justify-center">
+                  <UIcon :name="item.icon!" :class="ui.linkLeadingIcon({ active })" />
+                  <UIcon name="i-lucide-chevron-right" class="absolute -end-2 size-3 text-muted" />
+                </span>
+              </UTooltip>
+              <UChip v-else :show="!!item.badge" color="error" size="sm" inset>
+                <UIcon :name="item.icon!" :class="ui.linkLeadingIcon({ active })" />
+              </UChip>
+            </template>
+            <template v-if="collapsed" #item-label="{ item }">
+              {{ item.badge ? alertLabel : item.label }}
+            </template>
+            <!-- Close even on the current page, where no route change will dismiss the popover. -->
+            <template v-if="collapsed" #item-content="{ item, close }">
+              <UNavigationMenu
+                orientation="vertical"
+                :aria-label="item.label"
+                :items="[
+                  { type: 'label', label: item.label },
+                  ...(item.children ?? []).map(page => ({ ...page, onSelect: close })),
+                ]"
+              />
+            </template>
+          </UNavigationMenu>
           <USwitch
             v-if="!collapsed && fitted.hidden.value.size"
             v-model="fitted.showAll.value"
@@ -384,13 +417,15 @@ const menu = computed(() => [
         <template #footer="{ collapsed }">
           <div class="flex w-full items-center gap-1" :class="collapsed ? 'justify-center' : 'justify-between'">
             <UDropdownMenu :items="menu">
-              <UButton color="neutral" variant="ghost" class="min-w-0" :square="collapsed" :aria-label="collapsed ? 'Account' : undefined">
-                <UUser
-                  :name="collapsed ? undefined : auth.user.value?.name"
-                  :avatar="{ icon: 'i-lucide-user' }"
-                  size="sm"
-                />
-              </UButton>
+              <UTooltip text="Account" :disabled="!collapsed" :content="{ side: 'right' }">
+                <UButton color="neutral" variant="ghost" class="min-w-0" :class="{ 'p-0.5': collapsed }" :square="collapsed" :aria-label="collapsed ? 'Account' : undefined">
+                  <UUser
+                    :name="collapsed ? undefined : auth.user.value?.name"
+                    :avatar="{ icon: 'i-lucide-user' }"
+                    size="sm"
+                  />
+                </UButton>
+              </UTooltip>
             </UDropdownMenu>
             <UColorModeButton v-if="!collapsed" />
           </div>
