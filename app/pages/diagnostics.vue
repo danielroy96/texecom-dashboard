@@ -53,7 +53,10 @@ useDiagnosticRefresh(['keypads', 'expanders', 'zones'], load)
 
 /** Live power from the event stream, falling back to the diagnostics' reading. */
 const power = computed(() => state.value?.power ?? devices.value?.power ?? null)
-const mains = computed(() => state.value?.conditions.mains ?? devices.value?.power?.mains ?? null)
+// An explicit unknown in the live state supersedes an older mains reading.
+const mains = computed(() => state.value
+  ? state.value.conditions.mains
+  : devices.value?.power?.mains ?? null)
 
 const configError = computed<DiagError | null>(() => devices.value?.config_error ?? wireless.value?.config_error ?? zones.value?.config_error ?? null)
 
@@ -195,7 +198,7 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !netw
         </dl>
         <template v-if="devices?.power" #footer>
           <p class="text-xs text-muted">
-            Updated <RelativeTime :at="devices.power.read_at" />. Checked every minute. Current is measured in 9 mA steps.
+            Last diagnostic reading <RelativeTime :at="devices.power.read_at" />. Current is measured in 9 mA steps.
           </p>
         </template>
       </UCard>

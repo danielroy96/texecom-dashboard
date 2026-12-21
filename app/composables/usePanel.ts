@@ -48,6 +48,7 @@ function updateState(ev: LiveEvent) {
   }
   else if (ev.type === 'power') {
     s.power = ev
+    s.conditions.mains = ev.mains
   }
   else if (ev.type === 'output') {
     const outputs = s.outputs ?? (s.outputs = [])
