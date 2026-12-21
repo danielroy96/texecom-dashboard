@@ -32,6 +32,14 @@ const wireless = computed(() => wirelessQuery.data.value ?? null)
 const zones = computed(() => zoneQuery.data.value ?? null)
 const error = computed(() => queries.map(q => q.error.value).find(Boolean)?.message ?? null)
 const attentionOnly = ref(false)
+const clearAttention = [
+  {
+    label: 'Show all zones',
+    color: 'neutral' as const,
+    variant: 'outline' as const,
+    onClick: () => { attentionOnly.value = false },
+  },
+]
 function jump(section: string) {
   const target = document.getElementById(section.replace(' ', '-'))
   target?.focus({ preventScroll: true })
@@ -96,8 +104,29 @@ function deviceMode(v: number | null) {
 
 type WirelessZone = WirelessDiagnostics['zones'][number]
 
-/** Below this, a wireless link is worth a look (the keypad's own scale, 0-100). */
-const WEAK_SIGNAL = 30
+const wirelessRows = computed(() => (wireless.value?.zones ?? [])
+  .map(zone => ({
+    ...zone,
+    warnings: wirelessWarnings(zone),
+  }))
+  .filter(zone => !attentionOnly.value || zone.warnings.needsAttention))
+
+const wirelessSections = computed(() => [
+  {
+    label: 'About wireless readings',
+    icon: 'i-lucide-circle-help',
+    value: 'readings',
+    slot: 'readings' as const,
+    show: wireless.value?.zones.length,
+  },
+  {
+    label: 'Learned devices and reports',
+    icon: 'i-lucide-binary',
+    value: 'reports',
+    slot: 'reports' as const,
+    show: wireless.value?.devices.length,
+  },
+].filter(item => item.show))
 
 function lastMessage(z: WirelessZone) {
   const r = z.radio
@@ -111,28 +140,6 @@ function lastMessage(z: WirelessZone) {
   return m < 1
     ? 'Under a minute ago'
     : `${m} min ago`
-}
-
-function lowBattery(z: WirelessZone) {
-  return z.low_battery || !!z.radio?.low_battery
-}
-
-function signalTitle(z: WirelessZone) {
-  const r = z.radio
-  if (!r?.signal?.length)
-    return 'No message on record since the panel started'
-  const hops = r.signal.map(s => `${s}%`).join(' → ')
-  if (!r.repeaters)
-    return `Straight to the receiver: ${hops}`
-  const plural = r.repeaters > 1
-    ? 's'
-    : ''
-  return `Through ${r.repeaters} repeater${plural}: ${hops}`
-}
-
-/** Signal bars out of 4, at the keypad scale's 0, 30, 50 and 75%. */
-function bars(pct: number) {
-  return [0, 30, 50, 75].filter(t => pct > t || (t > 0 && pct >= t)).length
 }
 
 /** Fitted by the live status when it's read, else known from the service's config. */
@@ -202,48 +209,71 @@ function lastActive(z: ZoneDiagnostics) {
     return ago(z.last_active)
   if (!zones.value?.counting)
     return '—'
-  return zones.value.since
-    ? `Not since counting began, ${ago(zones.value.since)}`
-    : 'Not yet'
+  return 'None since counting began'
 }
 
-const countingFor = computed(() => zones.value?.since
-  ? ago(zones.value.since).replace(' ago', '')
-  : '')
+const activityRows = computed(() => (zones.value?.zones ?? [])
+  .filter(zone => !attentionOnly.value || quiet(zone.last_active) || zoneNow(zone).color !== 'success'))
 
+// On narrow cards, lay each reading out over a few lines. Keep the same
+// cells and headers, with visible labels for the values below the zone.
+const readingTableUI = {
+  root: '-mx-4 sm:-mx-6 focus-visible:-outline-offset-2',
+  base: '@max-2xl/table:block',
+  thead: '@max-2xl/table:sr-only',
+  tbody: '@max-2xl/table:block',
+  tr: '@max-2xl/table:grid @max-2xl/table:grid-cols-2 @max-2xl/table:items-center @max-2xl/table:gap-x-2 @max-2xl/table:gap-y-1.5 @max-2xl/table:px-4 sm:@max-2xl/table:px-6 @max-2xl/table:py-3',
+  th: cardTableUI.th,
+  td: 'p-0 whitespace-normal @2xl/table:p-2 @2xl/table:first:ps-6 @2xl/table:last:pe-6',
+}
 const zoneColumn = {
   id: 'zone',
   header: 'Zone',
   meta: {
-    class: { td: 'min-w-36 max-w-60 wrap-break-word @max-md/table:max-w-36' },
+    class: { td: 'wrap-anywhere @2xl/table:min-w-32 @2xl/table:max-w-60' },
   },
 }
-const wirelessColumns: TableColumn<WirelessZone>[] = [
+const summary = {
+  class: { td: '@max-2xl/table:row-start-1 @max-2xl/table:col-start-2 @max-2xl/table:text-right' },
+}
+const detail = {
+  class: { td: '@max-2xl/table:col-span-2 @max-2xl/table:flex @max-2xl/table:items-baseline @max-2xl/table:justify-between @max-2xl/table:gap-2 @max-2xl/table:text-right @max-2xl/table:text-xs' },
+}
+const wirelessColumns: TableColumn<(typeof wirelessRows.value)[number]>[] = [
   zoneColumn,
   {
     id: 'mode',
     header: 'Mode',
     meta: {
-      class: { td: 'min-w-28' },
+      class: { th: '@max-2xl/table:hidden', td: 'min-w-24 @max-2xl/table:hidden' },
     },
   },
-  { id: 'message', header: 'Last message' },
+  { id: 'message', header: 'Last message', meta: detail },
   { id: 'supervision', header: 'Supervision' },
-  { id: 'battery', header: 'Battery' },
-  { id: 'signal', header: 'Signal' },
+  {
+    id: 'battery',
+    header: 'Battery',
+    meta: {
+      class: { td: '@max-2xl/table:text-right' },
+    },
+  },
+  { id: 'signal', header: 'Signal', meta: summary },
 ]
 const zoneColumns: TableColumn<ZoneDiagnostics>[] = [
   zoneColumn,
-  { id: 'now', header: 'Now' },
+  { id: 'now', header: 'Now', meta: summary },
   {
     accessorKey: 'activations',
     header: 'Activations',
     meta: {
-      class: { th: 'text-right', td: 'text-right tabular-nums' },
+      class: {
+        th: 'text-right',
+        td: `${detail.class.td} text-right tabular-nums`,
+      },
     },
   },
-  { id: 'active', header: 'Last active' },
-  { id: 'alarm', header: 'Last alarm' },
+  { id: 'active', header: 'Last active', meta: detail },
+  { id: 'alarm', header: 'Last alarm', meta: detail },
 ]
 const eventColumns: TableColumn<ArchivedEntry>[] = [
   { accessorKey: 'name', header: 'Event' },
@@ -469,68 +499,68 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         <USkeleton v-for="n in 3" :key="n" class="h-8" />
       </div>
       <div v-else-if="wireless" class="space-y-3">
+        <UAlert
+          v-if="wireless.live_error" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+          title="Live wireless readings unavailable"
+          :description="wireless.live_error.code === 'udl_busy' ? 'The panel is busy. Try reading again in a minute.' : wireless.live_error.error"
+        />
+        <UEmpty
+          v-if="!wirelessRows.length" icon="i-lucide-radio" variant="naked" size="sm"
+          :title="!wireless.zones.length ? 'No wireless zones' : wireless.live_error ? 'No warnings in the available readings' : 'No wireless zones need attention'"
+          :actions="attentionOnly && wireless.zones.length ? clearAttention : undefined"
+        />
         <UTable
-          tabindex="0" role="region" aria-label="Wireless zones"
-          :data="attentionOnly ? wireless.zones.filter(z => z.supervision_fault || lowBattery(z) || z.radio?.tamper) : wireless.zones"
-          :columns="wirelessColumns" :column-pinning="{ left: ['zone'] }" :ui="cardTableUI"
-          @scroll.passive="updatePinnedDivider"
+          v-else
+          role="region" aria-label="Wireless zones"
+          :data="wirelessRows" :columns="wirelessColumns" :ui="readingTableUI"
+          :get-row-id="z => String(z.zone)"
         >
-          <template #empty>
-            <UEmpty icon="i-lucide-radio" :title="attentionOnly ? 'No wireless zones need attention' : 'No wireless zones'" variant="naked" size="sm" />
-          </template>
           <template #zone-cell="{ row: { original: z } }">
             <span class="font-medium text-highlighted">{{ z.name || `Zone ${z.zone}` }}</span>
-            <span v-if="z.name" class="text-muted"> · {{ z.zone }}</span>
-            <span v-if="z.radio?.type_name" class="block text-xs text-muted">{{ z.radio.type_name }}</span>
-            <UBadge v-if="z.radio?.tamper" class="mt-1" color="error" variant="subtle" size="sm" label="Tamper" />
+            <span v-if="z.name" class="whitespace-nowrap text-muted"> · {{ z.zone }}</span>
+            <span class="block text-xs text-muted">
+              {{ z.radio?.type_name }}
+              <span v-if="z.device_mode !== null" class="@2xl/table:hidden">{{ z.radio?.type_name ? ' · ' : '' }}<span class="sr-only">Mode </span>{{ deviceMode(z.device_mode) }}</span>
+            </span>
+            <UBadge v-if="z.warnings.tamper" class="mt-1" color="error" variant="subtle" size="sm" label="Tamper" />
           </template>
           <template #mode-cell="{ row: { original: z } }">
             {{ deviceMode(z.device_mode) }}
           </template>
           <template #message-cell="{ row: { original: z } }">
-            <span :class="z.radio?.over_an_hour ? 'text-warning' : ''">{{ lastMessage(z) }}</span>
+            <span class="shrink-0 @2xl/table:hidden" aria-hidden="true">Last message</span>
+            <span :class="{ 'text-warning': z.warnings.late }">{{ lastMessage(z) }}</span>
           </template>
           <template #supervision-cell="{ row: { original: z } }">
-            <UBadge :color="z.supervision_fault ? 'error' : 'success'" variant="subtle" :label="z.supervision_fault ? 'Fault' : 'OK'" />
+            <UBadge :color="z.warnings.supervision ? 'error' : 'success'" variant="subtle">
+              <span class="@2xl/table:hidden" aria-hidden="true">Supervision</span>{{ z.warnings.supervision ? 'Fault' : 'OK' }}
+            </UBadge>
           </template>
           <template #battery-cell="{ row: { original: z } }">
-            <UBadge :color="lowBattery(z) ? 'warning' : 'success'" variant="subtle" :label="lowBattery(z) ? 'Low' : 'OK'" />
+            <UBadge :color="z.warnings.battery ? 'warning' : 'success'" variant="subtle">
+              <span class="@2xl/table:hidden" aria-hidden="true">Battery</span>{{ z.warnings.battery ? 'Low' : 'OK' }}
+            </UBadge>
           </template>
           <template #signal-cell="{ row: { original: z } }">
-            <UTooltip v-if="z.signal !== null" :text="signalTitle(z)" :disabled="!signalTitle(z)">
-              <span class="inline-flex items-center gap-1.5 whitespace-nowrap" :class="z.signal < WEAK_SIGNAL ? 'text-warning' : ''">
-                <span class="inline-flex items-end gap-px" aria-hidden="true">
-                  <span
-                    v-for="b in 4"
-                    :key="b"
-                    class="w-1 rounded-sm"
-                    :class="b <= bars(z.signal) ? 'bg-current' : 'bg-accented'"
-                    :style="{ height: `${3 + b * 3}px` }"
-                  />
-                </span>
-                {{ z.signal }}%<template v-if="z.radio?.repeaters">
-                  <span class="text-muted"> · via {{ z.radio.repeaters }}</span>
-                </template>
-              </span>
-            </UTooltip>
-            <span v-else class="text-muted">—</span>
+            <WirelessSignal v-if="z.signal !== null" :zone="z.zone" :signal="z.signal" :radio="z.radio" :weak="z.warnings.weak" />
+            <span v-else class="text-muted"><span class="@2xl/table:hidden">Signal </span>—</span>
           </template>
         </UTable>
-        <p class="text-xs text-muted">
-          "Last message" is the last time the device sent the panel anything, check-ins included, as the panel counts it (to 15 seconds); when each zone last saw something is under Zone activity. Signal is the weakest link into the receiver on the keypad's own 0–100 scale (point at it for each hop). Supervision comes from the panel's event log; battery is low if the log says so or the device's status says so<template v-if="!wireless.archive">
-            (the log as the service last saw it; with its archive it would survive restarts)
-          </template>.
-        </p>
-        <p v-if="wireless.live_error" class="text-xs text-warning">
-          Couldn't read the devices' live state: {{ wireless.live_error }}
-        </p>
-        <UCollapsible v-if="wireless.devices.length">
-          <UButton
-            color="neutral" variant="ghost" size="sm" class="group -ms-2"
-            trailing-icon="i-lucide-chevron-down" :ui="{ trailingIcon: 'transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none' }"
-            label="Learned devices and reports"
-          />
-          <template #content>
+        <UAccordion
+          v-if="wirelessSections.length" :items="wirelessSections" type="multiple"
+          :ui="{ trigger: 'py-2.5 text-sm', leadingIcon: 'size-4 text-muted', body: 'pb-2', content: 'motion-reduce:animate-none' }"
+        >
+          <template #readings-body>
+            <div class="max-w-prose space-y-2 py-2 text-sm text-muted">
+              <p><strong>Last message</strong> includes check-ins. The panel counts in 15-second steps up to one hour. See Zone activity for the last detection.</p>
+              <p><strong>Signal</strong> is the weakest hop to the receiver on the keypad’s Ricochet scale. Select the percentage to see each hop. The dashboard highlights signals below {{ WEAK_SIGNAL }}% and messages over an hour old.</p>
+              <p><strong>Supervision</strong> comes from the event log. A <strong>low battery</strong> can be reported by the log or by the device.</p>
+              <p v-if="!wireless.archive">
+                The event log archive is off. The service loses its record of previous events when it restarts.
+              </p>
+            </div>
+          </template>
+          <template #reports-body>
             <UTable
               tabindex="0" role="region" aria-label="Learned devices"
               :data="wireless.devices"
@@ -543,11 +573,11 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
                 {{ d.raw ? d.raw.match(/../g)?.join(' ') : '—' }}
               </template>
             </UTable>
-            <p class="text-xs text-muted">
-              For installers: what the receiver's report means isn't known yet.
+            <p class="mt-2 text-xs text-muted">
+              The receiver’s report is shown in hexadecimal. Its contents haven’t been decoded yet.
             </p>
           </template>
-        </UCollapsible>
+        </UAccordion>
       </div>
     </UCard>
 
@@ -565,46 +595,50 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         <USkeleton v-for="n in 4" :key="n" class="h-8" />
       </div>
       <div v-else-if="zones" class="space-y-3">
+        <UEmpty
+          v-if="!activityRows.length" icon="i-lucide-scan-eye" variant="naked" size="sm"
+          :title="zones.zones.length ? 'No zones need attention' : 'No zone activity reported'"
+          :actions="attentionOnly && zones.zones.length ? clearAttention : undefined"
+        />
         <UTable
-          tabindex="0" role="region" aria-label="Zone activity"
-          :data="attentionOnly ? zones.zones.filter(z => quiet(z.last_active) || zoneNow(z).color !== 'success') : zones.zones"
-          :columns="zoneColumns" :column-pinning="{ left: ['zone'] }" :ui="cardTableUI"
-          @scroll.passive="updatePinnedDivider"
+          v-else
+          role="region" aria-label="Zone activity"
+          :data="activityRows" :columns="zoneColumns" :ui="readingTableUI"
+          :get-row-id="z => String(z.zone)"
         >
-          <template #empty>
-            <UEmpty icon="i-lucide-scan-eye" :title="attentionOnly ? 'No zones need attention' : 'No zone activity reported'" variant="naked" size="sm" />
-          </template>
           <template #zone-cell="{ row: { original: z } }">
             <span class="font-medium text-highlighted">{{ z.name || `Zone ${z.zone}` }}</span>
-            <span v-if="z.name" class="text-muted"> · {{ z.zone }}</span>
+            <span v-if="z.name" class="whitespace-nowrap text-muted"> · {{ z.zone }}</span>
             <span class="block text-xs text-muted">{{ z.type_name }}{{ z.wireless ? ' · wireless' : '' }}</span>
           </template>
           <template #now-cell="{ row: { original: z } }">
             <UBadge :color="zoneNow(z).color" variant="subtle" :label="zoneNow(z).label" />
           </template>
           <template #activations-cell="{ row: { original: z } }">
+            <span class="shrink-0 @2xl/table:hidden" aria-hidden="true">Activations</span>
             {{ z.activations ?? '—' }}
           </template>
           <template #active-cell="{ row: { original: z } }">
-            <span :class="quiet(z.last_active) ? 'text-warning' : ''">
+            <span class="shrink-0 @2xl/table:hidden" aria-hidden="true">Last active</span>
+            <span :class="{ 'text-warning': quiet(z.last_active) }">
               {{ lastActive(z) }}
-              <UTooltip v-if="quiet(z.last_active)" :text="`Not active for over ${QUIET_DAYS} days: check the detector`">
-                <UIcon name="i-lucide-triangle-alert" class="size-3.5 align-[-2px]" />
-              </UTooltip>
+              <span v-if="quiet(z.last_active)" class="block text-xs font-medium">Check detector</span>
             </span>
           </template>
           <template #alarm-cell="{ row: { original: z } }">
+            <span class="shrink-0 @2xl/table:hidden" aria-hidden="true">Last alarm</span>
             <span class="text-muted">{{ z.last_alarm ? `${z.last_alarm.name}, ${formatTime(z.last_alarm.panel_time)}` : '—' }}</span>
           </template>
         </UTable>
         <p class="text-xs text-muted">
           <template v-if="zones.counting">
-            Counted by the alarm service from the panel's live zone events, for {{ countingFor }}{{ zones.persisted ? '' : ' (since it last started)' }}. A zone not active for over {{ QUIET_DAYS }} days is marked: a detector that never sees anything may be dead.
+            The alarm service counts live zone events{{ zones.since ? ` (started ${ago(zones.since)})` : '' }}.{{ zones.persisted ? '' : ' Counts reset when it restarts.' }}
+            Check detectors with no activity for over {{ QUIET_DAYS }} days.
           </template>
           <template v-else>
             The alarm service isn't counting activations.
           </template>
-          The panel's own activation counts (the keypad's View Act. Counts) aren't read yet.
+          The keypad’s View Act. Counts uses the panel’s own counters, which the dashboard can’t read yet.
         </p>
       </div>
     </UCard>

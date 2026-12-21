@@ -636,7 +636,7 @@ export interface WirelessDiagnostics {
   /** Whether signal levels have been mapped yet. */
   signal_mapped: boolean
   /** Why the live radio state couldn't be read, if it couldn't. */
-  live_error: string | null
+  live_error: DiagError | null
   archive: boolean
   jamming: boolean | null
   jamming_events: ArchivedEntry[] | null
