@@ -600,8 +600,12 @@ export interface ZonesDiagnostics {
 export interface RicochetStatus {
   type: number
   type_name: string
+  /** Texecom's name for the exact model, or "". This and the other optional ones: missing from an older service. */
+  model?: string
   alarm: boolean
   tamper: boolean
+  /** The device reports a fault in itself. */
+  fault?: boolean
   /** The status flag the keypad shows for a low battery (probably: decoded from the firmware). */
   low_battery: boolean
   flags: number
@@ -612,6 +616,30 @@ export interface RicochetStatus {
   /** Each hop's signal in percent, the last into the receiver. */
   signal: number[] | null
   repeaters: number | null
+  /** The zones of the devices that relayed its last message, in order. */
+  via?: number[] | null
+  /** The zones of the other devices in range, which could relay for it; null if not reported yet. */
+  in_range?: number[] | null
+  /** What the device can detect, as of its last message; several for a multi-sensor device. */
+  sensors?: Array<{ label: string, active: boolean }> | null
+  /** What this model can report about its own state, tamper aside: "battery", "fault", "dirty"… */
+  conditions?: Array<{ key: string, label: string, active: boolean }>
+}
+
+/** A Ricochet receiver: one of the panel's expanders, with the wireless zones it looks after. */
+export interface WirelessReceiver {
+  name: string
+  expander: number
+  first_zone: number
+  last_zone: number
+  /** Its firmware, or "" until it has told the panel. */
+  version: string
+  network: number
+  frequency_mhz: number | null
+  tamper: boolean
+  jamming: boolean
+  /** Another receiver on the panel has the same network number. */
+  network_clash: boolean
 }
 
 export interface WirelessDiagnostics {
@@ -632,7 +660,13 @@ export interface WirelessDiagnostics {
     low_battery: boolean
     last_supervision: ArchivedEntry | null
     last_low_battery: ArchivedEntry | null
+    /** From the receiver's report, probably (not confirmed). Missing from an older service. */
+    temperature_c?: number | null
   }>
+  /** Missing from an older service. */
+  receivers?: WirelessReceiver[]
+  /** When the service started counting activations. Missing from an older service. */
+  since?: string | null
   /** Whether signal levels have been mapped yet. */
   signal_mapped: boolean
   /** Why the live radio state couldn't be read, if it couldn't. */

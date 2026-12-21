@@ -101,6 +101,11 @@ export function applies(field: Field, values: Values) {
   return !field.when || values[field.when.field] === field.when.equals
 }
 
+/** Whether a "wireless" item has a device. Deleting one clears its type but can leave its ID. */
+export function wirelessLearned(values: Values) {
+  return !!values.device_id && values.device_type !== null
+}
+
 export function areaLetter(n: number) {
   return n <= 26
     ? String.fromCharCode(64 + n)
@@ -408,11 +413,12 @@ export const VIEWS: Record<string, ResourceView> = {
   wireless: {
     group: 'Devices',
     icon: 'i-lucide-radio',
-    description: 'Ricochet devices learned to the panel\'s built-in receiver, in the order they were learned.',
+    description: 'Each wireless device\'s health, signal and settings. Add or remove devices at the keypad.',
     columns: [
+      ['device_type', 'Type'],
       ['device_id', 'Device ID'],
     ],
-    inUse: v => !!v.device_id,
+    inUse: wirelessLearned,
     inUseLabel: 'Learned',
     empty: 'No wireless devices learned',
     title: n => `Wireless device ${n}`,

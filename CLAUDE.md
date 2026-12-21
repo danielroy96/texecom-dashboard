@@ -18,7 +18,8 @@ which the service checks itself.
 | Where | What |
 |---|---|
 | `app/pages/index.vue` | Overview: areas, keypad, zones, alerts, live events |
-| `app/pages/settings/[resource].vue` | **Every settings page**, built from the service's `/v1/schema`: a table of items and the `ItemEditor` slide-over |
+| `app/pages/settings/[resource].vue` | **Every settings page** but wireless, built from the service's `/v1/schema`: a table of items and the `ItemEditor` slide-over |
+| `app/pages/settings/wireless.vue`, `app/composables/useWireless.ts` | Wireless devices: health and signal from `diagnostics/wireless`, with the zone's settings in the same `ItemEditor`. `WirelessMap` draws the routes (laid out in `app/utils/wirelessMap.ts`), `WirelessRoute` one device's |
 | `app/utils/format.ts` | `VIEWS`: each settings resource's nav group, icon, description, table columns and "in use" filter. `NAV_GROUPS` orders the sidebar |
 | `app/components/FieldControl.vue` | One field as the control its kind needs (text, enum, int, bool, bitmask, secret) |
 | `app/composables/useChanges.ts` | Staged edits: nothing goes to the panel until "Review and send". Each PATCH carries `expect` |

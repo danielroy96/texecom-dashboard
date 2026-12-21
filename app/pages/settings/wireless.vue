@@ -1,0 +1,489 @@
+<script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
+import type { WirelessRow as Row } from '~/composables/useWireless'
+import type { WirelessReceiver } from '~/utils/types'
+
+// Everything about the wireless devices in one place: a table of their health, a map of how each
+// receiver hears its own, and for the one you pick, its readings in full and its zone's settings.
+// How often devices must check in is panel-wide, so it has its own card.
+
+const route = useRoute()
+const router = useRouter()
+const { state, schema } = usePanel()
+const { find } = useChanges()
+const { wireless, rows, error, loading, refetch } = useWireless()
+const zones = useConfigItems('zones')
+const devices = useConfigItems('wireless')
+const timers = useConfigItems('system_timers')
+
+const resource = (key: string) => schema.value?.resources.find(r => r.key === key)
+const zoneResource = computed(() => resource('zones'))
+const timerResource = computed(() => resource('system_timers'))
+const checkIn = computed(() => timerResource.value?.fields.some(f => f.section === 'Wireless')
+  ? timers.items.value[0]
+  : undefined)
+
+const attentionOnly = ref(false)
+const attention = computed(() => rows.value.filter(z => z.warnings.needsAttention))
+const shown = computed(() => attentionOnly.value ? attention.value : rows.value)
+
+const reading = ref(false)
+async function readAgain() {
+  reading.value = true
+  try {
+    await Promise.all([
+      zones.readAgain(),
+      devices.readAgain(),
+    ])
+    await refetch()
+  }
+  finally {
+    reading.value = false
+  }
+}
+
+const modeField = computed(() => zoneResource.value?.fields.find(f => f.key === 'device_mode'))
+function deviceMode(v: number | null) {
+  if (v === null)
+    return '—'
+  return modeField.value?.options?.find(o => o.value === v)?.label ?? String(v)
+}
+const zoneTitle = (z: Row) => z.name || `Zone ${z.zone}`
+const receiverTitle = (r: WirelessReceiver) => `Receiver · ${r.name || `Expander ${r.expander}`}`
+const receiverRows = (r: WirelessReceiver) => rows.value.filter(z => z.zone >= r.first_zone && z.zone <= r.last_zone)
+const jamming = computed(() => !!wireless.value?.jamming || !!wireless.value?.receivers?.some(r => r.jamming))
+const lastJamming = computed(() => wireless.value?.jamming_events?.[0])
+const zoneName = (n: number) => rows.value.find(z => z.zone === n)?.name || `Zone ${n}`
+function now(z: Row) {
+  const live = state.value?.zones[String(z.zone)]
+  return live && zoneLiveBadge(live)
+}
+// The zone's state is live, but its sensors are as of the last read: don't name one that has cleared.
+function detecting(z: Row) {
+  return state.value?.zones[String(z.zone)]?.active
+    ? activeSensors(z.radio).join(', ')
+    : ''
+}
+
+// The device being looked at. Links use the device's number, as for any other settings page.
+const selected = ref<number | null>(null)
+const picked = computed(() => rows.value.find(z => z.zone === selected.value) ?? null)
+const backups = computed(() => backupRoutes(picked.value?.radio ?? null))
+const pickedItem = computed(() => zones.items.value.find(i => i.number === selected.value))
+const open = computed({
+  get: () => !!picked.value,
+  set: (v) => {
+    if (v)
+      return
+    selected.value = null
+    if (route.query.item) {
+      void router.replace({
+        query: { ...route.query, item: undefined },
+      })
+    }
+  },
+})
+watch([
+  rows,
+  () => route.query.item,
+], () => {
+  if (route.query.item)
+    selected.value = rows.value.find(z => wirelessDevice(z.zone) === Number(route.query.item))?.zone ?? null
+}, { immediate: true })
+
+const tabs = computed(() => [
+  { label: 'Health', icon: 'i-lucide-heart-pulse', slot: 'health' as const },
+  {
+    label: 'Settings',
+    icon: 'i-lucide-settings-2',
+    slot: 'settings' as const,
+    badge: picked.value && find('zones', picked.value.zone)
+      ? { label: 'Changed', color: 'warning' as const, variant: 'subtle' as const }
+      : undefined,
+  },
+])
+
+const hasTemperature = computed(() => rows.value.some(z => typeof z.temperature_c === 'number'))
+const SORTABLE = [
+  'zone',
+  'health',
+  'signal',
+  'temperature',
+  'message',
+] as const
+const columns = computed<TableColumn<Row>[]>(() => [
+  {
+    id: 'zone',
+    header: 'Zone',
+    accessorFn: z => z.zone,
+    sortDescFirst: false,
+    meta: {
+      class: { td: 'wrap-anywhere min-w-32 max-w-60' },
+    },
+  },
+  { id: 'now', header: 'Now' },
+  {
+    id: 'health',
+    header: 'Health',
+    accessorFn: z => wirelessProblems(z.warnings).length,
+    sortDescFirst: true,
+  },
+  {
+    id: 'signal',
+    header: 'Signal',
+    accessorFn: z => z.signal ?? undefined,
+    sortUndefined: 'last',
+    sortDescFirst: false,
+  },
+  ...(hasTemperature.value
+    ? [
+        {
+          id: 'temperature',
+          header: 'Temperature',
+          accessorFn: (z: Row) => z.temperature_c ?? undefined,
+          sortUndefined: 'last' as const,
+          sortDescFirst: false,
+          // It gives way on a tablet: it's in each device's details too.
+          meta: {
+            class: { th: 'hidden @3xl/table:table-cell', td: 'hidden @3xl/table:table-cell' },
+          },
+        },
+      ]
+    : []),
+  {
+    id: 'message',
+    header: 'Last message',
+    accessorFn: z => z.radio?.over_an_hour
+      ? 3600
+      : z.radio?.last_message_seconds ?? undefined,
+    sortUndefined: 'last',
+    sortDescFirst: false,
+  },
+  {
+    id: 'open',
+    header: '',
+    meta: {
+      class: { td: 'w-8' },
+    },
+  },
+])
+</script>
+
+<template>
+  <PagePanel
+    id="settings-wireless"
+    requires="schema"
+    title="Wireless devices"
+    :icon="viewFor('wireless').icon"
+    :description="viewFor('wireless').description"
+  >
+    <template #filters>
+      <USwitch v-model="attentionOnly" :label="attention.length ? `Needs attention (${attention.length})` : 'Needs attention'" class="shrink-0" />
+    </template>
+    <template #actions>
+      <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read the wireless devices from the panel" :loading="loading || reading" @click="readAgain" />
+    </template>
+
+    <UAlert
+      v-if="jamming" color="error" variant="subtle" icon="i-lucide-radio-tower"
+      title="Radio jamming" description="The receiver has detected interference that could block its devices’ messages."
+    />
+    <UAlert
+      v-if="error" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+      :title="wireless ? 'Showing the last wireless readings' : 'Wireless readings unavailable'" :description="error.message"
+    />
+    <UAlert
+      v-else-if="wireless?.live_error ?? wireless?.config_error" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+      title="Some wireless readings are unavailable"
+      :description="(wireless.live_error ?? wireless.config_error)!.code === 'udl_busy' ? 'The panel is busy. Try reading again in a minute.' : (wireless.live_error ?? wireless.config_error)!.error"
+    />
+
+    <UCard :ui="{ body: 'p-0 sm:p-0' }">
+      <div v-if="!wireless && loading" class="space-y-2 p-4">
+        <USkeleton v-for="n in 4" :key="n" class="h-10" />
+      </div>
+      <UEmpty
+        v-else-if="!shown.length" icon="i-lucide-radio" variant="naked"
+        :title="!wireless ? 'Wireless readings unavailable' : !rows.length ? 'No wireless zones' : wireless.live_error || error ? 'No warnings in the available readings' : 'No wireless devices need attention'"
+        :actions="attentionOnly && rows.length ? [{ label: 'Show all devices', color: 'neutral', variant: 'outline', onClick: () => { attentionOnly = false } }] : undefined"
+      />
+      <UTable
+        v-else
+        role="region" aria-label="Wireless devices" tabindex="0"
+        class="focus-visible:-outline-offset-2"
+        :data="shown" :columns="columns" :get-row-id="z => String(z.zone)"
+        :ui="{ tr: 'cursor-pointer', td: 'whitespace-normal px-3', th: 'px-3' }"
+        @select="(_, row) => { selected = row.original.zone }"
+      >
+        <template v-for="key in SORTABLE" :key="key" #[`${key}-header`]="{ column }">
+          <UButton
+            color="neutral" variant="ghost" size="sm" class="-mx-2.5 text-sm font-semibold text-highlighted"
+            :label="String(column.columnDef.header)" :aria-label="`Sort by ${String(column.columnDef.header).toLowerCase()}`"
+            :trailing-icon="column.getIsSorted() ? (column.getIsSorted() === 'asc' ? 'i-lucide-arrow-up-narrow-wide' : 'i-lucide-arrow-down-wide-narrow') : 'i-lucide-arrow-up-down'"
+            :ui="{ trailingIcon: column.getIsSorted() ? 'size-3.5' : 'hidden size-3.5 text-dimmed @3xl/table:block' }"
+            @click="column.toggleSorting()"
+          />
+        </template>
+        <template #zone-cell="{ row: { original: z } }">
+          <span class="font-medium text-highlighted">{{ zoneTitle(z) }}</span>
+          <span v-if="z.name" class="whitespace-nowrap text-muted"> · {{ z.zone }}</span>
+          <span class="block text-xs text-muted">{{ z.radio?.type_name ?? (wireless && !z.device && !wireless.config_error ? 'No device learned' : '') }}</span>
+          <UBadge v-if="find('zones', z.zone)" class="mt-1" color="warning" variant="subtle" size="sm" label="Changed" />
+        </template>
+        <template #now-cell="{ row: { original: z } }">
+          <UBadge v-if="now(z)" :color="now(z)!.color" variant="subtle" :label="now(z)!.label" />
+          <span v-else class="text-muted">—</span>
+          <span v-if="detecting(z)" class="block text-xs text-muted">{{ detecting(z) }}</span>
+        </template>
+        <template #health-cell="{ row: { original: z } }">
+          <div class="flex flex-wrap gap-1">
+            <UBadge v-for="p in wirelessProblems(z.warnings)" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
+            <UBadge v-if="!z.warnings.needsAttention && z.radio" color="success" variant="subtle" label="OK" />
+            <span v-else-if="!z.warnings.needsAttention" class="text-muted">—</span>
+          </div>
+        </template>
+        <template #signal-cell="{ row: { original: z } }">
+          <span v-if="z.signal !== null" @click.stop>
+            <WirelessSignal :name="zoneTitle(z)" :signal="z.signal" :radio="z.radio" :weak="z.warnings.weak" :path="signalPath(z.radio, zoneName)" />
+          </span>
+          <span v-else class="text-muted">—</span>
+        </template>
+        <template #temperature-cell="{ row: { original: z } }">
+          <span class="tabular-nums whitespace-nowrap">{{ typeof z.temperature_c === 'number' ? `${z.temperature_c} °C` : '—' }}</span>
+        </template>
+        <template #message-cell="{ row: { original: z } }">
+          <span :class="{ 'text-warning': z.warnings.late }">{{ lastMessage(z.radio) }}</span>
+        </template>
+        <template #open-cell="{ row: { original: z } }">
+          <UButton
+            color="neutral" variant="ghost" size="sm" icon="i-lucide-chevron-right"
+            :aria-label="`Open ${zoneTitle(z)}`" @click.stop="selected = z.zone"
+          />
+        </template>
+      </UTable>
+    </UCard>
+
+    <UCard v-for="r in wireless?.receivers" :key="r.expander" :aria-label="receiverTitle(r)">
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="flex items-center gap-2 font-semibold text-highlighted">
+            <UIcon name="i-lucide-radio-tower" class="size-5 text-muted" />
+            {{ receiverTitle(r) }}
+          </h2>
+          <div class="flex flex-wrap gap-1">
+            <UBadge v-for="p in receiverProblems(r)" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
+            <UBadge v-if="!receiverProblems(r).length" color="success" variant="subtle" label="OK" />
+          </div>
+        </div>
+      </template>
+      <div class="grid gap-6 @min-[56rem]/panel:grid-cols-[minmax(0,1fr)_15rem]">
+        <WirelessMap v-if="receiverRows(r).some(z => z.radio)" :devices="receiverRows(r)" @select="selected = $event" />
+        <UEmpty v-else icon="i-lucide-waypoints" variant="naked" size="sm" :description="wireless?.live_error ? 'The routes can’t be read at the moment.' : 'No devices on this receiver.'" />
+        <div class="space-y-4">
+          <dl class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm @min-[56rem]/panel:grid-cols-1 [&_dd]:tabular-nums [&_dt]:text-muted">
+            <div>
+              <dt>Zones</dt>
+              <dd>{{ r.first_zone }} to {{ r.last_zone }}</dd>
+              <dd class="mt-1.5 flex items-center gap-2 text-xs text-muted">
+                <UProgress
+                  :model-value="receiverRows(r).length" :max="r.last_zone - r.first_zone + 1" color="neutral" size="sm" class="max-w-40"
+                  aria-label="Wireless zones in use"
+                />
+                <span class="shrink-0">{{ receiverRows(r).length }} of {{ r.last_zone - r.first_zone + 1 }} in use</span>
+              </dd>
+            </div>
+            <div>
+              <dt>Version</dt>
+              <dd>{{ r.version || '—' }}</dd>
+            </div>
+            <div>
+              <dt>Frequency</dt>
+              <dd>{{ r.frequency_mhz ? `${r.frequency_mhz} MHz` : '—' }}</dd>
+            </div>
+            <div>
+              <dt>Network number</dt>
+              <dd>{{ r.network }}</dd>
+            </div>
+            <div v-if="wireless?.archive">
+              <dt>Last radio jamming</dt>
+              <dd>{{ lastJamming ? formatTime(lastJamming.panel_time) : 'None in the event log' }}</dd>
+            </div>
+          </dl>
+          <p v-if="r.network_clash" class="text-sm text-muted">
+            Another receiver on this panel has the same network number, so they can interfere with each other. Give each its own at the keypad.
+          </p>
+        </div>
+      </div>
+    </UCard>
+
+    <UCard v-if="timerResource && checkIn" class="max-w-3xl">
+      <ItemEditor :resource="timerResource" :item="checkIn" :only="['Wireless']" />
+    </UCard>
+
+    <UAccordion
+      v-if="rows.length" class="max-w-3xl" :items="[{ label: 'About these readings', icon: 'i-lucide-circle-help' }]"
+      :ui="{ trigger: 'text-sm', leadingIcon: 'size-4 text-muted', content: 'motion-reduce:animate-none' }"
+    >
+      <template #body>
+        <div class="max-w-prose space-y-2 text-sm text-muted">
+          <p><strong>Signal</strong> is the weakest hop to the receiver, on the keypad’s own scale. Below {{ WEAK_SIGNAL }}% is shown as weak. Select it to see each hop. The route is the one its last message took.</p>
+          <p><strong>Battery</strong> is low or OK: a device warns when its battery needs changing. The receiver doesn’t give a level we can read.</p>
+          <p><strong>Sensors</strong> shows which part of a device with more than one (a contact with a shock sensor, say) was detecting at its last message.</p>
+          <p v-if="hasTemperature">
+            <strong>Temperature</strong> comes from the receiver’s last report about the device. It hasn’t been checked against a thermometer, so treat it as a guide.
+          </p>
+          <p><strong>Supervision</strong> faults mean a device hasn’t checked in for the time set above.</p>
+          <p v-if="wireless && !wireless.archive">
+            The event log archive is off, so faults from before the alarm service last restarted may not show.
+          </p>
+        </div>
+      </template>
+    </UAccordion>
+
+    <USlideover
+      v-model:open="open"
+      :title="picked ? `${zoneTitle(picked)}${picked.name ? ` · Zone ${picked.zone}` : ''}` : ''"
+      description="Changes are staged until you review and send them."
+      :ui="{ content: 'sm:max-w-xl' }"
+    >
+      <template #body>
+        <UTabs v-if="picked" :key="picked.zone" :items="tabs" variant="link">
+          <template #health>
+            <div class="space-y-6 pt-4">
+              <div v-if="wirelessProblems(picked.warnings).length" class="space-y-2">
+                <UAlert
+                  v-for="p in wirelessProblems(picked.warnings)" :key="p.label"
+                  :color="p.color" variant="subtle" icon="i-lucide-triangle-alert" :title="p.label" :description="p.advice"
+                />
+              </div>
+              <UAlert v-else-if="picked.radio" color="success" variant="subtle" icon="i-lucide-circle-check" title="No problems reported" />
+
+              <section class="space-y-3">
+                <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
+                  Route to the receiver
+                </h3>
+                <WirelessRoute :from="zoneTitle(picked)" :path="signalPath(picked.radio, zoneName)" />
+                <div v-if="backups" class="space-y-1.5 text-sm">
+                  <p class="text-muted">
+                    {{ backups.length ? 'If that route is blocked, these are in range and could pass its messages on:' : 'No other wireless device is in range to pass its messages on if that route is blocked.' }}
+                  </p>
+                  <div v-if="backups.length" class="flex flex-wrap gap-1">
+                    <UBadge v-for="zone in backups" :key="zone" color="neutral" variant="subtle" icon="i-lucide-repeat-2" :label="zoneName(zone)" />
+                  </div>
+                </div>
+              </section>
+
+              <section class="space-y-3">
+                <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
+                  Readings
+                </h3>
+                <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2 text-sm [&>dd]:text-end [&>dt]:text-muted">
+                  <template v-if="now(picked)">
+                    <dt>Now</dt>
+                    <dd><UBadge :color="now(picked)!.color" variant="subtle" :label="now(picked)!.label" /></dd>
+                  </template>
+                  <template v-if="(picked.radio?.sensors?.length ?? 0) > 1">
+                    <dt>Sensors at last message</dt>
+                    <dd class="flex flex-wrap justify-end gap-1">
+                      <UBadge v-for="s in picked.radio!.sensors" :key="s.label" :color="s.active ? 'warning' : 'neutral'" variant="subtle" :label="`${s.label}: ${s.active ? 'active' : 'clear'}`" />
+                    </dd>
+                  </template>
+                  <template v-if="picked.radio">
+                    <template v-for="c in deviceConditions(picked.radio, picked.warnings)" :key="c.key">
+                      <dt>{{ c.name }}</dt>
+                      <dd>
+                        <UBadge :color="c.color" variant="subtle" :label="c.value" />
+                      </dd>
+                    </template>
+                  </template>
+                  <template v-else>
+                    <dt>Battery</dt>
+                    <dd>
+                      <UBadge v-if="picked.warnings.battery" color="warning" variant="subtle" label="Low" />
+                      <template v-else>
+                        —
+                      </template>
+                    </dd>
+                  </template>
+                  <dt>Supervision</dt>
+                  <dd>
+                    <UBadge :color="picked.warnings.supervision ? 'error' : 'success'" variant="subtle" :label="picked.warnings.supervision ? 'Fault' : 'OK'" />
+                  </dd>
+                  <dt>Tamper</dt>
+                  <dd>
+                    <UBadge v-if="picked.radio" :color="picked.warnings.tamper ? 'error' : 'success'" variant="subtle" :label="picked.warnings.tamper ? 'Open' : 'OK'" />
+                    <template v-else>
+                      —
+                    </template>
+                  </dd>
+                  <template v-if="typeof picked.temperature_c === 'number'">
+                    <dt>Temperature</dt>
+                    <dd class="tabular-nums">
+                      {{ picked.temperature_c }} °C
+                    </dd>
+                  </template>
+                  <dt>Last message</dt>
+                  <dd :class="{ 'text-warning': picked.warnings.late }">
+                    {{ lastMessage(picked.radio) }}
+                  </dd>
+                  <dt>Last detection</dt>
+                  <dd>
+                    <RelativeTime v-if="picked.last_active" :at="picked.last_active" />
+                    <template v-else>
+                      {{ picked.activations === 0 ? 'None' : '—' }}
+                    </template>
+                    <span v-if="picked.activations !== null && wireless?.since" class="block text-xs text-muted tabular-nums">{{ picked.activations ? `${picked.activations} ` : '' }}since {{ formatTime(wireless.since) }}</span>
+                  </dd>
+                </dl>
+              </section>
+
+              <section v-if="picked.last_low_battery || picked.last_supervision" class="space-y-3">
+                <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
+                  Last in the event log
+                </h3>
+                <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2 text-sm [&>dd]:text-end [&>dt]:text-muted">
+                  <template v-for="e in [picked.last_low_battery, picked.last_supervision].filter(e => !!e)" :key="e.name">
+                    <dt>{{ e.name }}</dt>
+                    <dd>{{ formatTime(e.panel_time) }}</dd>
+                  </template>
+                </dl>
+              </section>
+
+              <section class="space-y-3">
+                <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
+                  Device
+                </h3>
+                <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2 text-sm [&>dd]:text-end [&>dt]:text-muted">
+                  <template v-if="picked.radio?.model">
+                    <dt>Model</dt>
+                    <dd>{{ picked.radio.model }}</dd>
+                  </template>
+                  <dt>Type</dt>
+                  <dd>{{ picked.radio?.type_name || '—' }}</dd>
+                  <dt>Mode</dt>
+                  <dd>{{ deviceMode(picked.device_mode) }}</dd>
+                  <template v-if="picked.device">
+                    <dt>Device ID</dt>
+                    <dd class="font-mono text-xs select-all">
+                      {{ picked.device.device_id }}
+                    </dd>
+                    <template v-if="picked.device.raw">
+                      <dt>Receiver’s report</dt>
+                      <dd class="font-mono text-xs select-all">
+                        {{ picked.device.raw.match(/../g)?.join(' ') }}
+                      </dd>
+                    </template>
+                  </template>
+                </dl>
+              </section>
+            </div>
+          </template>
+          <template #settings>
+            <ItemEditor v-if="zoneResource && pickedItem" class="pt-4" :resource="zoneResource" :item="pickedItem" />
+            <UEmpty v-else icon="i-lucide-hourglass" description="Nothing to show until the panel can be read." variant="naked" size="sm" />
+          </template>
+        </UTabs>
+      </template>
+    </USlideover>
+  </PagePanel>
+</template>

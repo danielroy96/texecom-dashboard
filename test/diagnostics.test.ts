@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { latestOutputs, timerActions, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRoutes, deviceConditions, lastMessage, latestOutputs, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessWarnings } from '~/utils/diagnostics'
+import { wirelessLearned } from '~/utils/format'
 
 describe('wireless diagnostics', () => {
   const radio = { low_battery: false, tamper: false, over_an_hour: false }
@@ -36,6 +37,161 @@ describe('wireless diagnostics', () => {
       ...normal,
       radio: { ...radio, low_battery: true },
     })).toMatchObject({ battery: true, needsAttention: true })
+  })
+})
+
+describe('wireless devices', () => {
+  it('names each hop, and copes with a service that only counts repeaters', () => {
+    const name = (z: number) => z === 10
+      ? 'Landing'
+      : `Zone ${z}`
+    expect(signalPath({
+      signal: [77, 100],
+      via: [10],
+    }, name)).toEqual([
+      { to: 'Landing', level: 77 },
+      { to: 'The receiver', level: 100 },
+    ])
+    expect(signalPath({
+      signal: [77, 100],
+    }, name)[0]!.to).toBe('Repeater 1')
+    expect(signalPath(null, name)).toEqual([])
+  })
+
+  it('counts backup routes without the repeater in use, and tells none from not reported', () => {
+    expect(backupRoutes({
+      in_range: [9, 10, 11],
+      via: [10],
+    })).toEqual([9, 11])
+    expect(backupRoutes({ in_range: [] })).toEqual([])
+    expect(backupRoutes({ in_range: null })).toBeNull()
+    expect(backupRoutes(null)).toBeNull()
+  })
+
+  it('asks for attention when a device reports a fault in itself', () => {
+    const warnings = wirelessWarnings({
+      low_battery: false,
+      supervision_fault: false,
+      signal: 90,
+      radio: {
+        low_battery: false,
+        tamper: false,
+        fault: true,
+        over_an_hour: false,
+      },
+    })
+    expect(warnings.needsAttention).toBe(true)
+    expect(wirelessProblems(warnings).map(p => p.label)).toEqual(['Device fault'])
+  })
+
+  it('lists problems worst first, and none for a healthy device', () => {
+    const healthy = {
+      tamper: false,
+      supervision: false,
+      battery: false,
+      weak: false,
+      late: false,
+      others: [],
+      needsAttention: false,
+    }
+    expect(wirelessProblems(healthy)).toEqual([])
+    expect(wirelessProblems({ ...healthy, battery: true, supervision: true }).map(p => p.label)).toEqual(['Supervision fault', 'Low battery'])
+  })
+
+  it('shows what only some models report', () => {
+    const beam = {
+      low_battery: true,
+      tamper: false,
+      over_an_hour: false,
+      conditions: [
+        { key: 'disqualified', label: 'Poor visibility (DQ)', active: true },
+        { key: 'sensor_battery', label: 'Low sensor battery', active: true },
+        { key: 'module_battery', label: 'Low radio module battery', active: false },
+      ],
+    }
+    const warnings = wirelessWarnings({
+      low_battery: false,
+      supervision_fault: false,
+      signal: 90,
+      radio: beam,
+    })
+    expect(warnings.needsAttention).toBe(true)
+    // It says which battery, so there's no general "Low battery" too.
+    expect(wirelessProblems(warnings).map(p => p.label)).toEqual(['Poor visibility (DQ)', 'Low sensor battery'])
+    expect(deviceConditions(beam, warnings).map(c => `${c.name}: ${c.value}`))
+      .toEqual(['Sensor battery: Low', 'Radio module battery: OK', 'Poor visibility (DQ): Yes'])
+  })
+
+  it('shows the usual battery and fault rows, and those of an older service', () => {
+    const radio = {
+      low_battery: false,
+      tamper: false,
+      fault: false,
+      over_an_hour: false,
+    }
+    // Low by the panel's log, though not by the last message.
+    const warnings = wirelessWarnings({
+      low_battery: true,
+      supervision_fault: false,
+      signal: 90,
+      radio,
+    })
+    const rows = ['Battery: Low', 'Device fault: No']
+    expect(deviceConditions(radio, warnings).map(c => `${c.name}: ${c.value}`)).toEqual(rows)
+    expect(deviceConditions({
+      ...radio,
+      conditions: [
+        { key: 'fault', label: 'Device fault', active: false },
+        { key: 'battery', label: 'Low battery', active: false },
+      ],
+    }, warnings).map(c => `${c.name}: ${c.value}`)).toEqual(rows)
+  })
+
+  it('says which sensor of a multi-sensor device is detecting', () => {
+    const shock = { label: 'Shock', active: true }
+    expect(activeSensors({
+      sensors: [
+        { label: 'Contact', active: false },
+        shock,
+      ],
+    })).toEqual(['Shock'])
+    expect(activeSensors({
+      sensors: [shock],
+    })).toEqual([])
+    expect(activeSensors({ sensors: null })).toEqual([])
+    expect(activeSensors(null)).toEqual([])
+  })
+
+  it('lists what is wrong with a receiver', () => {
+    const receiver = {
+      name: '',
+      expander: 1,
+      first_zone: 9,
+      last_zone: 40,
+      version: '3.1.15',
+      network: 5,
+      frequency_mhz: 868,
+      tamper: false,
+      jamming: false,
+      network_clash: false,
+    }
+    expect(receiverProblems(receiver)).toEqual([])
+    expect(receiverProblems({ ...receiver, tamper: true, network_clash: true }).map(p => p.label)).toEqual(['Tamper', 'Network number clash'])
+  })
+
+  it('treats a cleared type as no device, even with its ID left behind', () => {
+    expect(wirelessLearned({ device_id: '023C01', device_type: 1 })).toBe(true)
+    expect(wirelessLearned({ device_id: '023C01', device_type: null })).toBe(false)
+    expect(wirelessLearned({ device_id: '023C01' })).toBe(true) // the type isn't mapped on every model
+    expect(wirelessLearned({ device_id: '', device_type: 1 })).toBe(false)
+  })
+
+  it('says when a device was last heard from', () => {
+    expect(lastMessage(null)).toBe('—')
+    expect(lastMessage({ over_an_hour: true, last_message_seconds: null })).toBe('Over an hour ago')
+    expect(lastMessage({ over_an_hour: false, last_message_seconds: null })).toBe('Not since the panel started')
+    expect(lastMessage({ over_an_hour: false, last_message_seconds: 15 })).toBe('Under a minute ago')
+    expect(lastMessage({ over_an_hour: false, last_message_seconds: 270 })).toBe('5 min ago')
   })
 })
 

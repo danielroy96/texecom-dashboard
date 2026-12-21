@@ -38,7 +38,7 @@ export function useFitted() {
     checked = true
     const out = new Set<string>()
     const [noWireless, noArcs, devices] = await Promise.all([
-      none('wireless', i => !!i.values.device_id),
+      none('wireless', i => wirelessLearned(i.values)),
       none('arcs', i => i.values.protocol !== 0),
       api<DeviceDiagnostics>('diagnostics/devices').catch(() => null),
     ])

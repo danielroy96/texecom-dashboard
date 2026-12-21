@@ -1,4 +1,4 @@
-import type { OutputLocation, Outputs, RicochetStatus, WirelessDiagnostics } from './types'
+import type { OutputLocation, Outputs, RicochetStatus, WirelessDiagnostics, WirelessReceiver } from './types'
 import { areaList } from './format'
 
 // A dashboard warning on the keypad's 0–100 scale. A weak link or slow
@@ -6,7 +6,7 @@ import { areaList } from './format'
 export const WEAK_SIGNAL = 30
 
 type Reading = Pick<WirelessDiagnostics['zones'][number], 'low_battery' | 'signal' | 'supervision_fault'> & {
-  radio: Pick<RicochetStatus, 'low_battery' | 'tamper' | 'over_an_hour'> | null
+  radio: Pick<RicochetStatus, 'low_battery' | 'tamper' | 'fault' | 'over_an_hour' | 'conditions'> | null
 }
 
 export function wirelessWarnings(zone: Reading) {
@@ -14,13 +14,167 @@ export function wirelessWarnings(zone: Reading) {
     supervision: zone.supervision_fault,
     battery: zone.low_battery || !!zone.radio?.low_battery,
     tamper: !!zone.radio?.tamper,
+    fault: !!zone.radio?.fault,
     weak: zone.signal !== null && zone.signal < WEAK_SIGNAL,
     late: !!zone.radio?.over_an_hour,
   }
+  // What only some models report: a dirty smoke head, a masked detector, which battery is low.
+  const others = (zone.radio?.conditions ?? []).filter(c => c.active && c.key !== 'battery' && c.key !== 'fault')
   return {
     ...flags,
-    needsAttention: Object.values(flags).some(Boolean),
+    others,
+    needsAttention: !!others.length || Object.values(flags).some(Boolean),
   }
+}
+
+export type WirelessWarnings = ReturnType<typeof wirelessWarnings>
+
+// What to do about each thing only some models report, by the service's key.
+const CONDITION_ADVICE: Record<string, string> = {
+  power: 'The module has lost its power supply, or the supply has a fault.',
+  dirty: 'The detector needs cleaning. Until then it may give false alarms, or miss smoke.',
+  masked: 'Something is covering the detector. Clear whatever is in front of it.',
+  disqualified: 'Fog, rain or snow has made the beam too weak to trust. If it stays like this in clear weather, clean the lenses and check that both ends line up.',
+  sensor_battery: 'Replace the battery in the sensor.',
+  module_battery: 'Replace the battery in the radio module.',
+  low_fluid: 'The fog unit needs a refill before it can be relied on.',
+}
+
+/** What's wrong with a wireless device, worst first: a badge for each, and what to do about it. */
+export function wirelessProblems(warnings: WirelessWarnings) {
+  return [
+    warnings.tamper && {
+      label: 'Tamper',
+      color: 'error' as const,
+      advice: 'Its cover is open, or it has come away from the wall. Close it and check it’s fixed firmly.',
+    },
+    warnings.supervision && {
+      label: 'Supervision fault',
+      color: 'error' as const,
+      advice: 'It has missed its check-ins, so the panel can’t rely on it. Check its battery, then whether something new is blocking its signal.',
+    },
+    warnings.fault && {
+      label: 'Device fault',
+      color: 'error' as const,
+      advice: 'It has found something wrong with itself. If this won’t clear, it needs relearning or replacing.',
+    },
+    ...warnings.others.map(c => ({
+      label: c.label,
+      color: c.key === 'power'
+        ? 'error' as const
+        : 'warning' as const,
+      advice: CONDITION_ADVICE[c.key] ?? '',
+    })),
+    // Unless it said which battery.
+    warnings.battery && !warnings.others.some(c => c.key.endsWith('_battery')) && {
+      label: 'Low battery',
+      color: 'warning' as const,
+      advice: 'Replace its battery soon. Opening the cover can set off a tamper alarm.',
+    },
+    warnings.weak && {
+      label: 'Weak signal',
+      color: 'warning' as const,
+      advice: `Part of its route to the receiver is below ${WEAK_SIGNAL}%. Moving it, or adding a wireless device between them, can help.`,
+    },
+    warnings.late && {
+      label: 'Not heard from',
+      color: 'warning' as const,
+      advice: 'It hasn’t sent anything for over an hour. If it stays quiet, the panel will report a supervision fault.',
+    },
+  ].filter(p => !!p)
+}
+
+/** The battery and fault rows for a device: those its model can report, or the usual two if the service doesn't say. */
+export function deviceConditions(radio: Pick<RicochetStatus, 'conditions' | 'low_battery' | 'fault'>, warnings: WirelessWarnings) {
+  const conditions = radio.conditions ?? [
+    { key: 'battery', label: 'Low battery', active: radio.low_battery },
+    ...(typeof radio.fault === 'boolean'
+      ? [
+          { key: 'fault', label: 'Device fault', active: radio.fault },
+        ]
+      : []),
+  ]
+  const batteries: Record<string, string> = {
+    battery: 'Battery',
+    sensor_battery: 'Sensor battery',
+    module_battery: 'Radio module battery',
+  }
+  return conditions.map((c) => {
+    if (c.key in batteries) {
+      // The panel's log can say the battery is low when the device's last message didn't.
+      const low = c.active || (c.key === 'battery' && warnings.battery)
+      return {
+        key: c.key,
+        name: batteries[c.key]!,
+        value: low ? 'Low' : 'OK',
+        color: low ? 'warning' as const : 'success' as const,
+      }
+    }
+    const error = c.key === 'fault' || c.key === 'power'
+    return {
+      key: c.key,
+      name: c.label,
+      value: c.active ? 'Yes' : 'No',
+      color: !c.active
+        ? 'success' as const
+        : error
+          ? 'error' as const
+          : 'warning' as const,
+    }
+  }).sort((a, b) => Number(!(a.key in batteries)) - Number(!(b.key in batteries)))
+}
+
+/** Which of a multi-sensor device's sensors are detecting; nothing for a device with one, whose zone says it. */
+export function activeSensors(radio: Pick<RicochetStatus, 'sensors'> | null) {
+  const sensors = radio?.sensors ?? []
+  return sensors.length > 1
+    ? sensors.filter(s => s.active).map(s => s.label)
+    : []
+}
+
+export function receiverProblems(r: WirelessReceiver) {
+  return [
+    r.tamper && { label: 'Tamper', color: 'error' as const },
+    r.jamming && { label: 'Radio jamming', color: 'error' as const },
+    r.network_clash && { label: 'Network number clash', color: 'warning' as const },
+  ].filter(p => !!p)
+}
+
+/** A wireless device's number: device 1 is zone 9, as the panel's first eight zones are wired. */
+export const wirelessDevice = (zone: number) => zone - 8
+
+export function lastMessage(radio: Pick<RicochetStatus, 'over_an_hour' | 'last_message_seconds'> | null) {
+  if (!radio)
+    return '—'
+  if (radio.over_an_hour)
+    return 'Over an hour ago'
+  if (radio.last_message_seconds === null)
+    return 'Not since the panel started'
+  const m = Math.round(radio.last_message_seconds / 60)
+  return m < 1
+    ? 'Under a minute ago'
+    : `${m} min ago`
+}
+
+/** Each hop of a device's last message: where it goes and its signal, the last into the receiver. */
+export function signalPath(radio: Pick<RicochetStatus, 'signal' | 'via'> | null, zoneName: (zone: number) => string) {
+  const levels = radio?.signal ?? []
+  return levels.map((level, i) => {
+    if (i === levels.length - 1)
+      return { to: 'The receiver', level }
+    const zone = radio?.via?.[i]
+    return {
+      to: zone
+        ? zoneName(zone)
+        : `Repeater ${i + 1}`,
+      level,
+    }
+  })
+}
+
+/** The other devices in range that could relay for this one, bar any that do now; null if not reported. */
+export function backupRoutes(radio: Pick<RicochetStatus, 'in_range' | 'via'> | null) {
+  return radio?.in_range?.filter(zone => !radio.via?.includes(zone)) ?? null
 }
 
 /** A diagnostic read can race a streamed update. Retain the latest report for each bank. */
