@@ -58,7 +58,7 @@ function toggle(f: Field, value: boolean) {
       </JumpMenu>
     </div>
     <UEmpty v-if="!groups.length && changedOnly" icon="i-lucide-list-filter" title="No changes to this area’s options" variant="naked" />
-    <section v-for="group in groups" :id="sectionID(group.name)" :key="group.name" tabindex="-1" class="scroll-mt-4 space-y-4">
+    <section v-for="group in groups" :id="sectionID(group.name)" :key="group.name" tabindex="-1" class="jump-target space-y-4">
       <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}
       </h3>

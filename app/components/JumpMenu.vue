@@ -50,7 +50,7 @@ function followLink(event: Event) {
   </UPopover>
   <UDropdownMenu
     v-else
-    :items="items"
+    :items="items" :modal="false"
     :content="{ align, onCloseAutoFocus: followLink }"
     :ui="{ content: 'max-w-[calc(100vw-2rem)]', itemLabel: 'whitespace-normal wrap-anywhere' }"
   >

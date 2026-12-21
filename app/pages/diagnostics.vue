@@ -156,7 +156,7 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !netw
     />
 
     <div class="grid items-start gap-4 @min-[46rem]/panel:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
-      <UCard id="Power" tabindex="-1" class="scroll-mt-4">
+      <UCard id="Power" tabindex="-1" class="jump-target">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <CardTitle icon="i-lucide-plug-zap">
@@ -225,7 +225,7 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !netw
         </template>
       </UCard>
 
-      <UCard id="Network-devices" tabindex="-1" class="scroll-mt-4">
+      <UCard id="Network-devices" tabindex="-1" class="jump-target">
         <template #header>
           <CardTitle icon="i-lucide-network">
             Network devices
@@ -279,7 +279,7 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !netw
       </UCard>
     </div>
 
-    <UCard id="Wireless" tabindex="-1" class="scroll-mt-4">
+    <UCard id="Wireless" tabindex="-1" class="jump-target">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <CardTitle :icon="viewFor('wireless').icon">
@@ -370,8 +370,8 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !netw
       </div>
     </UCard>
 
-    <ZoneActivityCard id="Zone-activity" tabindex="-1" class="scroll-mt-4" :zones="zones" :loading="zoneQuery.isLoading.value" :failed="!!zoneQuery.error.value" />
+    <ZoneActivityCard id="Zone-activity" tabindex="-1" class="jump-target" :zones="zones" :loading="zoneQuery.isLoading.value" :failed="!!zoneQuery.error.value" />
 
-    <OutputsCard id="Outputs" ref="outputs" tabindex="-1" class="scroll-mt-4" />
+    <OutputsCard id="Outputs" ref="outputs" tabindex="-1" class="jump-target" />
   </PagePanel>
 </template>

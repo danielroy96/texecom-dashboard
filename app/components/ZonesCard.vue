@@ -72,7 +72,7 @@ async function submit(code: string) {
       </div>
     </template>
     <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
-      <div v-for="z in zones" :id="`zone-${z.n}`" :key="z.n" tabindex="-1" class="flex scroll-m-4 items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
+      <div v-for="z in zones" :id="`zone-${z.n}`" :key="z.n" tabindex="-1" class="jump-target flex scroll-mx-4 scroll-mb-4 items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
         <div class="min-w-0 flex-1">
           <ULink
             v-if="settings"

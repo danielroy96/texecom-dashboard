@@ -192,7 +192,7 @@ function applyPreset(name: string | undefined) {
           @update:model-value="v => applyPreset(v as string)"
         />
       </section>
-      <section v-else :id="sectionID(block.group.name)" tabindex="-1" class="scroll-mt-4 space-y-5">
+      <section v-else :id="sectionID(block.group.name)" tabindex="-1" class="jump-target space-y-5">
         <h3 v-if="block.group.name && (groups.length > 1 || only)" class="flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
           <slot name="section-title" :section="block.group.name">
             {{ block.group.name }}

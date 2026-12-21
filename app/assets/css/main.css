@@ -14,6 +14,17 @@
 /* Short landscape windows and tablets with an on-screen keyboard. */
 @custom-variant short (@media (height < 32rem));
 
+/* Keep the focus indicator clear of the first label and last control
+   after a keyboard jump, including inside a settings drawer. */
+@utility jump-target {
+  scroll-margin-top: 1rem;
+
+  &:focus-visible {
+    outline: 2px solid var(--ui-primary);
+    outline-offset: 4px;
+  }
+}
+
 /* A flashing keypad LED goes fully on and off about once a second, as the panel's seconds
    counter flashes it: animate-led-flash. */
 @theme {

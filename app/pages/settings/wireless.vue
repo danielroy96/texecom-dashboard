@@ -129,6 +129,26 @@ const earlierEvents = computed(() => jammingEvents.value.slice(1).map(event => (
   icon: 'i-lucide-radio',
   title: jammingEvent(event),
 })))
+// A full receiver can put several screens of readings above its map.
+const sections = computed(() => {
+  const links: { label: string, target: string, icon: string, description?: string }[] = []
+  if (rows.value.length || !notice.value)
+    links.push({ label: 'Device readings', target: 'Device-readings', icon: viewFor('wireless').icon })
+  for (const r of wireless.value?.receivers ?? []) {
+    links.push({
+      label: receiverTitle(r),
+      target: `Receiver-${r.expander}`,
+      icon: 'i-lucide-radio-tower',
+      description: `Zones ${r.first_zone} to ${r.last_zone}`,
+    })
+  }
+  if (hasSupervision.value)
+    links.push({ label: 'Device supervision', target: 'Supervision', icon: viewFor('system_timers').icon })
+  if (wireless.value?.archive)
+    links.push({ label: 'Radio jamming history', target: 'Jamming-history', icon: 'i-lucide-history' })
+  return links
+})
+
 const zoneName = (n: number) => rows.value.find(z => z.zone === n)?.name || `Zone ${n}`
 function zoneIcon(n: number) {
   return deviceIcon(rows.value.find(z => z.zone === n)?.radio ?? null, !!state.value?.zones[String(n)]?.active)
@@ -289,15 +309,22 @@ watch(hasTemperature, (show) => {
     :description="viewFor('wireless').description"
   >
     <template #filters>
-      <FilterInput v-model="search" label="Search wireless devices" placeholder="Search devices" class="basis-52 @max-[39rem]/panel:max-w-none @max-[39rem]/panel:basis-full" />
+      <div class="flex min-w-0 flex-1 items-center gap-2 @max-[44rem]/panel:basis-full @min-[44rem]/panel:max-w-[23rem]">
+        <FilterInput v-model="search" label="Search wireless devices" placeholder="Search devices" class="max-w-none" />
+        <JumpMenu v-if="sections.length > 1" :links="sections" align="end">
+          <UButton label="Sections" color="neutral" variant="outline" trailing-icon="i-lucide-chevron-down" />
+        </JumpMenu>
+      </div>
       <USwitch v-model="attentionOnly" :label="attention.length ? `Needs attention (${attention.length})` : 'Needs attention'" class="shrink-0" />
     </template>
     <template #actions>
-      <UDropdownMenu :items="detailItems" :content="{ align: 'end' }">
-        <UButton
-          label="Device details" aria-label="Device details" color="neutral" variant="outline" icon="i-lucide-list"
-          class="@max-[45rem]/panel:px-1.5" :ui="{ label: 'hidden @min-[45rem]/panel:inline' }"
-        />
+      <UDropdownMenu :items="detailItems" :modal="false" :content="{ align: 'end' }">
+        <UTooltip text="Choose which device details to show">
+          <UButton
+            label="Device details" aria-label="Device details" color="neutral" variant="outline" icon="i-lucide-list-checks"
+            class="@max-[50rem]/panel:px-1.5" :ui="{ label: 'hidden @min-[50rem]/panel:inline' }"
+          />
+        </UTooltip>
       </UDropdownMenu>
       <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read the wireless devices from the panel" :loading="loading || reading" @click="readAgain" />
     </template>
@@ -308,7 +335,7 @@ watch(hasTemperature, (show) => {
     />
     <UAlert v-if="notice" v-bind="notice" variant="subtle" />
 
-    <UCard v-if="rows.length || !notice" class="@container/table" :ui="{ body: 'p-0 sm:p-0' }">
+    <UCard v-if="rows.length || !notice" id="Device-readings" tabindex="-1" class="@container/table jump-target" :ui="{ body: 'p-0 sm:p-0' }">
       <div v-if="!wireless && loading" class="space-y-2 p-4">
         <USkeleton v-for="n in 4" :key="n" class="h-10" />
       </div>
@@ -395,7 +422,7 @@ watch(hasTemperature, (show) => {
       </template>
     </UCard>
 
-    <UCard v-for="r in wireless?.receivers" :key="r.expander" :aria-label="receiverTitle(r)">
+    <UCard v-for="r in wireless?.receivers" :id="`Receiver-${r.expander}`" :key="r.expander" tabindex="-1" class="jump-target" :aria-label="receiverTitle(r)">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <CardTitle icon="i-lucide-radio-tower">
@@ -445,7 +472,7 @@ watch(hasTemperature, (show) => {
 
     <UCard v-if="(hasSupervision && timerResource) || wireless?.archive">
       <div class="grid gap-6" :class="{ '@min-[55rem]/panel:grid-cols-[minmax(0,1fr)_15rem]': hasSupervision && wireless?.archive }">
-        <div v-if="hasSupervision && timerResource" class="min-w-0 space-y-4">
+        <div v-if="hasSupervision && timerResource" id="Supervision" tabindex="-1" class="min-w-0 jump-target space-y-4">
           <ConfigReadAlert
             v-if="timers.error.value" :error="timers.error.value" :loading="timers.isLoading.value" :previous="!!checkIn"
             :title="checkIn ? 'Showing the last supervision time' : 'Supervision time unavailable'" @retry="timers.readAgain"
@@ -458,7 +485,7 @@ watch(hasTemperature, (show) => {
           <USkeleton v-else-if="timers.isLoading.value" class="h-28" />
           <UEmpty v-else-if="!timers.error.value" variant="naked" size="sm" icon="i-lucide-circle-help" description="No supervision time reported." />
         </div>
-        <section v-if="wireless?.archive" class="space-y-3 text-sm">
+        <section v-if="wireless?.archive" id="Jamming-history" tabindex="-1" class="jump-target space-y-3 text-sm">
           <h3 class="border-b border-default pb-1 font-semibold text-highlighted">
             Last radio jamming event
           </h3>
