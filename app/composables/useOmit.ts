@@ -3,25 +3,14 @@
 // checks the code, sends Connect's Bypass Zone (or Unbypass Zone), and only says yes once the
 // panel reports the zone omitted.
 
-const omittable = shallowRef<Set<number> | null>(null)
-let loading: Promise<void> | null = null
-
 export function useOmit() {
   const { api } = useApi()
-  const config = useConfig()
-
-  function load() {
-    loading ??= config.items('zones')
-      .then((items) => {
-        omittable.value = new Set(items
-          .filter(i => Array.isArray(i.values.attributes_1) && (i.values.attributes_1 as number[]).includes(1))
-          .map(i => i.number))
-      })
-      .catch(() => {
-        loading = null // the panel may be busy: try again next time
-      })
-    return loading
-  }
+  const { info } = usePanel()
+  // Both cards follow the same settings read, including changes made while the app is open.
+  const { items, error, isLoading, readAgain } = useConfigItems(() => info.value?.controls?.control ? 'zones' : undefined)
+  const omittable = computed(() => new Set(items.value
+    .filter(i => Array.isArray(i.values.attributes_1) && i.values.attributes_1.includes(1))
+    .map(i => i.number)))
 
   function setOmitted(zone: number, omit: boolean, code: string) {
     return api<{ user: string }>(`zones/${zone}/${omit ? 'omit' : 'reinstate'}`, {
@@ -33,11 +22,18 @@ export function useOmit() {
   /** What went wrong, in words. */
   function explain(err: unknown): string {
     return explainError(err, {
-      wrong_code: 'That code can\'t omit this zone (the user needs Omitting and the zone\'s area).',
+      wrong_code: 'The user needs Omitting permission and access to all areas of this zone.',
       not_unset: 'Its area isn\'t disarmed.',
       not_confirmed: 'The panel took the request, but didn\'t show the zone changed. Check the keypad.',
     })
   }
 
-  return { omittable, load, setOmitted, explain }
+  return {
+    omittable,
+    error,
+    isLoading,
+    readAgain,
+    setOmitted,
+    explain,
+  }
 }

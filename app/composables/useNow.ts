@@ -1,3 +1,5 @@
+import { getCurrentScope, onScopeDispose, ref } from 'vue'
+
 /**
  * The time, ticking every second while anything on screen uses it (countdowns, "2 min ago").
  * One timer for the whole app.

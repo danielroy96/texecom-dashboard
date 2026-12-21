@@ -19,7 +19,7 @@ const areaName = useAreaName()
 
 const live = useLivePanel()
 const control = computed(() => !!info.value?.controls?.control)
-const { omittable, load: loadOmittable, setOmitted, explain: explainOmit } = useOmit()
+const { omittable, setOmitted, explain: explainOmit } = useOmit()
 const lockout = useCodeLockout()
 
 // Only areas with zones in them: an empty area never reads "ready", which says nothing useful.
@@ -134,19 +134,11 @@ function exitWait(area: number) {
   return null
 }
 
-onMounted(() => {
-  if (control.value) {
-    void loadPartNames()
-    void loadOmittable()
-  }
-  void loadChime()
-})
+onMounted(loadChime)
 watch(control, (on) => {
-  if (on) {
+  if (on)
     void loadPartNames()
-    void loadOmittable()
-  }
-})
+}, { immediate: true })
 
 function exitLeft(area: number) {
   const end = exitEnds.value[area]
@@ -183,12 +175,21 @@ function notReadyText(area: number) {
 // ------------------------------------------------------------------ setting
 
 const arming = ref<{ area: number, mode: ArmMode } | null>(null)
-const armBusy = ref(false)
+const armBusy = ref<'arm' | 'omit' | null>(null)
+const omitCode = ref('')
+const armAvailable = computed(() => live.value && control.value && arming.value
+  && state.value?.areas[arming.value.area]?.state === 'disarmed')
+const omittedNames = ref<string[]>([])
+watch(arming, () => {
+  omitCode.value = ''
+  omittedNames.value = []
+})
 const armError = ref<string | null>(null)
 const refusedZones = ref<OpenZone[]>([])
 // Whether every zone that stopped arming can be omitted (then a code omits them and arms).
-const canOmitRefused = computed(() => refusedZones.value.length > 0 && !!omittable.value
-  && refusedZones.value.every(z => omittable.value!.has(z.zone)))
+const canOmitRefused = computed(() => refusedZones.value.length > 0
+  && refusedZones.value.every(z => omittable.value.has(z.zone)))
+const omitReady = computed(() => armAvailable.value && !armBusy.value && canOmitRefused.value && lockout.canSubmit(omitCode.value))
 
 /** Zones in the area that aren't secure right now, from the live state. */
 function openIn(area: number) {
@@ -215,12 +216,11 @@ function startArm(area: number, mode: ArmMode) {
 }
 
 async function arm() {
-  if (!live.value)
-    return
-  if (!arming.value)
+  if (!armAvailable.value || !arming.value || armBusy.value)
     return
   const { area, mode } = arming.value
-  armBusy.value = true
+  armBusy.value = 'arm'
+  omitCode.value = ''
   armError.value = null
   refusedZones.value = []
   try {
@@ -267,42 +267,45 @@ async function arm() {
     })
   }
   finally {
-    armBusy.value = false
+    armBusy.value = null
   }
 }
 
 // Open zones that stopped the set, omitted with a code, then the set again.
-const omitCode = ref('')
-
 async function omitAndArm() {
-  if (!live.value)
+  if (!omitReady.value)
     return
-  if (!/^\d{4,6}$/.test(omitCode.value))
-    return
-  armBusy.value = true
-  const omitted: string[] = []
+  armBusy.value = 'omit'
+  let confirmed = 0
   try {
     for (const z of refusedZones.value) {
+      if (!armAvailable.value || !omittable.value.has(z.zone))
+        throw new Error('Check the area and zone status before trying again.')
       await setOmitted(z.zone, true, omitCode.value)
-      omitted.push(z.name || `Zone ${z.zone}`)
+      omittedNames.value.push(z.name || `Zone ${z.zone}`)
+      confirmed++
     }
   }
   catch (err) {
     lockout.note(err)
-    armError.value = `Omitting stopped${omitted.length
-      ? ` (${omitted.join(', ')} omitted)`
-      : ''}: ${explainOmit(err)}`
-    armBusy.value = false
+    // A retry must not send the same omit twice if the panel confirmed the first zones.
+    refusedZones.value = refusedZones.value.slice(confirmed)
+    armError.value = `${omittedNames.value.length
+      ? `Already omitted: ${omittedNames.value.join(', ')}. `
+      : ''}${explainOmit(err)}`
     return
   }
   finally {
     omitCode.value = ''
+    armBusy.value = null
   }
   toast.add({
-    title: omitted.length === 1
-      ? `${omitted[0]} omitted`
-      : `${omitted.length} zones omitted`,
-    description: `${omitted.join(', ')}: left out of this arming, until the area is next disarmed.`,
+    title: omittedNames.value.length === 1
+      ? `${omittedNames.value[0]} omitted`
+      : `${omittedNames.value.length} zones omitted`,
+    description: omittedNames.value.length > 1
+      ? omittedNames.value.join(', ')
+      : undefined,
     color: 'neutral',
     icon: 'i-lucide-eye-off',
   })
@@ -348,47 +351,6 @@ async function setChime(area: number, on: boolean) {
 // ------------------------------------------------------------------ disarming
 
 const disarming = ref<number | null>(null)
-const code = ref('')
-const disarmBusy = ref(false)
-const disarmError = ref<string | null>(null)
-
-function startDisarm(area: number) {
-  disarming.value = area
-  code.value = ''
-  disarmError.value = null
-}
-
-async function disarm() {
-  if (!live.value)
-    return
-  const area = disarming.value
-  if (area === null || !/^\d{4,6}$/.test(code.value))
-    return
-  disarmBusy.value = true
-  disarmError.value = null
-  try {
-    const res = await api<{ user: string }>(`areas/${area}/disarm`, {
-      method: 'POST',
-      body: { code: code.value },
-    })
-    disarming.value = null
-    toast.add({
-      title: `${areaName(area)} disarmed`,
-      description: `With ${res.user}'s code.`,
-      color: 'success',
-      icon: 'i-lucide-shield-off',
-    })
-  }
-  catch (err) {
-    lockout.note(err)
-    disarmError.value = explainError(err, { wrong_code: 'That code isn\'t accepted for this area.' })
-  }
-  finally {
-    code.value = ''
-    disarmBusy.value = false
-  }
-}
-
 const setStates = new Set([
   'arming',
   'armed_away',
@@ -396,6 +358,32 @@ const setStates = new Set([
   'pending',
   'triggered',
 ])
+const disarmUnavailable = computed(() => {
+  const area = disarming.value
+  if (area !== null && (!control.value || !setStates.has(state.value?.areas[area]?.state ?? '')))
+    return 'Area status or permissions have changed. Check the area again.'
+  return undefined
+})
+
+function explainDisarm(err: unknown) {
+  return explainError(err, { wrong_code: 'That code isn’t accepted for this area.' })
+}
+
+async function disarm(code: string) {
+  const area = disarming.value
+  if (area === null || disarmUnavailable.value)
+    return
+  const res = await api<{ user: string }>(`areas/${area}/disarm`, {
+    method: 'POST',
+    body: { code },
+  })
+  toast.add({
+    title: `${areaName(area)} disarmed`,
+    description: `With ${res.user}'s code.`,
+    color: 'success',
+    icon: 'i-lucide-shield-off',
+  })
+}
 </script>
 
 <template>
@@ -457,28 +445,34 @@ const setStates = new Set([
               variant="subtle"
               icon="i-lucide-shield-off"
               :label="a.state === 'arming' ? 'Cancel arming' : 'Disarm'"
-              :disabled="!live" @click="startDisarm(a.n)"
+              :disabled="!live" :aria-label="`${a.state === 'arming' ? 'Cancel arming' : 'Disarm'} ${areaName(a.n)}`" @click="disarming = a.n"
             />
           </div>
         </div>
       </div>
     </div>
     <p v-if="info && !control" class="mt-3 text-xs text-muted">
-      Arming and disarming from this app is turned off in the alarm service's settings. Home Assistant or a keypad can.
+      The alarm service has disabled arming and disarming in the dashboard. Use a keypad or Home Assistant.
     </p>
     <p v-if="info?.controls?.chime && chime && !chime.mapped" class="mt-3 text-xs text-muted">
       Chime can't be shown or switched here yet: where the panel keeps it isn't mapped. The keypad's Chime key turns it on and off.
     </p>
 
     <UModal
-      :open="arming !== null"
+      :open="arming !== null" :dismissible="!armBusy" :close="!armBusy"
       :title="arming ? `${partNames[arming.mode]}: ${areaName(arming.area)}?` : ''"
       description="Arming may be immediate or silent, depending on the area and panel settings."
-      @update:open="v => { if (!v) arming = null }"
+      @update:open="v => { if (!v && !armBusy) arming = null }"
     >
       <template #body>
         <div v-if="arming" class="space-y-3 text-sm">
-          <p>Make sure nobody's staying inside without knowing.</p>
+          <UAlert
+            v-if="!armAvailable && !armBusy" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+            :title="!live ? 'Waiting for current panel status' : 'Area status or permissions have changed. Check the area again.'"
+          />
+          <p v-else>
+            Make sure everyone inside knows you’re about to arm this area.
+          </p>
           <div v-if="openIn(arming.area).length && !refusedZones.length" class="rounded-md bg-elevated/50 px-3 py-2">
             <p class="font-medium text-highlighted">
               Open now
@@ -495,17 +489,17 @@ const setStates = new Set([
               {{ refusedZones.map(z => z.name || `Zone ${z.zone}`).join(', ') }}
             </template>
           </UAlert>
-          <form v-if="canOmitRefused" class="flex flex-wrap items-end justify-end gap-2" @submit.prevent="omitAndArm">
-            <UFormField label="User code to omit zones" class="min-w-0 flex-[1_1_12rem]">
-              <CodeInput v-model="omitCode" />
+          <form v-if="canOmitRefused" autocomplete="off" class="flex flex-wrap items-end justify-end gap-2" @submit.prevent="omitAndArm">
+            <UFormField label="User code" hint="4 to 6 digits" class="min-w-0 flex-[1_1_12rem]">
+              <CodeInput v-model="omitCode" :disabled="!!armBusy || !armAvailable" />
             </UFormField>
             <UButton
               type="submit"
               color="primary"
               icon="i-lucide-eye-off"
               :label="arming.mode === 'full' ? 'Omit and arm' : 'Omit and part arm'"
-              :loading="armBusy"
-              :disabled="!live || omitCode.length < 4 || lockout.left.value > 0"
+              :loading="armBusy === 'omit'"
+              :disabled="!omitReady"
               size="xl"
             />
           </form>
@@ -513,48 +507,23 @@ const setStates = new Set([
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
-          <UButton color="neutral" variant="ghost" label="Cancel" @click="arming = null" />
-          <UButton color="primary" icon="i-lucide-shield-check" :label="arming?.mode === 'full' ? 'Full arm' : 'Part arm'" :loading="armBusy" :disabled="!live" @click="arm" />
+          <UButton color="neutral" variant="ghost" label="Cancel" :disabled="!!armBusy" @click="arming = null" />
+          <UButton
+            :color="canOmitRefused ? 'neutral' : 'primary'" :variant="canOmitRefused ? 'outline' : 'solid'"
+            icon="i-lucide-shield-check" :label="arming?.mode === 'full' ? 'Full arm' : 'Part arm'"
+            :loading="armBusy === 'arm'" :disabled="!armAvailable || !!armBusy" @click="arm"
+          />
         </div>
       </template>
     </UModal>
 
-    <UModal
+    <CodePrompt
       :open="disarming !== null"
       :title="disarming ? `Disarm ${areaName(disarming)}` : ''"
-      description="Enter a user's code, as at a keypad."
-      @update:open="v => { if (!v) disarming = null }"
-    >
-      <template #body>
-        <form class="space-y-3" @submit.prevent="disarm">
-          <UFormField label="User code" hint="4 to 6 digits">
-            <CodeInput v-model="code" autofocus />
-          </UFormField>
-          <UAlert
-            v-if="disarmError"
-            color="error"
-            variant="subtle"
-            icon="i-lucide-circle-x"
-            :description="disarmError"
-          />
-          <p class="text-xs text-muted">
-            The alarm service checks the code against the panel's users and never sends it anywhere else. Three wrong codes lock this out for a while.
-          </p>
-        </form>
-      </template>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton color="neutral" variant="ghost" label="Cancel" @click="disarming = null" />
-          <UButton
-            color="primary"
-            icon="i-lucide-shield-off"
-            label="Disarm"
-            :loading="disarmBusy"
-            :disabled="!live || code.length < 4 || lockout.left.value > 0"
-            @click="disarm"
-          />
-        </div>
-      </template>
-    </UModal>
+      description="Enter a user code with Disarming permission for this area."
+      icon="i-lucide-shield-off" label="Disarm"
+      :unavailable="disarmUnavailable" :send="disarm" :explain="explainDisarm"
+      @close="disarming = null"
+    />
   </UCard>
 </template>

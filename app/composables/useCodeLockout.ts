@@ -1,3 +1,7 @@
+import { computed, ref } from 'vue'
+import { ApiError, errorCode } from '~/utils/errors'
+import { useNow } from './useNow'
+
 /**
  * The app's lockout after too many wrong codes. texecom-service counts wrong codes for the whole
  * app, not per screen, so a lockout from disarming also stops omitting and tests: this is
@@ -24,5 +28,9 @@ export function useCodeLockout() {
       : `${s} s`
   })
 
-  return { left, leftText, note }
+  function canSubmit(code: string) {
+    return left.value === 0 && /^\d{4,6}$/.test(code)
+  }
+
+  return { left, leftText, note, canSubmit }
 }

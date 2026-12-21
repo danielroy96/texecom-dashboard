@@ -20,6 +20,15 @@ const isSet = ref(Boolean(props.item.values.code))
 watch(() => props.item, i => (isSet.value = Boolean(i.values.code)))
 
 const open = ref(false)
+const formId = useId()
+const savedAreas = computed(() => {
+  const areas = props.item.values.areas
+  if (!Array.isArray(areas) || !areas.length)
+    return 'No areas'
+  return `${areas.length === 1
+    ? 'Area'
+    : 'Areas'} ${areas.map(areaLetter).join(', ')}`
+})
 const clearing = ref(false)
 const code = ref('')
 const again = ref('')
@@ -45,11 +54,13 @@ function start(clear: boolean) {
   open.value = true
 }
 
-const ready = computed(() => /^\d{4,6}$/.test(authority.value)
-  && (clearing.value || (/^\d{4,6}$/.test(code.value) && code.value === again.value)))
+const ready = computed(() => open.value && enabled.value && !protectedUser.value && live.value && !busy.value
+  && lockout.canSubmit(authority.value) && (clearing.value || (lockout.canSubmit(code.value) && code.value === again.value)))
 
 function explain(err: unknown): string {
   lockout.note(err)
+  if (lockout.left.value)
+    return ''
   if (err instanceof ApiError && err.status === 423)
     return 'Codes are only changed while every area is disarmed.'
   return explainError(err, {
@@ -58,7 +69,7 @@ function explain(err: unknown): string {
 }
 
 async function send() {
-  if (!live.value || !ready.value || busy.value || lockout.left.value > 0)
+  if (!ready.value)
     return
   busy.value = true
   error.value = null
@@ -108,10 +119,10 @@ async function send() {
           User code · Changes immediately
         </p>
         <p class="text-sm text-muted">
-          {{ isSet ? 'Set.' : 'Not set.' }} Never shown, here or anywhere.
+          {{ isSet ? 'Code set. The dashboard can’t display it.' : 'No code set.' }}
         </p>
       </div>
-      <div v-if="enabled && !protectedUser" class="flex gap-2">
+      <div v-if="enabled && !protectedUser" class="flex flex-wrap gap-2">
         <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-key-round" :label="isSet ? 'Change code now' : 'Set code now'" :disabled="!live" @click="start(false)" />
         <UButton v-if="isSet" size="xs" color="error" variant="ghost" icon="i-lucide-x" label="Clear code now" :disabled="!live" @click="start(true)" />
       </div>
@@ -125,38 +136,39 @@ async function send() {
 
     <UModal
       v-model:open="open" :dismissible="!busy" :close="!busy"
-      :title="clearing ? 'Clear this user\'s code' : 'Set this user\'s code'"
-      :description="clearing ? 'They won\'t be able to use a code until a new one is set.' : 'Enter the new code twice. It takes effect immediately and is never displayed.'"
+      :title="clearing ? 'Clear user code' : isSet ? 'Change user code' : 'Set user code'"
+      :description="clearing ? 'This user won’t be able to use a code until a new one is set.' : 'Enter the new code twice. It takes effect immediately.'"
     >
       <template #body>
-        <p class="mb-3 font-semibold">
+        <p class="font-semibold wrap-anywhere">
           {{ userTitle }}
         </p>
         <p class="mb-3 text-sm">
-          Saved access · {{ item.values.type }} · Areas {{ (item.values.areas as number[])?.map(areaLetter).join(', ') || 'None' }}
+          Saved access · {{ item.values.type }} · {{ savedAreas }}
         </p>
         <UAlert v-if="find('users', item.number)" title="Pending access changes do not apply until sent." color="warning" class="mb-3" />
-        <form class="space-y-3" autocomplete="off" @submit.prevent="send">
+        <form :id="formId" class="space-y-3" autocomplete="off" @submit.prevent="send">
           <template v-if="!clearing">
-            <UFormField label="New code" help="4 to 6 digits">
-              <CodeInput v-model="code" new-code />
+            <UFormField label="New code" hint="4 to 6 digits">
+              <CodeInput v-model="code" :disabled="busy" new-code autofocus />
             </UFormField>
-            <UFormField label="New code again" :error="again.length >= 4 && again !== code ? 'Doesn\'t match' : undefined">
-              <CodeInput v-model="again" new-code />
+            <UFormField label="Confirm new code" :error="again.length >= 4 && again !== code ? 'Codes don’t match' : undefined">
+              <CodeInput v-model="again" :disabled="busy" new-code />
             </UFormField>
           </template>
-          <UFormField label="Your code" help="A user with Setup Users and this user's areas, as at the keypad.">
-            <CodeInput v-model="authority" />
+          <UFormField label="Your code" hint="4 to 6 digits" help="Requires Setup Users and access to all of this user’s areas.">
+            <CodeInput v-model="authority" :disabled="busy" :autofocus="clearing" />
           </UFormField>
+          <UAlert v-if="!live" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Waiting for current panel status" />
           <UAlert
-            v-if="error"
+            v-else-if="error"
             color="error"
             variant="subtle"
             icon="i-lucide-circle-x"
             :description="error"
           />
           <p class="text-xs text-muted">
-            The alarm service checks your code against the panel's users, refuses a new code that clashes with another user's, and records only that this user's code changed and who changed it. Three wrong codes lock this out for a while.
+            The alarm service records who changed the code. Codes are never logged. Three incorrect attempts temporarily lock code entry.
           </p>
         </form>
       </template>
@@ -164,12 +176,12 @@ async function send() {
         <div class="flex w-full justify-end gap-2">
           <UButton color="neutral" variant="ghost" label="Cancel" :disabled="busy" @click="open = false" />
           <UButton
+            type="submit" :form="formId"
             :color="clearing ? 'error' : 'primary'"
             :icon="clearing ? 'i-lucide-x' : 'i-lucide-key-round'"
             :label="clearing ? 'Clear code now' : 'Set code now'"
             :loading="busy"
-            :disabled="!live || !ready || lockout.left.value > 0"
-            @click="send"
+            :disabled="!ready"
           />
         </div>
       </template>
