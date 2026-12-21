@@ -121,8 +121,14 @@ function deviceMode(v: number | null) {
 const zoneTitle = (z: Row) => z.name || `Zone ${z.zone}`
 const receiverTitle = (r: WirelessReceiver) => `Receiver · ${r.name || `Expander ${r.expander}`}`
 const receiverRows = (r: WirelessReceiver) => rows.value.filter(z => z.zone >= r.first_zone && z.zone <= r.last_zone)
-const jamming = computed(() => !!wireless.value?.jamming || !!wireless.value?.receivers?.some(r => r.jamming))
-const lastJamming = computed(() => wireless.value?.jamming_events?.[0])
+const jamming = computed(() => radioJamming(wireless.value))
+// The archive records jamming across the panel. Live jamming flags belong
+// to individual receivers, but a past event cannot be assigned to one.
+const jammingEvents = computed(() => wireless.value?.jamming_events ?? [])
+const earlierEvents = computed(() => jammingEvents.value.slice(1).map(event => ({
+  icon: 'i-lucide-radio',
+  title: jammingEvent(event),
+})))
 const zoneName = (n: number) => rows.value.find(z => z.zone === n)?.name || `Zone ${n}`
 function zoneIcon(n: number) {
   return deviceIcon(rows.value.find(z => z.zone === n)?.radio ?? null, !!state.value?.zones[String(n)]?.active)
@@ -297,8 +303,8 @@ watch(hasTemperature, (show) => {
     </template>
 
     <UAlert
-      v-if="jamming" color="error" variant="subtle" icon="i-lucide-triangle-alert"
-      title="Radio jamming" description="The receiver has detected interference that could block its devices’ messages."
+      v-if="jamming" :color="jamming.color" variant="subtle" icon="i-lucide-triangle-alert"
+      :title="jamming.label" :description="jamming.description"
     />
     <UAlert v-if="notice" v-bind="notice" variant="subtle" />
 
@@ -404,34 +410,30 @@ watch(hasTemperature, (show) => {
       <div class="grid gap-6 @min-[56rem]/panel:grid-cols-[minmax(0,1fr)_15rem]">
         <WirelessMap v-if="receiverRows(r).some(z => z.radio)" :devices="receiverRows(r)" @select="selected = $event" />
         <UEmpty v-else icon="i-lucide-waypoints" variant="naked" size="sm" :description="notice || receiverRows(r).length ? 'No routes available for this receiver.' : 'No devices on this receiver.'" />
-        <div class="space-y-4">
-          <dl class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm @min-[56rem]/panel:grid-cols-1 [&_dd]:tabular-nums [&_dt]:text-muted">
-            <div>
+        <div class="@container/receiver min-w-0 space-y-4">
+          <dl class="grid gap-x-6 gap-y-3 text-sm @min-[26rem]/receiver:grid-cols-3 [&_dd]:tabular-nums [&_dt]:text-muted">
+            <div class="col-span-full grid grid-cols-[1fr_auto] items-center gap-2">
               <dt>Zones</dt>
               <dd>{{ r.first_zone }} to {{ r.last_zone }}</dd>
-              <dd v-if="!wireless?.config_error" class="mt-1.5 flex items-center gap-2 text-xs text-muted">
+              <dd v-if="!wireless?.config_error" class="col-span-full flex items-center gap-3 text-xs text-muted">
                 <UProgress
-                  :model-value="receiverRows(r).length" :max="r.last_zone - r.first_zone + 1" color="neutral" size="sm" class="max-w-40"
+                  :model-value="receiverRows(r).length" :max="r.last_zone - r.first_zone + 1" color="neutral" size="sm" class="min-w-0 flex-1"
                   aria-label="Wireless zones in use"
                 />
-                <span class="shrink-0">{{ receiverRows(r).length }} of {{ r.last_zone - r.first_zone + 1 }} in use</span>
+                <span>{{ receiverRows(r).length }} of {{ r.last_zone - r.first_zone + 1 }} in use</span>
               </dd>
             </div>
-            <div>
+            <div class="flex justify-between gap-x-2 @min-[26rem]/receiver:block">
               <dt>Version</dt>
               <dd>{{ r.version || '—' }}</dd>
             </div>
-            <div>
+            <div class="flex justify-between gap-x-2 @min-[26rem]/receiver:block">
               <dt>Frequency</dt>
               <dd>{{ r.frequency_mhz ? `${r.frequency_mhz} MHz` : '—' }}</dd>
             </div>
-            <div>
+            <div class="flex justify-between gap-x-2 @min-[26rem]/receiver:block">
               <dt>Network number</dt>
               <dd>{{ r.network }}</dd>
-            </div>
-            <div v-if="wireless?.archive">
-              <dt>Last radio jamming event</dt>
-              <dd>{{ jammingEvent(lastJamming) }}</dd>
             </div>
           </dl>
           <p v-if="r.network_clash" class="text-sm text-muted">
@@ -441,18 +443,42 @@ watch(hasTemperature, (show) => {
       </div>
     </UCard>
 
-    <UCard v-if="hasSupervision && timerResource" class="max-w-3xl" :ui="{ body: 'space-y-4' }">
-      <ConfigReadAlert
-        v-if="timers.error.value" :error="timers.error.value" :loading="timers.isLoading.value" :previous="!!checkIn"
-        :title="checkIn ? 'Showing the last supervision time' : 'Supervision time unavailable'" @retry="timers.readAgain"
-      />
-      <ItemEditor v-if="checkIn" :resource="timerResource" :item="checkIn" :only="['Wireless']" />
-      <USkeleton v-else-if="timers.isLoading.value" class="h-28" />
-      <UEmpty v-else-if="!timers.error.value" variant="naked" size="sm" icon="i-lucide-circle-help" description="No supervision time reported." />
+    <UCard v-if="(hasSupervision && timerResource) || wireless?.archive">
+      <div class="grid gap-6" :class="{ '@min-[55rem]/panel:grid-cols-[minmax(0,1fr)_15rem]': hasSupervision && wireless?.archive }">
+        <div v-if="hasSupervision && timerResource" class="min-w-0 space-y-4">
+          <ConfigReadAlert
+            v-if="timers.error.value" :error="timers.error.value" :loading="timers.isLoading.value" :previous="!!checkIn"
+            :title="checkIn ? 'Showing the last supervision time' : 'Supervision time unavailable'" @retry="timers.readAgain"
+          />
+          <ItemEditor v-if="checkIn" :resource="timerResource" :item="checkIn" :only="['Wireless']">
+            <template #section-title>
+              Device supervision
+            </template>
+          </ItemEditor>
+          <USkeleton v-else-if="timers.isLoading.value" class="h-28" />
+          <UEmpty v-else-if="!timers.error.value" variant="naked" size="sm" icon="i-lucide-circle-help" description="No supervision time reported." />
+        </div>
+        <section v-if="wireless?.archive" class="space-y-3 text-sm">
+          <h3 class="border-b border-default pb-1 font-semibold text-highlighted">
+            Last radio jamming event
+          </h3>
+          <p :class="{ 'text-muted': !jammingEvents.length }">
+            {{ jammingEvent(jammingEvents[0]) }}
+          </p>
+          <UAccordion
+            v-if="earlierEvents.length" :items="[{ label: `Earlier events (${earlierEvents.length})` }]"
+            :ui="{ trigger: 'py-1 text-sm', body: 'pt-2 pb-0', content: 'motion-reduce:animate-none' }"
+          >
+            <template #body>
+              <UTimeline :items="earlierEvents" size="xs" color="neutral" :ui="{ title: 'text-xs font-normal tabular-nums' }" />
+            </template>
+          </UAccordion>
+        </section>
+      </div>
     </UCard>
 
     <UAccordion
-      v-if="rows.length" class="max-w-3xl" :items="[{ label: 'About these readings', icon: 'i-lucide-info' }]"
+      v-if="rows.length" :items="[{ label: 'About these readings', icon: 'i-lucide-info' }]"
       :ui="{ trigger: 'text-sm', leadingIcon: 'size-4 text-muted', content: 'motion-reduce:animate-none' }"
     >
       <template #body>

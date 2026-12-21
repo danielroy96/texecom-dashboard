@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeSensors, backupRoutes, compareWirelessHealth, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesActivity, matchesWireless, messageAge, networkDeviceInUse, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRoutes, compareWirelessHealth, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesActivity, matchesWireless, messageAge, networkDeviceInUse, radioJamming, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
 
 describe('network device visibility', () => {
@@ -286,6 +286,27 @@ describe('wireless devices', () => {
       jamming: false,
       network_clash: false,
     }
+    expect(radioJamming({
+      receivers: [receiver],
+      jamming: false,
+    })).toBeNull()
+    expect(radioJamming({ jamming: true })?.label).toMatch(/no restore logged/)
+    expect(radioJamming({
+      receivers: [receiver],
+      jamming: true,
+    })?.color).toBe('warning')
+    expect(radioJamming({
+      receivers: [
+        { ...receiver, jamming: true },
+      ],
+      jamming: null,
+    })?.color).toBe('error')
+    expect(radioJamming({
+      receivers: [
+        { ...receiver, jamming: true },
+      ],
+      jamming: true,
+    })?.label).toBe('Radio jamming')
     expect(receiverProblems(receiver)).toEqual([])
     expect(receiverProblems({ ...receiver, tamper: true, network_clash: true }).map(p => p.label)).toEqual(['Tamper', 'Network number clash'])
   })

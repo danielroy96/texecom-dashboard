@@ -194,7 +194,9 @@ function applyPreset(name: string | undefined) {
       </section>
       <section v-else :id="sectionID(block.group.name)" tabindex="-1" class="scroll-mt-4 space-y-5">
         <h3 v-if="block.group.name && (groups.length > 1 || only)" class="flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
-          {{ block.group.name }}
+          <slot name="section-title" :section="block.group.name">
+            {{ block.group.name }}
+          </slot>
           <span v-if="block.group.shownRef" class="text-xs font-normal text-dimmed">{{ block.group.shownRef }}</span>
         </h3>
         <template v-for="field in block.group.fields" :key="field.key">

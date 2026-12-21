@@ -262,6 +262,26 @@ export function wirelessReadNotice(data: Pick<WirelessDiagnostics, 'config_error
   return null
 }
 
+// The panel-wide flag is inferred from the last archived event. Only
+// the individual receivers report whether they detect jamming.
+export function radioJamming(data: Pick<WirelessDiagnostics, 'receivers' | 'jamming'> | null) {
+  if (data?.receivers?.some(r => r.jamming)) {
+    return {
+      label: 'Radio jamming',
+      description: 'A receiver reported interference that could block messages from its devices.',
+      color: 'error' as const,
+    }
+  }
+  if (data?.jamming) {
+    return {
+      label: 'Radio jamming · no restore logged',
+      description: 'The event log shows a radio jamming event with no later restore. Check the receiver status.',
+      color: 'warning' as const,
+    }
+  }
+  return null
+}
+
 export function receiverProblems(r: WirelessReceiver) {
   return [
     r.tamper && { label: 'Tamper', color: 'error' as const },

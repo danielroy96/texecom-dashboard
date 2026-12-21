@@ -99,8 +99,9 @@ const configError = computed<DiagError | null>(() => devices.value?.config_error
 
 const receiverWarnings = computed(() => {
   const found = (wireless.value?.receivers ?? []).flatMap(receiverProblems)
-  if (wireless.value?.jamming)
-    found.push({ label: 'Radio jamming', color: 'error' })
+  const jamming = radioJamming(wireless.value)
+  if (jamming)
+    found.push(jamming)
   return [
     ...new Map(found.map(p => [p.label, p])).values(),
   ]
