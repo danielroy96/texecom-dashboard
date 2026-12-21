@@ -45,7 +45,15 @@ function jump(section: string) {
   target?.focus({ preventScroll: true })
   target?.scrollIntoView({ block: 'start' })
 }
-const loading = computed(() => queries.some(q => q.isLoading.value))
+const outputs = useTemplateRef('outputs')
+const loading = computed((): boolean => queries.some(q => q.isLoading.value) || !!outputs.value?.loading)
+
+// Output states arrive live. Only a manual refresh needs to re-read
+// output settings, PC control outputs and control timers too.
+function readAll() {
+  load()
+  void outputs.value?.refresh()
+}
 
 function load() {
   for (const q of queries)
@@ -88,12 +96,6 @@ const power = computed(() => state.value?.power ?? devices.value?.power ?? null)
 const mains = computed(() => state.value?.conditions.mains ?? devices.value?.power?.mains ?? null)
 
 const configError = computed<DiagError | null>(() => devices.value?.config_error ?? wireless.value?.config_error ?? zones.value?.config_error ?? null)
-
-function areaList(a: number[] | undefined) {
-  return a?.length
-    ? a.map(areaLetter).join(', ')
-    : 'none'
-}
 
 const modeField = computed(() => schema.value?.resources.find(r => r.key === 'zones')?.fields.find(f => f.key === 'device_mode'))
 function deviceMode(v: number | null) {
@@ -153,41 +155,6 @@ const otherKeypads = computed(() => devices.value?.keypads.filter(k => !isFitted
 const fittedExpanders = computed(() => devices.value?.expanders.filter(e => isFitted(e.status, true)) ?? [])
 const otherExpanders = computed(() => devices.value?.expanders.filter(e => !isFitted(e.status, true)) ?? [])
 
-function deviceBadge(s: DeviceStatus | null): { color: 'error' | 'warning' | 'success' | 'neutral', label: string } | null {
-  if (!s)
-    return null
-  if (s.missing)
-    return { color: 'error', label: 'Missing' }
-  if (s.tamper)
-    return { color: 'error', label: 'Tamper' }
-  if (!s.present)
-    return { color: 'warning', label: 'Not confirmed' }
-  return { color: 'success', label: 'Online' }
-}
-
-/** The status line: where it is on the network, errors, outputs, supply. */
-function deviceDetail(s: DeviceStatus | null) {
-  if (!s)
-    return ''
-  const parts = [`Network ${s.network}, device ${s.device}`, `${s.errors} comms error${s.errors === 1
-    ? ''
-    : 's'}`]
-  if (s.output !== undefined)
-    parts.push(`output ${s.output ? 'on' : 'off'}`)
-  if (s.outputs) {
-    parts.push(s.outputs.length
-      ? `outputs ${s.outputs.join(', ')} on`
-      : 'outputs off')
-  }
-  if (s.volts !== undefined)
-    parts.push(`${s.volts.toFixed(1)} V`)
-  if (s.aux_input_low !== undefined)
-    parts.push(`aux input ${s.aux_input_low ? 'low' : 'high'}`)
-  if (s.psu)
-    parts.push(`power supply ${s.psu.volts.toFixed(1)} V, ${s.psu.current_ma} mA`)
-  return parts.join(' · ')
-}
-
 /** A zone that hasn't been active in this long is worth a look (a dead detector, or a flat battery). */
 const QUIET_DAYS = 14
 
@@ -201,15 +168,6 @@ function quiet(lastActive: string | null) {
 /** A zone's state now, named and coloured as on the overview: the live state, else the diagnostics' own. */
 function zoneNow(z: ZoneDiagnostics) {
   return zoneLiveBadge(state.value?.zones[String(z.zone)] ?? { ...z, active: z.active ?? null })
-}
-
-/** When a zone was last active, or that it hasn't been since the service began counting. */
-function lastActive(z: ZoneDiagnostics) {
-  if (z.last_active)
-    return ago(z.last_active)
-  if (!zones.value?.counting)
-    return '—'
-  return 'None since counting began'
 }
 
 const activityRows = computed(() => (zones.value?.zones ?? [])
@@ -306,10 +264,10 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
     id="diagnostics"
     title="Diagnostics"
     icon="i-lucide-activity"
-    description="The panel's power, the devices on its network and their live status, the wireless devices and how often each zone is active."
+    description="Check power, network devices, wireless signals, zone activity and output states."
   >
     <template #actions>
-      <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Refresh device and zone readings" :loading="loading" @click="load" />
+      <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Refresh all diagnostic readings" :loading="loading" @click="readAll" />
     </template>
 
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -318,7 +276,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
       </nav>
       <USwitch v-model="attentionOnly" label="Needs attention" description="Wireless and zone activity" />
     </div>
-    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the diagnostics" :description="error" />
+    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Some diagnostic readings are unavailable" :description="error" />
     <UAlert
       v-else-if="configError"
       color="warning"
@@ -333,10 +291,26 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
     <div class="grid gap-4 @min-[46rem]/panel:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
       <UCard>
         <template #header>
-          <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-            <UIcon name="i-lucide-plug-zap" class="size-5 text-muted" />
-            Power
-          </h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="flex items-center gap-2 font-semibold text-highlighted">
+              <UIcon name="i-lucide-plug-zap" class="size-5 text-muted" />
+              Power
+            </h2>
+            <UPopover v-if="devices?.power?.raw" :content="{ align: 'end', collisionPadding: 12 }">
+              <UButton class="-me-2 -my-1" color="neutral" variant="ghost" size="sm" icon="i-lucide-binary" label="Raw reply" />
+              <template #content>
+                <div class="w-64 max-w-[calc(100vw-2rem)] space-y-2 p-3 text-sm">
+                  <p class="font-medium text-highlighted">
+                    Panel power reply
+                  </p>
+                  <code class="block rounded-md bg-elevated p-2 text-xs select-all">{{ devices.power.raw.match(/../g)?.join(' ') }}</code>
+                  <p class="text-xs text-muted">
+                    Hexadecimal · {{ formatTime(devices.power.read_at, { seconds: true }) }}
+                  </p>
+                </div>
+              </template>
+            </UPopover>
+          </div>
         </template>
         <div v-if="!power && loading" class="space-y-2">
           <USkeleton v-for="n in 5" :key="n" class="h-5" />
@@ -380,65 +354,35 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         </dl>
         <template v-if="devices?.power" #footer>
           <p class="text-xs text-muted">
-            Read {{ ago(devices.power.read_at) }}, every minute. Currents come in 9 mA steps.
-            <UTooltip :text="`The panel's raw reply: ${devices.power.raw.match(/../g)?.join(' ')}`">
-              <UIcon name="i-lucide-binary" class="size-3.5 align-[-2px]" />
-            </UTooltip>
+            Updated <RelativeTime :at="devices.power.read_at" />. Checked every minute. Current is measured in 9 mA steps.
           </p>
         </template>
       </UCard>
 
       <UCard>
         <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-              <UIcon name="i-lucide-network" class="size-5 text-muted" />
-              Network devices
-            </h2>
-            <UTooltip
-              v-if="devices && !devices.status_mapped"
-              :text="devices.status_error ? `The panel's answer: ${devices.status_error.error}` : 'Where this panel keeps each device\'s live status hasn\'t been worked out yet, so only their settings show.'"
-            >
-              <UBadge color="neutral" variant="outline" :label="devices.status_error ? 'Couldn\'t read live status' : 'Live status not known yet'" />
-            </UTooltip>
-          </div>
+          <h2 class="flex items-center gap-2 font-semibold text-highlighted">
+            <UIcon name="i-lucide-network" class="size-5 text-muted" />
+            Network devices
+          </h2>
         </template>
         <div v-if="!devices && loading" class="grid gap-2 sm:grid-cols-2">
           <USkeleton v-for="n in 4" :key="n" class="h-16" />
         </div>
         <div v-else-if="devices" class="space-y-3">
-          <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-2">
-            <div v-for="k in knownKeypads" :key="`k${k.number}`" class="rounded-md bg-elevated/50 px-3 py-2">
-              <div class="flex items-center justify-between gap-2">
-                <p class="text-sm font-medium text-highlighted">
-                  Keypad {{ k.number }}<span v-if="k.name" class="font-normal text-muted"> · {{ k.name }}</span>
-                </p>
-                <UBadge v-if="deviceBadge(k.status)" :color="deviceBadge(k.status)!.color" variant="subtle" :label="deviceBadge(k.status)!.label" />
-              </div>
-              <p class="text-xs text-muted">
-                Areas {{ areaList(k.areas) }} · volume {{ k.volume }}{{ k.screen ? ' · screen on the overview' : '' }}
-              </p>
-              <p v-if="k.status" class="text-xs text-muted tabular-nums">
-                {{ deviceDetail(k.status) }}
-              </p>
-            </div>
-            <div v-for="e in fittedExpanders" :key="`e${e.number}`" class="rounded-md bg-elevated/50 px-3 py-2">
-              <div class="flex items-center justify-between gap-2">
-                <p class="text-sm font-medium text-highlighted">
-                  Expander {{ e.number }}<span v-if="e.name" class="font-normal text-muted"> · {{ e.name }}</span>
-                </p>
-                <UBadge v-if="deviceBadge(e.status)" :color="deviceBadge(e.status)!.color" variant="subtle" :label="deviceBadge(e.status)!.label" />
-              </div>
-              <p class="text-xs text-muted">
-                Areas {{ areaList(e.areas) }} · volume {{ e.volume }}
-              </p>
-              <UTooltip v-if="e.status" :text="e.status.psu ? `The power supply's flags, as the keypad's expander status shows them: ${e.status.psu.flags}` : ''" :disabled="!e.status.psu">
-                <p class="text-xs text-muted tabular-nums">
-                  {{ deviceDetail(e.status) }}
-                </p>
-              </UTooltip>
-            </div>
+          <UAlert v-if="deviceQuery.error.value" color="warning" variant="subtle" icon="i-lucide-history" title="Showing the last device readings" />
+          <UAlert
+            v-else-if="!devices.status_mapped"
+            :color="devices.status_error ? 'warning' : 'neutral'"
+            variant="subtle" icon="i-lucide-info"
+            title="Live device status unavailable"
+            :description="devices.status_error?.error ?? 'Only settings are available for devices on this panel.'"
+          />
+          <div v-if="knownKeypads.length || fittedExpanders.length" class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-2">
+            <NetworkDeviceCard v-for="k in knownKeypads" :key="`k${k.number}`" kind="keypads" :device="k" />
+            <NetworkDeviceCard v-for="e in fittedExpanders" :key="`e${e.number}`" kind="expanders" :device="e" />
           </div>
+          <UEmpty v-else icon="i-lucide-network" description="No keypads or expanders to show." variant="naked" size="sm" />
           <p v-if="devices.status_mapped && (otherKeypads.length || otherExpanders.length)" class="text-xs text-muted">
             Not fitted, but with settings:
             <template v-if="otherKeypads.length">
@@ -453,9 +397,9 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
             Keypads {{ otherKeypads.map(k => k.number).join(', ') }} have settings, but whether they're fitted couldn't be read.
           </p>
           <div>
-            <p class="text-sm font-medium text-highlighted">
+            <h3 class="text-sm font-medium text-highlighted">
               Recent tampers and trouble
-            </p>
+            </h3>
             <p v-if="!devices.archive" class="text-sm text-muted">
               Needs the alarm service to keep its log archive.
             </p>
@@ -477,6 +421,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
             </UTable>
           </div>
         </div>
+        <UEmpty v-else icon="i-lucide-network" description="Device readings unavailable." variant="naked" size="sm" />
       </UCard>
     </div>
 
@@ -489,9 +434,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
           </h2>
           <div class="flex flex-wrap gap-2">
             <UBadge v-if="wireless?.jamming" color="error" variant="subtle" icon="i-lucide-radio-tower" label="Radio jamming" />
-            <UTooltip v-if="wireless && !wireless.signal_mapped" text="Where this panel keeps each device's signal strength hasn't been worked out yet.">
-              <UBadge color="neutral" variant="outline" label="Signal not known yet" />
-            </UTooltip>
+            <UBadge v-if="wireless && !wireless.signal_mapped && !wireless.live_error" color="neutral" variant="outline" label="Signal readings unavailable" />
           </div>
         </div>
       </template>
@@ -499,14 +442,15 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         <USkeleton v-for="n in 3" :key="n" class="h-8" />
       </div>
       <div v-else-if="wireless" class="space-y-3">
+        <UAlert v-if="wirelessQuery.error.value" color="warning" variant="subtle" icon="i-lucide-history" title="Showing the last wireless readings" />
         <UAlert
-          v-if="wireless.live_error" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+          v-else-if="wireless.live_error" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
           title="Live wireless readings unavailable"
           :description="wireless.live_error.code === 'udl_busy' ? 'The panel is busy. Try reading again in a minute.' : wireless.live_error.error"
         />
         <UEmpty
           v-if="!wirelessRows.length" icon="i-lucide-radio" variant="naked" size="sm"
-          :title="!wireless.zones.length ? 'No wireless zones' : wireless.live_error ? 'No warnings in the available readings' : 'No wireless zones need attention'"
+          :title="!wireless.zones.length ? 'No wireless zones' : (wireless.live_error || wirelessQuery.error.value) ? 'No warnings in the available readings' : 'No wireless zones need attention'"
           :actions="attentionOnly && wireless.zones.length ? clearAttention : undefined"
         />
         <UTable
@@ -579,6 +523,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
           </template>
         </UAccordion>
       </div>
+      <UEmpty v-else icon="i-lucide-radio" description="Wireless readings unavailable." variant="naked" size="sm" />
     </UCard>
 
     <UCard id="Zone-activity" tabindex="-1" class="scroll-mt-4">
@@ -595,9 +540,10 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         <USkeleton v-for="n in 4" :key="n" class="h-8" />
       </div>
       <div v-else-if="zones" class="space-y-3">
+        <UAlert v-if="zoneQuery.error.value" color="warning" variant="subtle" icon="i-lucide-history" title="Showing the last activity counts" />
         <UEmpty
           v-if="!activityRows.length" icon="i-lucide-scan-eye" variant="naked" size="sm"
-          :title="zones.zones.length ? 'No zones need attention' : 'No zone activity reported'"
+          :title="!zones.zones.length ? 'No zone activity reported' : zoneQuery.error.value ? 'No warnings in the available readings' : 'No zones need attention'"
           :actions="attentionOnly && zones.zones.length ? clearAttention : undefined"
         />
         <UTable
@@ -621,7 +567,8 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
           <template #active-cell="{ row: { original: z } }">
             <span class="shrink-0 @2xl/table:hidden" aria-hidden="true">Last active</span>
             <span :class="{ 'text-warning': quiet(z.last_active) }">
-              {{ lastActive(z) }}
+              <RelativeTime v-if="z.last_active" :at="z.last_active" />
+              <template v-else>{{ zones.counting ? 'None since counting began' : '—' }}</template>
               <span v-if="quiet(z.last_active)" class="block text-xs font-medium">Check detector</span>
             </span>
           </template>
@@ -632,7 +579,7 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
         </UTable>
         <p class="text-xs text-muted">
           <template v-if="zones.counting">
-            The alarm service counts live zone events{{ zones.since ? ` (started ${ago(zones.since)})` : '' }}.{{ zones.persisted ? '' : ' Counts reset when it restarts.' }}
+            The alarm service counts live zone events.<span v-if="zones.since"> Counting started <RelativeTime :at="zones.since" />.</span>{{ zones.persisted ? '' : ' Counts reset when it restarts.' }}
             Check detectors with no activity for over {{ QUIET_DAYS }} days.
           </template>
           <template v-else>
@@ -641,8 +588,9 @@ const learnedColumns: TableColumn<LearnedDevice>[] = [
           The keypad’s View Act. Counts uses the panel’s own counters, which the dashboard can’t read yet.
         </p>
       </div>
+      <UEmpty v-else icon="i-lucide-scan-eye" description="Zone activity unavailable." variant="naked" size="sm" />
     </UCard>
 
-    <OutputsCard id="Outputs" tabindex="-1" class="scroll-mt-4" />
+    <OutputsCard id="Outputs" ref="outputs" tabindex="-1" class="scroll-mt-4" />
   </PagePanel>
 </template>

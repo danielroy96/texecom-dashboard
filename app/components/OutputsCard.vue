@@ -19,8 +19,10 @@ const data = ref<Outputs | null>(null)
 const switching = ref<number | null>(null)
 const error = ref<string | null>(null)
 const showAll = ref(false)
+const loading = ref(false)
 
 async function load() {
+  loading.value = true
   try {
     data.value = await api<Outputs>('outputs')
     error.value = null
@@ -28,8 +30,20 @@ async function load() {
   catch (err) {
     error.value = (err as Error).message
   }
+  finally {
+    loading.value = false
+  }
 }
 onMounted(load)
+
+// A switch already triggers its own read. Avoid competing responses.
+defineExpose({
+  loading,
+  refresh() {
+    if (switching.value === null && !loading.value)
+      return load()
+  },
+})
 
 /** The newest state of a location: the event stream's, else what the page loaded. */
 function location(n: number) {
@@ -244,7 +258,10 @@ const otherColumns: TableColumn<Other>[] = [
         <USwitch v-model="showAll" size="sm" label="Show unused" />
       </div>
     </template>
-    <UAlert v-if="error" color="warning" variant="subtle" icon="i-lucide-circle-alert" :description="error" class="mb-3" />
+    <UAlert
+      v-if="error" color="warning" variant="subtle" icon="i-lucide-circle-alert" :description="error" class="mb-3"
+      :title="data ? 'Showing the last output settings' : 'Output readings unavailable'"
+    />
     <div v-if="!data && !error" class="space-y-2">
       <USkeleton v-for="n in 4" :key="n" class="h-8" />
     </div>
@@ -297,7 +314,10 @@ const otherColumns: TableColumn<Other>[] = [
           </template>
         </template>
         <template #at-cell="{ row }">
-          <span v-if="!row.getIsGrouped()" class="whitespace-nowrap text-muted">{{ row.original.at ? ago(row.original.at) : '—' }}</span>
+          <span v-if="!row.getIsGrouped()" class="whitespace-nowrap text-muted">
+            <RelativeTime v-if="row.original.at" :at="row.original.at" />
+            <template v-else>—</template>
+          </span>
         </template>
       </UTable>
       <div v-if="data.pc_outputs.length" class="space-y-1 pt-2">
@@ -324,7 +344,7 @@ const otherColumns: TableColumn<Other>[] = [
               v-if="data.pc_control && p.on !== null"
               :model-value="p.on"
               :loading="switching === p.number"
-              :disabled="!live || switching !== null"
+              :disabled="!live || loading || switching !== null"
               :aria-label="`PC output ${p.number}`"
               class="justify-end"
               @update:model-value="v => setPC(p.number, v)"
@@ -361,7 +381,7 @@ const otherColumns: TableColumn<Other>[] = [
               v-if="data.pc_control && !t.arms.length && !t.disarms.length && !data.timers_error"
               :model-value="t.on"
               :loading="switching === 100 + t.number"
-              :disabled="!live || switching !== null"
+              :disabled="!live || loading || switching !== null"
               :aria-label="`Control timer ${t.number}`"
               class="justify-end"
               @update:model-value="v => setTimer(t.number, v)"
@@ -383,7 +403,7 @@ const otherColumns: TableColumn<Other>[] = [
             <span class="text-muted">{{ outputsOn(l.state) }}</span>
           </template>
           <template #at-cell="{ row: { original: l } }">
-            <span class="whitespace-nowrap text-muted">{{ ago(l.at) }}</span>
+            <RelativeTime :at="l.at" class="whitespace-nowrap text-muted" />
           </template>
         </UTable>
       </div>
