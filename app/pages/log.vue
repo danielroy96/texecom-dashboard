@@ -190,21 +190,6 @@ function detail(e: LogEntry) {
     : 'This app'
 }
 
-const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-
-/**
- * The event as the keypad words it: its name, then its group's word ("Remote Open/Close · Armed"),
- * unless the name already says it ("Exit Started", not "Exit Started · Started").
- */
-function eventText(e: LogEntry) {
-  if (!e.group_word)
-    return e.name
-  const inName = new Set(words(e.name))
-  return words(e.group_word).some(w => inName.has(w))
-    ? e.name
-    : `${e.name} · ${e.group_word}`
-}
-
 const rows = computed(() => entries.value.map(e => ({
   ...e,
   event: eventText(e),

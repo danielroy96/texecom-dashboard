@@ -1,6 +1,22 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, fieldLabel, formatDrift, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneLiveBadge, zoneSettings } from '~/utils/format'
+import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, eventText, fieldLabel, formatDrift, formatTime, helpParts, jammingEvent, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneLiveBadge, zoneSettings } from '~/utils/format'
+
+describe('keypad event text', () => {
+  it('distinguishes alarms from restorals and avoids repeating group words', () => {
+    expect(eventText({ name: 'Keypad Tamper', group_word: 'Restore' })).toBe('Keypad Tamper · Restore')
+    expect(eventText({ name: 'Keypad Tamper', group_word: 'Tamper' })).toBe('Keypad Tamper')
+    expect(eventText({ name: 'RF Device Low Battery', group_word: 'Alarm' })).toBe('RF Device Low Battery · Alarm')
+    expect(eventText({ name: 'Expander Low Voltage' })).toBe('Expander Low Voltage')
+  })
+
+  it('retains the last jamming event’s group beside its timestamp', () => {
+    const panel_time = '2026-10-23T10:11:00Z'
+    expect(jammingEvent({ panel_time, group_word: 'Restore' })).toBe(`Restore · ${formatTime(panel_time)}`)
+    expect(jammingEvent({ panel_time })).toBe(formatTime(panel_time))
+    expect(jammingEvent()).toBe('None in the event log')
+  })
+})
 
 describe('live zone badges', () => {
   const door = {

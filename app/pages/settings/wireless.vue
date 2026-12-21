@@ -430,8 +430,8 @@ watch(hasTemperature, (show) => {
               <dd>{{ r.network }}</dd>
             </div>
             <div v-if="wireless?.archive">
-              <dt>Last radio jamming</dt>
-              <dd>{{ lastJamming ? formatTime(lastJamming.panel_time) : 'None in the event log' }}</dd>
+              <dt>Last radio jamming event</dt>
+              <dd>{{ jammingEvent(lastJamming) }}</dd>
             </div>
           </dl>
           <p v-if="r.network_clash" class="text-sm text-muted">
@@ -598,7 +598,7 @@ watch(hasTemperature, (show) => {
                 </h3>
                 <dl :class="readings">
                   <template v-for="e in [picked.last_low_battery, picked.last_supervision].filter(e => !!e)" :key="e.name">
-                    <dt>{{ e.name }}</dt>
+                    <dt>{{ eventText(e) }}</dt>
                     <dd>{{ formatTime(e.panel_time) }}</dd>
                   </template>
                 </dl>

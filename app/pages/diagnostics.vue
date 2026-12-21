@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui'
-import type { ArchivedEntry, DeviceDiagnostics, DeviceStatus, DiagError, ZonesDiagnostics } from '~/utils/types'
+import type { DeviceDiagnostics, DeviceStatus, DiagError, ZonesDiagnostics } from '~/utils/types'
 import { useQuery } from '@pinia/colada'
 
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
@@ -148,18 +147,6 @@ const knownKeypads = computed(() => devices.value?.keypads.filter(k => isFitted(
 const otherKeypads = computed(() => devices.value?.keypads.filter(k => !isFitted(k.status, k.known)) ?? [])
 const fittedExpanders = computed(() => devices.value?.expanders.filter(e => isFitted(e.status, true)) ?? [])
 const otherExpanders = computed(() => devices.value?.expanders.filter(e => !isFitted(e.status, true)) ?? [])
-
-const eventColumns: TableColumn<ArchivedEntry>[] = [
-  { accessorKey: 'name', header: 'Event' },
-  { id: 'device', header: 'Device' },
-  {
-    id: 'when',
-    header: 'When',
-    meta: {
-      class: { th: 'text-right', td: 'text-right whitespace-nowrap tabular-nums text-muted' },
-    },
-  },
-]
 </script>
 
 <template>
@@ -201,7 +188,7 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
         : configError.error"
     />
 
-    <div class="grid gap-4 @min-[46rem]/panel:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
+    <div class="grid items-start gap-4 @min-[46rem]/panel:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
       <UCard id="Power" tabindex="-1" class="scroll-mt-4">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -317,19 +304,7 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
             <p v-else-if="!devices.events?.length" class="text-sm text-muted">
               None in the event log.
             </p>
-            <UTable
-              v-else
-              tabindex="0" role="region" aria-label="Recent tampers and trouble"
-              :data="devices.events"
-              :columns="eventColumns" :ui="cardTableUI"
-            >
-              <template #device-cell="{ row: { original: e } }">
-                <span class="text-muted">Device {{ e.parameter }}</span>
-              </template>
-              <template #when-cell="{ row: { original: e } }">
-                {{ formatTime(e.panel_time) }}
-              </template>
-            </UTable>
+            <NetworkEvents v-else :events="devices.events" />
           </div>
         </div>
         <UEmpty v-else icon="i-lucide-network" description="Device readings unavailable." variant="naked" size="sm" />
@@ -419,8 +394,8 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
               </dd>
             </div>
             <div v-if="wireless.archive">
-              <dt>Last radio jamming</dt>
-              <dd>{{ wireless.jamming_events?.[0] ? formatTime(wireless.jamming_events[0].panel_time) : 'None in the event log' }}</dd>
+              <dt>Last radio jamming event</dt>
+              <dd>{{ jammingEvent(wireless.jamming_events?.[0]) }}</dd>
             </div>
           </dl>
         </div>

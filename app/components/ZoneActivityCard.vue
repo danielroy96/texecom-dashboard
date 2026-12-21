@@ -220,7 +220,7 @@ watch(sortOptions, (options) => {
           </template>
           <template #alarm-cell="{ row: { original: z } }">
             <span class="shrink-0 @min-[44rem]/table:hidden" aria-hidden="true">Last alarm</span>
-            <span class="min-w-0 wrap-anywhere text-muted">{{ z.last_alarm ? `${z.last_alarm.name}, ${formatTime(z.last_alarm.panel_time)}` : '—' }}</span>
+            <span class="min-w-0 wrap-anywhere text-muted">{{ z.last_alarm ? `${eventText(z.last_alarm)}, ${formatTime(z.last_alarm.panel_time)}` : '—' }}</span>
           </template>
         </UTable>
       </div>

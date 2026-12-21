@@ -1,4 +1,4 @@
-import type { Field, FieldValue, Resource, StateSnapshot, SystemFlag, Values, ZoneState } from './types'
+import type { Field, FieldValue, LogEntry, Resource, StateSnapshot, SystemFlag, Values, ZoneState } from './types'
 
 /** The archive may have more events than the current search has covered. */
 export function logResultCount({ loaded, total, more, matches }: {
@@ -688,6 +688,31 @@ export const USER_EVENTS = new Set([
   114, // User Added (a code set on a user without one)
   115, // User Deleted
 ])
+
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+
+/**
+ * The event as the keypad words it: its name, then its group's word ("Remote Open/Close · Armed"),
+ * unless the name already says it, as in "Exit Started".
+ */
+export function eventText(e: Pick<LogEntry, 'name' | 'group_word'>) {
+  if (!e.group_word)
+    return e.name
+  const inName = new Set(words(e.name))
+  return words(e.group_word).some(w => inName.has(w))
+    ? e.name
+    : `${e.name} · ${e.group_word}`
+}
+
+/** The receiver summary gives the event name separately. Keep Alarm and Restore distinct. */
+export function jammingEvent(entry?: Pick<LogEntry, 'panel_time' | 'group_word'>) {
+  if (!entry)
+    return 'None in the event log'
+  return [
+    entry.group_word,
+    formatTime(entry.panel_time),
+  ].filter(Boolean).join(' · ')
+}
 
 /** What a few other log events' parameter means, as the keypad's View Event Log shows it. */
 export function logParameter(code: number, parameter: number): string {
