@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { wirelessMap } from '~/utils/wirelessMap'
+import { plottedHops, wirelessMap, wirelessPlot } from '~/utils/wirelessMap'
 
 describe('the signal map', () => {
   it('puts devices the receiver hears around it, and relayed ones beyond their repeater', () => {
@@ -51,5 +51,87 @@ describe('the signal map', () => {
 
   it('has nothing to place without devices', () => {
     expect(wirelessMap([]).size).toBe(0)
+  })
+})
+
+describe('drawing wireless routes', () => {
+  const { points } = wirelessPlot([
+    { zone: 10, via: null },
+    { zone: 12, via: 10 },
+  ], 260)
+
+  it('distinguishes the first hop from the full route and keeps a zero reading', () => {
+    const hops = plottedHops(points, 12, {
+      signal: [77, 100],
+      via: [10],
+    })
+    expect(hops).toMatchObject([
+      {
+        from: points.get(12),
+        to: points.get(10),
+        level: 77,
+        first: true,
+      },
+      {
+        from: points.get(10),
+        to: points.get(null),
+        level: 100,
+        first: false,
+      },
+    ])
+    expect(plottedHops(points, 10, {
+      signal: [0],
+    })).toMatchObject([
+      {
+        from: points.get(10),
+        to: points.get(null),
+        level: 0,
+        first: true,
+      },
+    ])
+  })
+
+  it('never draws a direct connection in place of an unknown relay', () => {
+    expect(plottedHops(points, 12, null)).toEqual([])
+    expect(plottedHops(points, 12, {
+      signal: [60, 77],
+    })).toEqual([])
+    expect(plottedHops(points, 12, {
+      signal: [60, 77],
+      via: [13],
+    })).toEqual([])
+    expect(plottedHops(points, 12, {
+      signal: [60, 77, 83],
+      via: [10, 13],
+    })).toMatchObject([
+      {
+        from: points.get(12),
+        to: points.get(10),
+        level: 60,
+      },
+    ])
+  })
+
+  it.each([256, 320, 392, 530, 768, 1100])('keeps each button and its caption inside a %ipx map and clear of other devices', (width) => {
+    for (let n = 1; n <= 32; n++) {
+      for (const mode of ['direct', 'single relay', 'chains']) {
+        const devices = Array.from({ length: n }, (_, i) => ({
+          zone: 9 + i,
+          via: mode === 'direct' || !i
+            ? null
+            : mode === 'single relay'
+              ? 9
+              : i % 4
+                ? i + 8
+                : null,
+        }))
+        const plot = wirelessPlot(devices, width)
+        const all = Array.from(plot.points.values())
+        expect(all).toHaveLength(n + 1)
+        const half = Math.max(24, plot.labelWidth / 2)
+        expect(all.every(({ x, y }, i) => x >= half && x <= width - half && y >= 24 && y <= plot.height - 36
+          && all.slice(i + 1).every(p => Math.abs(x - p.x) >= 2 * half || Math.abs(y - p.y) >= 62)), `${n} devices, ${mode}`).toBe(true)
+      }
+    }
   })
 })

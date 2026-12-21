@@ -1,3 +1,5 @@
+import type { RicochetStatus } from './types'
+
 // Where each wireless device goes on the signal map: the receiver in the middle, the devices it
 // hears directly around it, and any whose messages are relayed further out, beside their repeater.
 
@@ -77,4 +79,139 @@ export function wirelessMap(devices: MapDevice[]): Map<number, MapPoint> {
   }
   place(children(null), 0, 1, 1)
   return points
+}
+
+type Position = Pick<MapPoint, 'x' | 'y'>
+type Plot = Map<number | null, Position>
+
+// Each marker needs its own hit area and a line underneath for its caption.
+// Start with the route geometry, using only the space the network occupies.
+// The receiver (null) moves with the devices when the network is lopsided.
+export function wirelessPlot(devices: MapDevice[], available: number) {
+  const width = Math.max(72, Math.floor(available))
+  const positions: Plot = new Map(wirelessMap(devices))
+  positions.set(null, { x: 50, y: 50 })
+  const xs = Array.from(positions.values(), p => p.x)
+  const ys = Array.from(positions.values(), p => p.y)
+  const left = Math.min(...xs)
+  const top = Math.min(...ys)
+  const dx = Math.max(...xs) - left
+  const dy = Math.max(...ys) - top
+  function place(fraction: number, span: number, start: number, available: number) {
+    return span < 0.001
+      ? available / 2
+      : (fraction - start) / span * available
+  }
+
+  for (const numbered of [false, true]) {
+    if (!numbered && devices.length > CROWDED)
+      continue
+    const labelWidth = numbered
+      ? 40
+      : Math.min(120, Math.floor(width / 3) - 2)
+    const separation = Math.max(labelWidth + 6, 52)
+    const span = Math.max(0, Math.min(width - separation, 100 + dx * 7))
+    const rise = dy < 0.001
+      ? 0
+      : Math.max(110, Math.min(410, dy * 4.5))
+    const points: Plot = new Map()
+    for (const [key, p] of positions) {
+      const x = (width - span) / 2 + place(p.x, dx, left, span)
+      const y = 32 + place(p.y, dy, top, rise)
+      const fits = Array.from(points).every(([other, at]) => {
+        const gap = key === null || other === null
+          ? (separation + 60) / 2
+          : separation
+        return Math.abs(x - at.x) >= gap - 0.01 || Math.abs(y - at.y) >= 68
+      })
+      if (!fits)
+        break
+      points.set(key, { x, y })
+    }
+    if (points.size === positions.size) {
+      return {
+        width,
+        height: rise + 76,
+        points,
+        labelWidth,
+        numbered,
+      }
+    }
+  }
+
+  // A busy receiver can have 32 devices, including several behind a single
+  // repeater. Snap each to its nearest free place, reserving the centre.
+  const odd = (n: number) => n % 2
+    ? n
+    : n + 1
+  const cols = Math.max(1, Math.min(odd(Math.floor(width / 50) - 1), odd(Math.ceil(Math.sqrt(positions.size * 1.6)))))
+  const rows = odd(Math.ceil(positions.size / cols))
+  const column = Math.min(width / cols, 132)
+  const row = Math.max(70, Math.min(100, column))
+  const height = rows * row + 8
+  const numbered = column < 90 || devices.length > CROWDED
+  const labelWidth = numbered
+    ? 40
+    : Math.min(120, Math.floor(column - 8))
+  const points: Plot = new Map([
+    [
+      null,
+      { x: width / 2, y: height / 2 - 4 },
+    ],
+  ])
+  const slots = Array.from({ length: cols * rows }, (_, i) => ({
+    x: width / 2 + (i % cols - (cols - 1) / 2) * column,
+    y: (Math.floor(i / cols) + 0.5) * row,
+  }))
+  slots.splice(Math.floor(slots.length / 2), 1)
+  for (const [zone, p] of positions) {
+    if (zone === null)
+      continue
+    const distance = (slot: Position) => Math.hypot(
+      (slot.x - width / 2) / (column * cols) - (p.x - 50) / 100,
+      slot.y / (row * rows) - p.y / 100,
+    )
+    const closest = slots.reduce((best, slot, i) => distance(slot) < distance(slots[best]!)
+      ? i
+      : best, 0)
+    points.set(zone, slots.splice(closest, 1)[0]!)
+  }
+  return {
+    width,
+    height,
+    points,
+    labelWidth,
+    numbered,
+  }
+}
+
+// Only the final hop ends at the receiver. Missing and out-of-range relays
+// still appear in the text route but must not create a direct line here.
+export function plottedHops(points: Plot, zone: number, radio: Pick<RicochetStatus, 'signal' | 'via'> | null) {
+  const levels = radio?.signal ?? []
+  return levels.flatMap((level, i) => {
+    const start = i === 0
+      ? zone
+      : radio?.via?.[i - 1]
+    const end = i === levels.length - 1
+      ? null
+      : radio?.via?.[i]
+    if (start === undefined || end === undefined || start === end)
+      return []
+    const from = points.get(start)
+    const to = points.get(end)
+    if (!from || !to)
+      return []
+    return [
+      {
+        key: `${start}-${end}-${i}`,
+        first: i === 0,
+        from,
+        to,
+        level,
+        x: (from.x + to.x) / 2,
+        y: (from.y + to.y) / 2,
+      },
+    ]
+  })
 }

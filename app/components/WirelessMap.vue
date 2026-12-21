@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { WirelessRow } from '~/composables/useWireless'
+import { useResizeObserver } from '@vueuse/core'
 
 // How each device's messages reach the receiver. Lines are the first hop of each route, thicker
 // for a better signal. Pointing at a device (or tabbing to it) shows its whole route, and dashed
@@ -9,45 +10,62 @@ const props = defineProps<{ devices: WirelessRow[] }>()
 const emit = defineEmits<{ select: [zone: number] }>()
 
 const { state } = usePanel()
-// Too many names run into each other: then it's zone numbers, and the name of the one pointed at.
-const crowded = computed(() => props.devices.length > CROWDED)
-const points = computed(() => wirelessMap(props.devices.map(d => ({ zone: d.zone, via: d.radio?.via?.[0] ?? null }))))
-function at(zone: number | null) {
-  return (zone === null
-    ? undefined
-    : points.value.get(zone)) ?? { x: 50, y: 50 }
-}
+const figure = useTemplateRef('figure')
+// The plot also changes the figure's height. Apply width changes on the next
+// frame so a resize cannot trigger a second layout in the same observer pass.
+const available = ref(320)
+let frame = 0
+useResizeObserver(figure, ([entry]) => {
+  const width = Math.floor(entry?.contentRect.width ?? 0)
+  cancelAnimationFrame(frame)
+  if (width && available.value !== width)
+    frame = requestAnimationFrame(() => { available.value = width })
+})
+onBeforeUnmount(() => cancelAnimationFrame(frame))
+const plot = computed(() => wirelessPlot(
+  props.devices.map(d => ({ zone: d.zone, via: d.radio?.via?.[0] ?? null })),
+  available.value,
+))
+const at = (zone: number | null) => plot.value.points.get(zone)!
+const position = ({ x, y }: { x: number, y: number }) => ({ left: `${x}px`, top: `${y}px` })
 const icon = (d: WirelessRow) => deviceIcon(d.radio, !!state.value?.zones[String(d.zone)]?.active)
 const name = (zone: number) => props.devices.find(d => d.zone === zone)?.name || `Zone ${zone}`
 
 function hops(d: WirelessRow) {
-  const levels = d.radio?.signal ?? []
-  const stops = [
-    d.zone,
-    ...levels.slice(0, -1).map((_, i) => d.radio?.via?.[i] ?? null),
-    null,
-  ]
-  return levels.map((level, i) => {
-    const from = at(stops[i]!)
-    const to = at(stops[i + 1]!)
-    return {
-      key: `${stops[i]}-${stops[i + 1]}`,
-      from,
-      to,
-      level,
-      x: (from.x + to.x) / 2,
-      y: (from.y + to.y) / 2,
-    }
-  })
+  return plottedHops(plot.value.points, d.zone, d.radio)
 }
 
-const pointed = ref<number | null>(null)
-const active = computed(() => props.devices.find(d => d.zone === pointed.value) ?? null)
+// A selected route stays highlighted on a touch screen. Pointer and keyboard
+// previews are temporary and reveal the selection again when they leave.
+const selected = ref(0)
+const hovered = ref<number | null>(null)
+const focused = ref<number | null>(null)
+const routeItems = computed(() => [
+  { value: 0, label: 'All routes', icon: 'i-lucide-waypoints' },
+  ...props.devices.map(d => ({
+    value: d.zone,
+    label: title(d),
+    icon: icon(d),
+  })),
+])
+const routeLabel = computed(() => routeItems.value.find(i => i.value === selected.value)?.label ?? 'All routes')
+watch(routeItems, (items) => {
+  if (!items.some(i => i.value === selected.value))
+    selected.value = 0
+})
+const active = computed(() => props.devices.find(d => d.zone === (hovered.value ?? focused.value ?? selected.value)) ?? null)
 const route = computed(() => active.value
   ? hops(active.value)
   : [])
-const backups = computed(() => (backupRoutes(active.value?.radio ?? null) ?? []).filter(zone => points.value.has(zone)))
-const lines = computed(() => props.devices.flatMap(d => hops(d).slice(0, 1).map(hop => ({ ...hop, key: `${d.zone}` }))))
+// Never cover another button or its caption. The full route is also written below.
+const labels = computed(() => route.value.filter((hop, i, all) => {
+  const clear = Array.from(plot.value.points.values()).every(point =>
+    Math.abs(hop.x - point.x) > Math.max(47, plot.value.labelWidth / 2 + 22)
+    || hop.y < point.y - 38 || hop.y > point.y + 48)
+  return clear && all.slice(0, i).every(other => Math.abs(hop.x - other.x) > 48 || Math.abs(hop.y - other.y) > 22)
+}))
+const backups = computed(() => (backupRoutes(active.value?.radio ?? null) ?? []).filter(zone => plot.value.points.has(zone)))
+const lines = computed(() => props.devices.flatMap(d => hops(d).filter(hop => hop.first)))
 const onRoute = computed(() => new Set([
   active.value?.zone,
   ...(active.value?.radio?.via ?? []),
@@ -88,23 +106,39 @@ const caption = computed(() => {
   const d = active.value
   if (!d)
     return ''
-  const path = signalPath(d.radio, name)
+  const relay = (zone: number) => {
+    const device = props.devices.find(item => item.zone === zone)
+    return device && plot.value.numbered
+      ? title(device)
+      : name(zone)
+  }
+  const path = signalPath(d.radio, relay)
   if (!path.length)
-    return `${title(d)}: no route reported yet.`
+    return `No route reported for ${title(d)} yet.`
   const spare = backupRoutes(d.radio)
   return [
     `${title(d)} → ${path.map(hop => `${hop.to.replace(/^The/, 'the')} ${hop.level}%`).join(' → ')}.`,
     spare && (spare.length
-      ? `Backup routes: ${spare.map(name).join(', ')}.`
+      ? `Backup routes via ${spare.map(relay).join(', ')}.`
       : 'No backup routes.'),
   ].filter(Boolean).join(' ')
 })
 </script>
 
 <template>
-  <figure class="min-w-0">
-    <div class="relative" :class="crowded ? 'h-120' : 'h-96'">
-      <svg class="absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+  <figure ref="figure" class="min-w-0">
+    <div v-if="devices.length > 1" class="mx-auto mb-2 flex max-w-80 items-center gap-1">
+      <USelectMenu
+        v-model="selected" :items="routeItems" value-key="value" :aria-label="`Show route, ${routeLabel}`"
+        class="min-w-0 flex-1" :search-input="{ placeholder: 'Find a name or zone' }"
+        :ui="{ itemLabel: 'whitespace-normal wrap-anywhere' }"
+      />
+      <UTooltip v-if="selected" text="Show all routes">
+        <UButton icon="i-lucide-x" color="neutral" variant="ghost" aria-label="Show all routes" @click="selected = 0" />
+      </UTooltip>
+    </div>
+    <div class="relative" :style="{ height: `${plot.height}px` }">
+      <svg class="absolute inset-0 size-full" aria-hidden="true">
         <g class="transition-opacity motion-reduce:transition-none" :class="{ 'opacity-20': active }">
           <line
             v-for="l in lines" :key="l.key" :x1="l.from.x" :y1="l.from.y" :x2="l.to.x" :y2="l.to.y"
@@ -123,7 +157,7 @@ const caption = computed(() => {
         </template>
       </svg>
 
-      <div class="absolute top-1/2 left-1/2 flex size-12 -translate-1/2 items-center justify-center rounded-full bg-inverted text-inverted ring-4 ring-bg">
+      <div :style="position(at(null))" class="absolute flex size-12 -translate-1/2 items-center justify-center rounded-full bg-inverted text-inverted ring-4 ring-bg">
         <UIcon name="i-lucide-radio-tower" class="size-6" />
         <span class="sr-only">Receiver</span>
       </div>
@@ -131,41 +165,39 @@ const caption = computed(() => {
       <div
         v-for="d in devices" :key="d.zone"
         class="absolute flex size-0 items-center justify-center transition-opacity motion-reduce:transition-none"
-        :class="{ 'opacity-30': active && !onRoute.has(d.zone), 'z-10': pointed === d.zone }"
-        :style="{ left: `${at(d.zone).x}%`, top: `${at(d.zone).y}%` }"
+        :class="{ 'opacity-30': active && !onRoute.has(d.zone), 'z-10': active?.zone === d.zone }"
+        :style="position(at(d.zone))"
       >
         <UChip :show="d.warnings.needsAttention" color="warning" size="xl" inset>
           <UButton
             color="neutral" variant="outline" class="size-9 justify-center rounded-full p-0"
             :icon="icon(d)"
             :aria-label="label(d)"
-            @pointerenter="pointed = d.zone" @pointerleave="pointed = null"
-            @focus="pointed = d.zone" @blur="pointed = null" @click="emit('select', d.zone)"
+            :class="{ 'ring-2 ring-primary': active?.zone === d.zone }"
+            @pointerenter="hovered = d.zone" @pointerleave="hovered = null"
+            @focus="focused = d.zone" @blur="focused = null" @click="emit('select', d.zone)"
           />
         </UChip>
         <span
           aria-hidden="true"
-          class="pointer-events-none absolute top-5 w-28 text-center text-xs/4 text-balance wrap-anywhere text-muted tabular-nums"
+          class="pointer-events-none absolute top-5 flex justify-center text-xs/4 tabular-nums"
+          :style="{ width: `${plot.labelWidth}px` }"
         >
-          <span class="rounded-sm bg-default/80 px-1 box-decoration-clone text-default">{{ crowded ? d.zone : name(d.zone) }}</span>
+          <span class="truncate rounded-sm bg-default/90 px-1 text-default">{{ plot.numbered ? d.zone : name(d.zone) }}</span>
         </span>
       </div>
 
       <span
-        v-for="hop in route" :key="hop.key" aria-hidden="true"
+        v-for="hop in labels" :key="hop.key" aria-hidden="true"
         class="pointer-events-none absolute z-10 -translate-1/2 rounded-sm bg-default px-1 text-xs font-medium text-highlighted tabular-nums ring ring-default"
-        :style="{ left: `${hop.x}%`, top: `${hop.y}%` }"
+        :style="position(hop)"
       >{{ hop.level }}%</span>
     </div>
-    <!-- Clear of the lowest name, which hangs below the map. -->
-    <figcaption class="mt-8 min-h-10 space-y-1 text-xs text-muted">
-      <p v-if="caption">
-        {{ caption }}
+    <figcaption class="mt-3 space-y-2 text-xs wrap-anywhere text-muted">
+      <p aria-live="polite" aria-atomic="true">
+        {{ caption || `${plot.numbered ? 'Numbers identify zones. ' : ''}Select a device for its readings and route to the receiver.` }}
       </p>
-      <p v-else>
-        Point at a device to see its whole route and which others could relay for it, or select it for its details.
-      </p>
-      <ul v-if="!caption" class="flex flex-wrap gap-x-4 gap-y-1">
+      <ul class="flex flex-wrap gap-x-4 gap-y-1">
         <li class="flex items-center gap-1.5">
           <span class="h-1 w-5 rounded-full bg-success" />Strong (75% or more)
         </li>
@@ -174,6 +206,9 @@ const caption = computed(() => {
         </li>
         <li class="flex items-center gap-1.5">
           <span class="h-0.5 w-5 rounded-full bg-warning" />Weak (below {{ WEAK_SIGNAL }}%)
+        </li>
+        <li v-if="backups.length" class="flex items-center gap-1.5">
+          <span class="w-5 border-t-2 border-dashed border-inverted/60" />Backup route
         </li>
         <li class="flex items-center gap-1.5">
           <UChip standalone inset color="warning" size="xl" />Needs attention
