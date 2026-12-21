@@ -162,20 +162,7 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !netw
             <CardTitle icon="i-lucide-plug-zap">
               Power
             </CardTitle>
-            <UPopover v-if="devices?.power?.raw" :content="{ align: 'end', collisionPadding: 12 }">
-              <UButton class="-me-2 -my-1" color="neutral" variant="ghost" size="sm" icon="i-lucide-binary" label="Raw reply" />
-              <template #content>
-                <div class="w-64 max-w-[calc(100vw-2rem)] space-y-2 p-3 text-sm">
-                  <p class="font-medium text-highlighted">
-                    Panel power reply
-                  </p>
-                  <code class="block rounded-md bg-elevated p-2 text-xs select-all">{{ devices.power.raw.match(/../g)?.join(' ') }}</code>
-                  <p class="text-xs text-muted">
-                    Hexadecimal · {{ formatTime(devices.power.read_at, { seconds: true }) }}
-                  </p>
-                </div>
-              </template>
-            </UPopover>
+            <RawReply v-if="devices?.power?.raw" title="Panel power reply" :raw="devices.power.raw" :at="devices.power.read_at" />
           </div>
         </template>
         <div v-if="!power && loading" class="space-y-2">

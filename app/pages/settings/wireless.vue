@@ -661,9 +661,12 @@ watch(hasTemperature, (show) => {
               </section>
 
               <section class="space-y-3">
-                <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
-                  Device
-                </h3>
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-1">
+                  <h3 class="text-sm font-semibold text-highlighted">
+                    Device
+                  </h3>
+                  <RawReply v-if="picked.device?.raw" title="Receiver report" :raw="picked.device.raw" />
+                </div>
                 <dl :class="readings">
                   <template v-if="picked.radio?.model">
                     <dt>Model</dt>
@@ -678,12 +681,6 @@ watch(hasTemperature, (show) => {
                     <dd class="font-mono text-xs select-all">
                       {{ picked.device.device_id }}
                     </dd>
-                    <template v-if="picked.device.raw">
-                      <dt>Receiver’s report</dt>
-                      <dd class="font-mono text-xs select-all">
-                        {{ picked.device.raw.match(/../g)?.join(' ') }}
-                      </dd>
-                    </template>
                   </template>
                 </dl>
               </section>
