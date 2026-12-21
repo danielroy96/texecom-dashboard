@@ -15,14 +15,13 @@ const { find } = useChanges()
 const { wireless, rows, notice, receiverStatus, loading, refetch } = useWireless()
 const zones = useConfigItems('zones')
 const devices = useConfigItems('wireless')
-const timers = useConfigItems('system_timers')
 
 const resource = (key: string) => schema.value?.resources.find(r => r.key === key)
 const zoneResource = computed(() => resource('zones'))
 const timerResource = computed(() => resource('system_timers'))
-const checkIn = computed(() => timerResource.value?.fields.some(f => f.section === 'Wireless')
-  ? timers.items.value[0]
-  : undefined)
+const hasSupervision = computed(() => timerResource.value?.fields.some(f => f.section === 'Wireless'))
+const timers = useConfigItems(() => hasSupervision.value ? 'system_timers' : undefined)
+const checkIn = computed(() => timers.items.value[0])
 
 const search = ref('')
 const attentionOnly = ref(false)
@@ -53,6 +52,7 @@ async function readAgain() {
     await Promise.all([
       zones.readAgain(),
       devices.readAgain(),
+      timers.readAgain(),
     ])
     await refetch()
   }
@@ -125,6 +125,9 @@ const tabs = computed(() => [
   },
 ])
 
+// A long detector condition or model must not push any of the values off screen.
+const list = 'grid items-baseline gap-x-3 gap-y-2 text-sm wrap-anywhere [&>dd]:text-end [&>dt]:text-muted'
+const readings = `${list} grid-cols-[minmax(0,2fr)_minmax(0,3fr)]`
 const hasTemperature = computed(() => rows.value.some(z => typeof z.temperature_c === 'number'))
 const sorting = ref<SortingState>([
   { id: 'zone', desc: false },
@@ -399,8 +402,14 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
       </div>
     </UCard>
 
-    <UCard v-if="timerResource && checkIn" class="max-w-3xl">
-      <ItemEditor :resource="timerResource" :item="checkIn" :only="['Wireless']" />
+    <UCard v-if="hasSupervision && timerResource" class="max-w-3xl" :ui="{ body: 'space-y-4' }">
+      <ConfigReadAlert
+        v-if="timers.error.value" :error="timers.error.value" :loading="timers.isLoading.value" :previous="!!checkIn"
+        :title="checkIn ? 'Showing the last supervision time' : 'Supervision time unavailable'" @retry="timers.readAgain"
+      />
+      <ItemEditor v-if="checkIn" :resource="timerResource" :item="checkIn" :only="['Wireless']" />
+      <USkeleton v-else-if="timers.isLoading.value" class="h-28" />
+      <UEmpty v-else-if="!timers.error.value" variant="naked" size="sm" icon="i-lucide-circle-help" description="No supervision time reported." />
     </UCard>
 
     <UAccordion
@@ -410,12 +419,12 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
       <template #body>
         <div class="max-w-prose space-y-2 text-sm text-muted">
           <p><strong>Signal</strong> is the weakest hop to the receiver, on the keypad’s own scale. Below {{ WEAK_SIGNAL }}% is shown as weak. Select it to see each hop. The route is the one its last message took.</p>
-          <p><strong>Battery</strong> is low or OK: a device warns when its battery needs changing. The receiver doesn’t give a level we can read.</p>
-          <p><strong>Sensors</strong> shows which part of a device with more than one (a contact with a shock sensor, say) was detecting at its last message.</p>
+          <p><strong>Battery</strong> shows whether the device has reported a low battery. The dashboard can’t read a battery percentage.</p>
+          <p><strong>Sensors at last message</strong> shows what each sensor detected when the device last reported. For example, a door contact may also have a shock sensor.</p>
           <p v-if="hasTemperature">
             <strong>Temperature</strong> comes from the receiver’s last report about the device. It hasn’t been checked against a thermometer, so treat it as a guide.
           </p>
-          <p><strong>Supervision</strong> faults mean a device hasn’t checked in for the time set above.</p>
+          <p><strong>Supervision</strong> faults mean a device hasn’t checked in within the panel’s supervision time. The same interval applies to all wireless devices.</p>
           <p v-if="wireless && !wireless.archive">
             The event log archive is off, so faults from before the alarm service last restarted may not show.
           </p>
@@ -441,6 +450,10 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                 />
               </div>
               <UAlert v-else-if="picked.radio && !notice" color="success" variant="subtle" icon="i-lucide-circle-check" title="No problems reported" />
+              <UAlert
+                v-else-if="!notice" color="neutral" variant="subtle" icon="i-lucide-unplug"
+                :title="picked.device ? 'No radio readings for this device' : 'No device learned to this zone'"
+              />
 
               <section class="space-y-3">
                 <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
@@ -449,28 +462,39 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                 <WirelessRoute :from="zoneTitle(picked)" :icon="zoneIcon(picked.zone)" :path="signalPath(picked.radio, zoneName, zoneIcon)" />
                 <div v-if="backups" class="space-y-1.5 text-sm">
                   <p class="text-muted">
-                    {{ backups.length ? 'If that route is blocked, these are in range and could pass its messages on:' : 'No other wireless device is in range to pass its messages on if that route is blocked.' }}
+                    {{ backups.length ? 'Other devices in range that could relay messages' : 'No other wireless device is in range to relay messages.' }}
                   </p>
                   <div v-if="backups.length" class="flex flex-wrap gap-1">
-                    <UBadge v-for="zone in backups" :key="zone" color="neutral" variant="subtle" :icon="zoneIcon(zone)" :label="zoneName(zone)" />
+                    <UBadge
+                      v-for="zone in backups" :key="zone" color="neutral" variant="subtle" :icon="zoneIcon(zone)"
+                      class="max-w-full" :ui="{ label: 'whitespace-normal wrap-anywhere' }" :label="zoneName(zone)"
+                    />
                   </div>
                 </div>
+              </section>
+
+              <section v-if="(picked.radio?.sensors?.length ?? 0) > 1" class="space-y-3">
+                <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
+                  Sensors at last message
+                </h3>
+                <dl :class="list" class="grid-cols-[minmax(0,1fr)_auto]">
+                  <template v-for="s in picked.radio!.sensors" :key="s.label">
+                    <dt>{{ s.label }}</dt>
+                    <dd>
+                      <UBadge :color="s.active ? 'warning' : 'neutral'" variant="subtle" :label="s.active ? 'Active' : 'Clear'" />
+                    </dd>
+                  </template>
+                </dl>
               </section>
 
               <section class="space-y-3">
                 <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
                   Readings
                 </h3>
-                <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2 text-sm [&>dd]:text-end [&>dt]:text-muted">
+                <dl :class="readings">
                   <template v-if="now(picked)">
                     <dt>Now</dt>
                     <dd><UBadge :color="now(picked)!.color" variant="subtle" :label="now(picked)!.label" /></dd>
-                  </template>
-                  <template v-if="(picked.radio?.sensors?.length ?? 0) > 1">
-                    <dt>Sensors at last message</dt>
-                    <dd class="flex flex-wrap justify-end gap-1">
-                      <UBadge v-for="s in picked.radio!.sensors" :key="s.label" :color="s.active ? 'warning' : 'neutral'" variant="subtle" :label="`${s.label}: ${s.active ? 'active' : 'clear'}`" />
-                    </dd>
                   </template>
                   <template v-if="picked.radio">
                     <template v-for="c in deviceConditions(picked.radio, picked.warnings)" :key="c.key">
@@ -491,7 +515,11 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                   </template>
                   <dt>Supervision</dt>
                   <dd>
-                    <UBadge :color="picked.warnings.supervision ? 'error' : 'success'" variant="subtle" :label="picked.warnings.supervision ? 'Fault' : 'OK'" />
+                    <UBadge v-if="picked.warnings.supervision" color="error" variant="subtle" label="Fault" />
+                    <UBadge v-else-if="picked.radio" color="success" variant="subtle" label="OK" />
+                    <template v-else>
+                      —
+                    </template>
                   </dd>
                   <dt>Tamper</dt>
                   <dd>
@@ -525,7 +553,7 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                 <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
                   Last in the event log
                 </h3>
-                <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2 text-sm [&>dd]:text-end [&>dt]:text-muted">
+                <dl :class="readings">
                   <template v-for="e in [picked.last_low_battery, picked.last_supervision].filter(e => !!e)" :key="e.name">
                     <dt>{{ e.name }}</dt>
                     <dd>{{ formatTime(e.panel_time) }}</dd>
@@ -537,7 +565,7 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
                 <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
                   Device
                 </h3>
-                <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2 text-sm [&>dd]:text-end [&>dt]:text-muted">
+                <dl :class="readings">
                   <template v-if="picked.radio?.model">
                     <dt>Model</dt>
                     <dd>{{ picked.radio.model }}</dd>
@@ -563,8 +591,19 @@ const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort de
             </div>
           </template>
           <template #settings>
-            <ItemEditor v-if="zoneResource && pickedItem" class="pt-4" :resource="zoneResource" :item="pickedItem" />
-            <UEmpty v-else icon="i-lucide-hourglass" description="Nothing to show until the panel can be read." variant="naked" size="sm" />
+            <div class="space-y-4 pt-4">
+              <ConfigReadAlert
+                v-if="zones.error.value" :error="zones.error.value" :loading="zones.isLoading.value" :previous="!!pickedItem"
+                :title="pickedItem ? 'Showing the last zone settings' : 'Zone settings unavailable'" @retry="zones.readAgain"
+              />
+              <ItemEditor v-if="zoneResource && pickedItem" :resource="zoneResource" :item="pickedItem" />
+              <USkeleton v-else-if="zones.isLoading.value" class="h-40" />
+              <UEmpty
+                v-else-if="!zones.error.value" variant="naked" size="sm" icon="i-lucide-circle-help"
+                :description="`No settings returned for zone ${picked.zone}.`"
+                :actions="[{ label: 'Read again', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', onClick: zones.readAgain }]"
+              />
+            </div>
           </template>
         </UTabs>
       </template>
