@@ -1,6 +1,30 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, fieldLabel, formatDrift, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneSettings } from '~/utils/format'
+import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, fieldLabel, formatDrift, formatTime, helpParts, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneLiveBadge, zoneSettings } from '~/utils/format'
+
+describe('live zone badges', () => {
+  const door = {
+    name: 'Hall',
+    areas: 1,
+    type: 1,
+    type_name: 'Entry/Exit 1',
+    active: null,
+  }
+
+  it('waits for a reading before calling a detector clear or a door closed', () => {
+    expect(zoneLiveBadge(door)).toEqual({ label: 'Unknown', color: 'neutral' })
+    expect(zoneLiveBadge({ ...door, type_name: 'Interior' }).label).toBe('Unknown')
+    expect(zoneLiveBadge({ ...door, active: false }).label).toBe('Closed')
+    expect(zoneLiveBadge({ ...door, condition: 'secure' }).label).toBe('Closed')
+    expect(zoneLiveBadge({ ...door, condition: 'active' }).label).toBe('Open')
+  })
+
+  it('keeps known faults, tampers and omissions visible without an activity reading', () => {
+    expect(zoneLiveBadge({ ...door, fault: true }).label).toBe('Fault')
+    expect(zoneLiveBadge({ ...door, condition: 'tamper' }).label).toBe('Tamper')
+    expect(zoneLiveBadge({ ...door, bypassed: true }).label).toBe('Omitted')
+  })
+})
 
 describe('zone shortcuts', () => {
   const zones = [

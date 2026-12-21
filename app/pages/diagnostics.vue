@@ -44,8 +44,15 @@ const clearAttention = [
     onClick: () => { attentionOnly.value = false },
   },
 ]
+const sections = [
+  { label: 'Power', target: 'Power', icon: 'i-lucide-plug-zap' },
+  { label: 'Network devices', target: 'Network-devices', icon: 'i-lucide-network' },
+  { label: 'Wireless', target: 'Wireless', icon: viewFor('wireless').icon },
+  { label: 'Zone activity', target: 'Zone-activity', icon: viewFor('zones').icon },
+  { label: 'Outputs', target: 'Outputs', icon: viewFor('outputs').icon },
+]
 function jump(section: string) {
-  const target = document.getElementById(section.replace(' ', '-'))
+  const target = document.getElementById(section)
   target?.focus({ preventScroll: true })
   target?.scrollIntoView({ block: 'start' })
 }
@@ -230,16 +237,26 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
     icon="i-lucide-activity"
     description="Check power, network devices, wireless signals, zone activity and output states."
   >
+    <template #filters>
+      <nav aria-label="Diagnostics sections">
+        <div class="hidden items-center gap-1 @min-[50rem]/panel:flex">
+          <UButton
+            v-for="section in sections" :key="section.target"
+            :icon="section.icon" :label="section.label" :aria-controls="section.target"
+            variant="ghost" color="neutral" @click="jump(section.target)"
+          />
+        </div>
+        <div class="@min-[50rem]/panel:hidden">
+          <JumpMenu :links="sections">
+            <UButton color="neutral" variant="outline" label="Sections" icon="i-lucide-list" trailing-icon="i-lucide-chevron-down" />
+          </JumpMenu>
+        </div>
+      </nav>
+    </template>
     <template #actions>
       <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Refresh all diagnostic readings" :loading="loading" @click="readAll" />
     </template>
 
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <nav class="flex flex-wrap gap-2" aria-label="Diagnostics sections">
-        <UButton v-for="[section, resource] in [['Wireless', 'wireless'], ['Zone activity', 'zones'], ['Outputs', 'outputs']] as const" :key="section" :icon="viewFor(resource).icon" :label="section" variant="soft" @click="jump(section)" />
-      </nav>
-      <USwitch v-model="attentionOnly" label="Needs attention" description="Zone activity" />
-    </div>
     <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Some diagnostic readings are unavailable" :description="error" />
     <UAlert
       v-else-if="configError"
@@ -253,7 +270,7 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
     />
 
     <div class="grid gap-4 @min-[46rem]/panel:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
-      <UCard>
+      <UCard id="Power" tabindex="-1" class="scroll-mt-4">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <CardTitle icon="i-lucide-plug-zap">
@@ -322,7 +339,7 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
         </template>
       </UCard>
 
-      <UCard>
+      <UCard id="Network-devices" tabindex="-1" class="scroll-mt-4">
         <template #header>
           <CardTitle icon="i-lucide-network">
             Network devices
@@ -491,6 +508,7 @@ const eventColumns: TableColumn<ArchivedEntry>[] = [
         <USkeleton v-for="n in 4" :key="n" class="h-8" />
       </div>
       <div v-else-if="zones" class="space-y-3">
+        <USwitch v-if="zones.zones.length" v-model="attentionOnly" label="Needs attention" />
         <UAlert v-if="zoneQuery.error.value" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Showing the last activity counts" />
         <UEmpty
           v-if="!activityRows.length" :icon="viewFor('zones').icon" variant="naked" size="sm"

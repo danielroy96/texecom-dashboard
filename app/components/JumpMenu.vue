@@ -2,7 +2,7 @@
 // Let Escape return focus to the trigger as usual. After a selection, move focus to
 // the destination when the menu closes, so restoring focus doesn't scroll back up.
 const props = withDefaults(defineProps<{
-  links: { label: string, target: string, description?: string }[]
+  links: { label: string, target: string, description?: string, icon?: string }[]
   search?: string
   align?: 'start' | 'end'
 }>(), { align: 'start' })
@@ -12,6 +12,7 @@ const searchInput = computed(() => ({ 'placeholder': props.search, 'aria-label':
 let destination: string | undefined
 const items = computed(() => props.links.map(link => ({
   label: link.label,
+  icon: link.icon,
   description: link.description,
   onSelect: () => {
     destination = link.target

@@ -951,7 +951,9 @@ export function zoneLiveBadge(z: ZoneState) {
     return { label: 'Fault', color: 'warning' as const }
   if (z.bypassed)
     return { label: 'Omitted', color: 'neutral' as const }
-  if (z.active) {
+  if (z.active == null && z.condition !== 'active' && z.condition !== 'secure')
+    return { label: 'Unknown', color: 'neutral' as const }
+  if (z.active ?? z.condition === 'active') {
     return {
       label: z.type_name?.startsWith('Entry')
         ? 'Open'
