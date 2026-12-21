@@ -83,7 +83,11 @@ const settings = computed(() => {
         icon: t.icon,
         to: `/settings/topic/${slug}`,
       })),
-  ]
+  ].map(page => ({
+    ...page,
+    // A direct link or a search can open a page normally hidden on this panel.
+    hidden: page.hidden && page.to !== route.path,
+  }))
 })
 const settingPages = computed(() => NAV_GROUPS.map(group => ({
   group,
@@ -153,6 +157,7 @@ const nav = computed<NavigationMenuItem[][]>(() => [
       ? pages[0]!
       : {
           label: group,
+          value: group,
           icon: NAV_GROUP_ICONS[group],
           defaultOpen: pages.some(p => route.path === p.to),
           children: pages,
@@ -369,9 +374,10 @@ const menu = computed(() => [
         </template>
         <template #default="{ collapsed }">
           <UDashboardSearchButton :collapsed="collapsed" :tooltip="collapsed" label="Find a setting" class="mb-1" />
+          <!-- Nuxt UI reads defaultOpen when it mounts. On a direct visit the schema arrives after the sidebar. -->
           <UNavigationMenu
             v-for="(group, i) in nav"
-            :key="`${i}-${i === 1 ? route.path : ''}`"
+            :key="i === 1 ? `settings-${route.path}-${!!panel.schema.value}` : i"
             :items="group"
             orientation="vertical"
             :collapsed="collapsed"
