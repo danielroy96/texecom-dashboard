@@ -1,5 +1,13 @@
-import type { OutputLocation, Outputs, RicochetStatus, WirelessDiagnostics, WirelessReceiver, ZoneDiagnostics } from './types'
+import type { DeviceStatus, OutputLocation, Outputs, RicochetStatus, WirelessDiagnostics, WirelessReceiver, ZoneDiagnostics } from './types'
 import { areaList } from './format'
+
+// A present device may be awaiting Confirm Devices. A confirmed one
+// stays on the list even when the panel reports it as lost.
+export function networkDeviceInUse(status: Pick<DeviceStatus, 'fitted' | 'present' | 'confirmed'> | null, known: boolean) {
+  return status
+    ? status.fitted || status.present || status.confirmed
+    : known
+}
 
 // A dashboard warning on the keypad's 0–100 scale. A weak link or slow
 // check-in is worth a look even without a panel supervision fault.

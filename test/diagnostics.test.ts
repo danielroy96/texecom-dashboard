@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { activeSensors, backupRoutes, compareWirelessHealth, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesActivity, matchesWireless, messageAge, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRoutes, compareWirelessHealth, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesActivity, matchesWireless, messageAge, networkDeviceInUse, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
+
+describe('network device visibility', () => {
+  const absent = { fitted: false, present: false, confirmed: false }
+
+  it('shows fitted, newly present and lost devices even without a configured name', () => {
+    expect(networkDeviceInUse({ ...absent, fitted: true }, false)).toBe(true)
+    expect(networkDeviceInUse({ ...absent, present: true }, false)).toBe(true)
+    expect(networkDeviceInUse({ ...absent, confirmed: true }, false)).toBe(true)
+    expect(networkDeviceInUse(absent, true)).toBe(false)
+  })
+
+  it('only uses the fallback when live status is unavailable', () => {
+    expect(networkDeviceInUse(null, true)).toBe(true)
+    expect(networkDeviceInUse(null, false)).toBe(false)
+  })
+})
 
 describe('zone activity search', () => {
   const door = {

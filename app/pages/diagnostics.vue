@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DeviceDiagnostics, DeviceStatus, DiagError, ZonesDiagnostics } from '~/utils/types'
+import type { DeviceDiagnostics, DiagError, ZonesDiagnostics } from '~/utils/types'
 import { useQuery } from '@pinia/colada'
 
 // What the keypad's engineer utilities and Wintex's diagnostics show, as far as the alarm
@@ -137,16 +137,10 @@ const wirelessMaps = computed(() => (wireless.value?.receivers ?? []).map(r => (
   devices: wirelessRows.value.filter(z => z.zone >= r.first_zone && z.zone <= r.last_zone),
 })).filter(m => m.devices.some(z => z.radio)))
 
-/** Fitted by the live status when it's read, else known from the service's config. */
-function isFitted(s: DeviceStatus | null, known = false) {
-  return s
-    ? s.fitted || s.confirmed
-    : known
-}
-const knownKeypads = computed(() => devices.value?.keypads.filter(k => isFitted(k.status, k.known)) ?? [])
-const otherKeypads = computed(() => devices.value?.keypads.filter(k => !isFitted(k.status, k.known)) ?? [])
-const fittedExpanders = computed(() => devices.value?.expanders.filter(e => isFitted(e.status, true)) ?? [])
-const otherExpanders = computed(() => devices.value?.expanders.filter(e => !isFitted(e.status, true)) ?? [])
+const knownKeypads = computed(() => devices.value?.keypads.filter(k => networkDeviceInUse(k.status, k.known)) ?? [])
+const otherKeypads = computed(() => devices.value?.keypads.filter(k => !networkDeviceInUse(k.status, k.known)) ?? [])
+const fittedExpanders = computed(() => devices.value?.expanders.filter(e => networkDeviceInUse(e.status, true)) ?? [])
+const otherExpanders = computed(() => devices.value?.expanders.filter(e => !networkDeviceInUse(e.status, true)) ?? [])
 </script>
 
 <template>
@@ -220,7 +214,7 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !isFi
             <dt class="text-muted">
               Mains
             </dt>
-            <dd><UBadge :color="mains === null ? 'neutral' : mains === false ? 'error' : 'success'" variant="subtle" :label="mains === false ? 'Off: on battery' : mains === null ? 'Unknown' : 'On'" /></dd>
+            <dd><UBadge :color="mains === null ? 'neutral' : mains === false ? 'error' : 'success'" variant="subtle" :label="mains === false ? 'Off · on battery' : mains === null ? 'Unknown' : 'On'" /></dd>
           </div>
           <div class="flex items-center justify-between gap-2">
             <dt class="text-muted">
@@ -272,7 +266,7 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !isFi
           <UAlert
             v-else-if="!devices.status_mapped"
             :color="devices.status_error ? 'warning' : 'neutral'"
-            variant="subtle" :icon="devices.status_error ? 'i-lucide-triangle-alert' : 'i-lucide-info'"
+            variant="subtle" :icon="devices.status_error ? 'i-lucide-triangle-alert' : 'i-lucide-unplug'"
             title="Live device status unavailable"
             :description="devices.status_error?.error ?? 'Only settings are available for devices on this panel.'"
           />
@@ -280,6 +274,7 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !isFi
             <NetworkDeviceCard v-for="k in knownKeypads" :key="`k${k.number}`" kind="keypads" :device="k" />
             <NetworkDeviceCard v-for="e in fittedExpanders" :key="`e${e.number}`" kind="expanders" :device="e" />
           </div>
+          <UEmpty v-else-if="devices.config_error" icon="i-lucide-unplug" description="Keypad and expander settings unavailable." variant="naked" size="sm" />
           <UEmpty v-else icon="i-lucide-network" description="No keypads or expanders to show." variant="naked" size="sm" />
           <p v-if="devices.status_mapped && (otherKeypads.length || otherExpanders.length)" class="text-xs text-muted">
             Not fitted, but with settings:

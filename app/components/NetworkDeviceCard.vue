@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DeviceDiagnostics, DeviceStatus } from '~/utils/types'
+import type { DeviceDiagnostics } from '~/utils/types'
 
 type Device = DeviceDiagnostics['keypads' | 'expanders'][number]
 const props = defineProps<{ device: Device, kind: 'keypads' | 'expanders' }>()
@@ -7,7 +7,10 @@ const { schema } = usePanel()
 const title = computed(() => props.kind === 'keypads'
   ? `Keypad ${props.device.number}`
   : `Expander ${props.device.number}`)
-const badge = computed(() => deviceBadge(props.device.status))
+const status = computed(() => props.device.status)
+const name = computed(() => props.device.name
+  ? `${title.value} · ${props.device.name}`
+  : title.value)
 const settings = computed(() => {
   const resource = schema.value?.resources.find(r => r.key === props.kind)
   const n = props.device.number
@@ -21,75 +24,104 @@ const settings = computed(() => {
   }
 })
 
-function deviceBadge(s: DeviceStatus | null): { color: 'error' | 'warning' | 'success' | 'neutral', label: string } | null {
+const hasScreen = computed(() => 'screen' in props.device && props.device.screen)
+const readings = computed(() => {
+  const s = status.value
   if (!s)
-    return null
-  if (s.missing)
-    return { color: 'error', label: 'Missing' }
-  if (s.tamper)
-    return { color: 'error', label: 'Tamper' }
-  if (!s.present)
-    return { color: 'warning', label: 'Not confirmed' }
-  return { color: 'success', label: 'Online' }
-}
-
-/** The status line: where it is on the network, errors, outputs, supply. */
-function deviceDetail(s: DeviceStatus) {
-  const parts = [`Network ${s.network}, device ${s.device}`, `${s.errors} comms error${s.errors === 1
-    ? ''
-    : 's'}`]
-  if (s.output !== undefined)
-    parts.push(`output ${s.output ? 'on' : 'off'}`)
+    return []
+  const rows: { label: string, value: string, code?: boolean }[] = [
+    {
+      label: 'Comms errors',
+      value: String(s.errors),
+    },
+  ]
+  if (s.output !== undefined) {
+    rows.push({
+      label: 'Output',
+      value: s.output ? 'On' : 'Off',
+    })
+  }
   if (s.outputs) {
-    parts.push(s.outputs.length
-      ? `outputs ${s.outputs.join(', ')} on`
-      : 'outputs off')
+    rows.push(s.outputs.length
+      ? {
+          label: 'Outputs on',
+          value: s.outputs.join(', '),
+        }
+      : { label: 'Outputs', value: 'Off' })
   }
   if (s.volts !== undefined)
-    parts.push(`${s.volts.toFixed(1)} V`)
-  if (s.aux_input_low !== undefined)
-    parts.push(`aux input ${s.aux_input_low ? 'low' : 'high'}`)
-  if (s.psu)
-    parts.push(`power supply ${s.psu.volts.toFixed(1)} V, ${s.psu.current_ma} mA`)
-  return parts.join(' · ')
-}
+    rows.push({ label: 'Supply', value: `${s.volts.toFixed(1)} V` })
+  if (s.aux_input_low !== undefined) {
+    rows.push({
+      label: 'Aux input',
+      value: s.aux_input_low ? 'Low' : 'High',
+    })
+  }
+  if (s.psu) {
+    rows.push(
+      { label: 'PSU voltage', value: `${s.psu.volts.toFixed(1)} V` },
+      { label: 'PSU current', value: `${s.psu.current_ma} mA` },
+      { label: 'PSU flags', value: s.psu.flags, code: true },
+    )
+  }
+  return rows
+})
 </script>
 
 <template>
   <UPageCard
     variant="soft"
     :to="settings"
-    :aria-label="settings ? `${title}${device.name ? ` · ${device.name}` : ''} settings` : undefined"
+    :aria-label="settings ? `${name} settings` : undefined"
     :ui="{
-      root: '[&>a]:absolute [&>a]:inset-0',
-      container: 'min-w-0 p-3 sm:p-3 lg:flex',
-      wrapper: 'items-stretch',
-      title: 'flex flex-wrap items-center justify-between gap-1 text-sm font-medium',
-      description: 'space-y-1 text-xs text-muted tabular-nums',
+      root: 'row-span-2 grid grid-rows-subgrid gap-y-1 [&>a]:absolute [&>a]:inset-0',
+      container: 'row-span-2 grid min-w-0 grid-rows-subgrid gap-y-1 p-3 sm:p-3',
     }"
   >
-    <template #title>
-      <span class="inline-flex items-center gap-1" :class="{ 'text-primary': settings }">
+    <!-- Share the heading height across each row, even when one name or badge wraps. -->
+    <div class="@container/device flex flex-wrap items-center justify-between gap-1 self-start text-sm font-medium text-highlighted">
+      <span class="inline-flex min-w-0 items-center gap-1" :class="{ 'text-primary': settings }">
         <UIcon :name="viewFor(kind).icon" class="size-4 shrink-0" :class="{ 'text-muted': !settings }" />
-        {{ title }}
-        <UIcon v-if="settings" name="i-lucide-chevron-right" class="size-3.5" />
+        <span class="wrap-anywhere text-pretty">{{ name }}</span>
+        <UIcon v-if="settings" name="i-lucide-arrow-right" class="size-3.5 shrink-0" />
       </span>
-      <UBadge v-if="badge" :color="badge.color" variant="subtle" :label="badge.label" />
-    </template>
-    <template #description>
-      <p v-if="device.name" class="text-sm wrap-anywhere text-highlighted">
-        {{ device.name }}
+      <span v-if="status" class="inline-flex flex-wrap gap-1 @max-[12.5rem]/device:basis-full">
+        <UBadge v-if="status.missing" color="error" variant="subtle" label="Lost" />
+        <UBadge v-else-if="!status.present" color="warning" variant="subtle" label="Not present" />
+        <UBadge v-else-if="!status.tamper" color="success" variant="subtle" label="Online" />
+        <UBadge v-if="status.tamper" color="error" variant="subtle" label="Tamper" />
+      </span>
+    </div>
+    <div class="space-y-1 text-xs text-muted tabular-nums">
+      <p v-if="status">
+        Network {{ status.network }} · Device {{ status.device }}
       </p>
       <p>{{ areaList(device.areas) }} · Volume {{ device.volume }}</p>
-      <p v-if="device.status">
-        {{ deviceDetail(device.status) }}
+      <dl v-if="readings.length || hasScreen" class="space-y-1 pt-1">
+        <div v-for="row in readings" :key="row.label" class="flex items-baseline justify-between gap-2">
+          <dt class="shrink-0">
+            {{ row.label }}
+          </dt>
+          <dd class="text-end text-highlighted">
+            <code v-if="row.code">{{ row.value }}</code>
+            <template v-else>
+              {{ row.value }}
+            </template>
+          </dd>
+        </div>
+        <div v-if="hasScreen" class="flex items-baseline justify-between gap-2">
+          <dt>Screen</dt>
+          <dd class="text-end text-highlighted">
+            On Overview
+          </dd>
+        </div>
+      </dl>
+      <p v-if="status?.missing" class="text-error">
+        The panel can no longer see this confirmed device.
       </p>
-      <p v-if="device.status?.psu">
-        Power supply flags <code>{{ device.status.psu.flags }}</code>
+      <p v-else-if="status?.present && !status.confirmed">
+        Not confirmed
       </p>
-      <p v-if="'screen' in device && device.screen">
-        Screen on Overview
-      </p>
-    </template>
+    </div>
   </UPageCard>
 </template>

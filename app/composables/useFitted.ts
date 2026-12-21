@@ -46,7 +46,7 @@ export function useFitted() {
       out.add('wireless')
     if (noArcs)
       ['arcs', 'zone_reports', 'event_reports'].forEach(k => out.add(k))
-    if (devices?.status_mapped && devices.expanders.length && devices.expanders.every(e => e.status && !e.status.fitted && !e.status.present))
+    if (devices?.status_mapped && devices.expanders.length && devices.expanders.every(e => !networkDeviceInUse(e.status, true)))
       out.add('expanders')
     hidden.value = out
   }
