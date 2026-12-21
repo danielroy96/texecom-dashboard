@@ -20,8 +20,13 @@ const error = ref<string | null>(null)
 // the test as it was (on the real panel a load can take seconds while a test stops), so its
 // answer is dropped instead of bringing back a test that's over.
 let epoch = 0
-async function load() {
-  const asked = epoch
+let timer: ReturnType<typeof setTimeout> | undefined
+let mounted = false
+async function poll() {
+  if (!mounted)
+    return
+  clearTimeout(timer)
+  const asked = ++epoch
   try {
     const got = await api<Tests>('tests')
     if (asked !== epoch)
@@ -33,15 +38,26 @@ async function load() {
     if (asked === epoch)
       error.value = (err as Error).message
   }
+  if (mounted && asked === epoch)
+    timer = setTimeout(poll, data.value?.running ? 2000 : 30_000)
 }
+onMounted(() => {
+  mounted = true
+  void poll()
+})
+onBeforeUnmount(() => {
+  mounted = false
+  clearTimeout(timer)
+})
 
-let timer: ReturnType<typeof setTimeout> | undefined
-async function poll() {
-  await load()
-  timer = setTimeout(poll, data.value?.running ? 2000 : 30_000)
+// Starting from the bottom of the list must leave Stop in view once
+// the dialog returns focus. Keep the first Tab for Stop.
+const runSummary = useTemplateRef('runSummary')
+function showRunning() {
+  const card = runSummary.value?.$el
+  card?.focus({ preventScroll: true })
+  card?.scrollIntoView({ block: 'start' })
 }
-onMounted(poll)
-onBeforeUnmount(() => clearTimeout(timer))
 
 const running = computed(() => data.value?.running ?? null)
 const enabled = computed(() => data.value?.enabled ?? info.value?.controls?.tests ?? false)
@@ -51,7 +67,12 @@ const enabled = computed(() => data.value?.enabled ?? info.value?.controls?.test
 const live = useLivePanel()
 const choosing = ref<SystemTest | null>(null)
 const seconds = ref(30)
-const outputs = ref<number[]>([])
+const outputs = ref<string[]>([])
+const outputItems = computed(() => choosing.value?.outputs?.map(o => ({
+  label: o.label,
+  description: o.function || 'Function unknown',
+  value: String(o.number),
+})))
 const here = ref(false)
 const busy = ref(false)
 const startError = ref<string | null>(null)
@@ -59,7 +80,15 @@ const now = useNow()
 
 // Panel output 1 drives the bell: choosing it is like the bell test.
 const outsideNow = computed(() => !!choosing.value?.outside
-  && (choosing.value.key !== 'panel_outputs' || outputs.value.includes(1)))
+  && (choosing.value.key !== 'panel_outputs' || outputs.value.includes('1')))
+watch(outsideNow, () => {
+  here.value = false
+})
+
+const available = computed(() => live.value && enabled.value && !running.value && !error.value)
+const canStart = computed(() => available.value && !busy.value && !!choosing.value
+  && (!outsideNow.value || here.value)
+  && (!choosing.value.outputs || outputs.value.length > 0))
 
 function choose(t: SystemTest) {
   choosing.value = t
@@ -83,7 +112,7 @@ function explain(err: unknown): string {
 
 async function startTest() {
   const t = choosing.value
-  if (!live.value || (outsideNow.value && !here.value) || !t || (t.outputs && !outputs.value.length))
+  if (!t || !canStart.value)
     return
   busy.value = true
   startError.value = null
@@ -93,7 +122,7 @@ async function startTest() {
       body: {
         seconds: seconds.value,
         outputs: t.outputs
-          ? [...outputs.value].sort((a, b) => a - b)
+          ? outputs.value.map(Number).sort((a, b) => a - b)
           : undefined,
       },
     })
@@ -103,7 +132,8 @@ async function startTest() {
       data.value = { ...data.value, running: res.run }
     choosing.value = null
     clearTimeout(timer)
-    timer = setTimeout(poll, 2000)
+    if (mounted)
+      timer = setTimeout(poll, 2000)
   }
   catch (err) {
     startError.value = explain(err)
@@ -149,7 +179,7 @@ async function stopTest() {
   }
   finally {
     stopping.value = false
-    await load()
+    await poll()
   }
 }
 
@@ -202,46 +232,8 @@ function detail(r: TestRun) {
     : 'Outputs'} ${r.outputs.join(', ')}`
 }
 
-function toggleOutput(n: number, on: boolean | 'indeterminate') {
-  outputs.value = on === true
-    ? [
-        ...new Set([...outputs.value, n]),
-      ]
-    : outputs.value.filter(o => o !== n)
-}
-
-function durations(t: SystemTest) {
-  return [
-    5,
-    15,
-    30,
-    60,
-    120,
-    300,
-    600,
-    900,
-    1200,
-    1800,
-  ]
-    .filter(s => s <= t.max_seconds)
-    .map(s => ({
-      label: s < 60
-        ? `${s} seconds`
-        : `${s / 60} minute${s === 60
-          ? ''
-          : 's'}`,
-      value: s,
-    }))
-}
-
 const soak = computed(() => data.value?.soak ?? null)
-const soakAreas = computed(() => Object.entries(soak.value?.areas ?? {})
-  .filter(([, a]) => a.on_test || a.test_fail)
-  .map(([n, a]) => ({
-    area: areaLetter(Number(n)),
-    ...a,
-  })))
-
+const soakAreas = computed(() => soakTestAreas(soak.value?.areas))
 const areaName = useAreaName()
 
 type SoakZone = NonNullable<Tests['soak']['zones']>[number]
@@ -329,8 +321,8 @@ const screenColumns: TableColumn<Screen>[] = [
     },
   },
 ]
-const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
-  value: String(i),
+const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
+  value: r.started + r.test,
   run: r,
 })))
 </script>
@@ -341,9 +333,18 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
     title="System tests"
     icon="i-lucide-bell-ring"
     narrow
-    description="The panel's own tests, as in a keypad's System Tests menu. The alarm service starts and stops them with the panel's test command. Each test stops when you stop it, when its time is up, or if an area is armed. For a walk test, use the Walk test page."
   >
-    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't load the tests" :description="error" />
+    <template #description>
+      Run a keypad System Test while all areas are disarmed. A test stops when you stop it, its time expires or an area is armed.
+      To check detectors, use <ULink to="/walk-test" class="text-primary underline">
+        Walk test
+      </ULink>.
+    </template>
+    <UAlert
+      v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x"
+      :title="data ? 'Couldn\'t refresh the tests' : 'Couldn\'t load the tests'" :description="error"
+      :actions="[{ label: 'Retry', color: 'neutral', variant: 'outline', loadingAuto: true, onClick: poll }]"
+    />
     <UAlert
       v-else-if="data && !enabled"
       color="neutral"
@@ -353,29 +354,30 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
       description="Running tests from this app is turned off in the alarm service's settings. Until it's on, use a keypad: code, Menu, Yes, then 4 (System Tests)."
     />
 
-    <UCard v-if="running" :ui="{ root: 'ring-2 ring-warning' }">
-      <template #header>
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="font-semibold text-highlighted">
-              {{ running.label }} · {{ live && !error ? 'Running' : 'Last reported running' }}
-            </h2>
-            <p class="text-sm text-muted">
-              <template v-if="detail(running)">
-                {{ detail(running) }}.
-              </template>
-              {{ startedText }}
-              <template v-if="live && !error && remaining !== '0:00'">
-                Automatic stop in {{ remaining }}.
-              </template>
-              <template v-else>
-                Stop unconfirmed. Check the panel.
-              </template>
-            </p>
-          </div>
-          <UButton color="error" size="lg" icon="i-lucide-square" label="Stop" :loading="stopping" @click="stopTest" />
+    <UCard
+      v-if="running" ref="runSummary" as="section" :aria-label="`Active test · ${running.label}`" tabindex="-1"
+      :ui="{ root: 'scroll-m-4 ring-2 ring-warning focus-visible:ring-3 focus:outline-none' }"
+    >
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0 space-y-1 wrap-anywhere">
+          <h2 class="font-semibold text-highlighted">
+            {{ running.label }}
+          </h2>
+          <p v-if="live && !error && remaining && remaining !== '0:00'" class="text-sm font-medium text-warning tabular-nums">
+            Running · Stops in {{ remaining }}
+          </p>
+          <p v-else role="status" class="text-sm text-warning">
+            Last reported running. Stop unconfirmed. Check the panel.
+          </p>
         </div>
-      </template>
+        <UButton color="error" size="lg" icon="i-lucide-square" label="Stop" :loading="stopping" @click="stopTest" />
+      </div>
+      <p class="mt-2 text-sm wrap-anywhere text-muted">
+        <template v-if="detail(running)">
+          {{ detail(running) }}.
+        </template>
+        {{ startedText }}
+      </p>
     </UCard>
 
     <div v-if="!data && !error" class="space-y-3">
@@ -387,7 +389,11 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
           Tests
         </h2>
       </template>
-      <ul class="divide-y divide-default">
+      <UEmpty
+        v-if="!data.tests.length" icon="i-lucide-bell-off" variant="naked" size="sm"
+        title="No system tests available" description="Check System Tests at a keypad."
+      />
+      <ul v-else class="divide-y divide-default">
         <li v-for="t in data.tests" :key="t.key" class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
           <p class="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 font-medium text-highlighted">
             <span>{{ t.label }}</span>
@@ -396,15 +402,29 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
               <UBadge v-if="t.outside" color="warning" variant="subtle" size="sm" label="Outside" />
             </span>
           </p>
-          <div class="col-span-full @md/panel:col-span-1">
+          <div class="col-span-full min-w-0 wrap-anywhere @md/panel:col-span-1">
             <p class="text-sm text-muted">
               {{ t.help }}
             </p>
-            <ul v-if="t.outputs" class="mt-1 text-xs text-muted">
-              <li v-for="o in t.outputs" :key="o.number">
-                {{ o.number }}: {{ o.function || 'not known' }}
-              </li>
-            </ul>
+            <UCollapsible v-if="t.outputs?.length" class="mt-1">
+              <UButton
+                color="neutral" variant="ghost" size="xs" class="group -ms-2"
+                :label="`Output functions (${t.outputs.length})`" :aria-label="`Output functions (${t.outputs.length}) · ${t.label}`"
+                trailing-icon="i-lucide-chevron-down" :ui="{ trailingIcon: 'group-data-[state=open]:rotate-180' }"
+              />
+              <template #content>
+                <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                  <template v-for="o in t.outputs" :key="o.number">
+                    <dt class="font-medium tabular-nums">
+                      {{ o.label }}
+                    </dt>
+                    <dd class="text-muted">
+                      {{ o.function || 'Function unknown' }}
+                    </dd>
+                  </template>
+                </dl>
+              </template>
+            </UCollapsible>
           </div>
           <UButton
             color="neutral"
@@ -412,7 +432,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
             icon="i-lucide-play"
             class="col-start-2 row-start-1"
             label="Start"
-            :aria-label="`Start ${t.label}`" :disabled="!live || !enabled || !!running"
+            :aria-label="`Start ${t.label}`" :disabled="!available"
             @click="choose(t)"
           />
         </li>
@@ -427,10 +447,20 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
       </template>
       <div class="space-y-3 text-sm">
         <p class="text-muted">
-          Zones with the On test attribute go on soak test when an engineer starts it for their area (Engineer Utils → Soak Test Areas). For {{ soak.days ?? '?' }} days they don't cause an alarm; an activation is logged as a soak test failure instead.
+          An engineer starts a soak test at a keypad (Engineer Utils → Soak Test Areas).
+          During the test, zones with the On test attribute log activations as soak test failures without raising an alarm.
         </p>
         <UAlert v-if="soak.error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="soak.error.error" />
         <template v-else>
+          <p v-if="soak.days != null" class="font-medium">
+            Soak test time · {{ soak.days }} {{ soak.days === 1 ? 'day' : 'days' }}
+          </p>
+          <ul v-if="soakAreas.length" class="space-y-2">
+            <li v-for="a in soakAreas" :key="a.number" class="flex flex-wrap items-center justify-between gap-1.5 wrap-anywhere">
+              {{ areaName(a.number) }}
+              <UBadge variant="subtle" :color="a.failed ? 'error' : 'primary'" :label="a.failed ? 'Soak test failed' : 'On soak test'" />
+            </li>
+          </ul>
           <UEmpty v-if="!soak.zones?.length" icon="i-lucide-flask-conical" description="No zone has the On test attribute." variant="naked" size="sm" />
           <UTable
             v-else
@@ -442,11 +472,6 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
               <UBadge v-if="z.failed" color="error" variant="subtle" size="sm" label="Failed" />
             </template>
           </UTable>
-          <ul v-if="soakAreas.length" class="space-y-1">
-            <li v-for="a in soakAreas" :key="a.area">
-              {{ areaName(Number(a.area)) }}: {{ a.test_fail ? 'a zone has failed its soak test' : 'zones on soak test' }}
-            </li>
-          </ul>
           <div v-if="soak.events?.length">
             <p class="font-medium text-highlighted">
               Recent soak and walk tests
@@ -468,23 +493,29 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
         </h2>
       </template>
       <UAccordion :items="runItems" type="multiple" :ui="{ trigger: 'text-sm py-2.5', body: 'pb-3' }">
-        <template #leading="{ item }">
-          <UBadge :color="resultOf(item.run).color" variant="subtle" size="sm" :label="resultOf(item.run).label" class="shrink-0" />
-        </template>
         <template #default="{ item }">
-          <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-start">
-            <span class="font-medium text-highlighted">{{ item.run.label }}</span>
-            <span class="text-xs font-normal text-muted">{{ when(item.run.started) }}<template v-if="detail(item.run)"> · {{ detail(item.run) }}</template><template v-if="duration(item.run)"> · {{ duration(item.run) }}</template><template v-if="item.run.user"> · {{ item.run.user }}</template></span>
+          <span class="flex min-w-0 flex-1 flex-col gap-1 text-start wrap-anywhere">
+            <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span class="font-medium text-highlighted">{{ item.run.label }}</span>
+              <UBadge :color="resultOf(item.run).color" variant="subtle" size="sm" :label="resultOf(item.run).label" />
+            </span>
+            <span class="text-xs font-normal text-muted">
+              {{ when(item.run.started) }}<template v-if="detail(item.run)"> · {{ detail(item.run) }}</template><template v-if="duration(item.run)"> · {{ duration(item.run) }}</template><template v-if="item.run.user"> · {{ item.run.user }}</template>
+            </span>
           </span>
         </template>
         <template #body="{ item }">
-          <p v-if="item.run.message" class="text-sm text-warning">
+          <p v-if="item.run.message" class="text-sm wrap-anywhere text-warning">
             {{ item.run.message }}
           </p>
           <p v-if="!item.run.screens?.length && !item.run.message" class="text-xs text-muted">
             Nothing more was recorded.
           </p>
-          <UTable v-if="item.run.screens?.length" :data="item.run.screens" :columns="screenColumns" class="mt-1" :ui="{ th: 'px-2 py-1.5 text-xs', td: 'px-2 py-1 font-mono text-xs' }" />
+          <UTable
+            v-if="item.run.screens?.length" tabindex="0" role="region" :aria-label="`Keypad screens · ${item.run.label}`"
+            :data="item.run.screens" :columns="screenColumns" class="mt-1"
+            :ui="{ root: 'table-scroll focus-visible:-outline-offset-2', th: 'px-2 py-1.5 text-xs', td: 'px-2 py-1 font-mono text-xs' }"
+          />
         </template>
       </UAccordion>
     </UCard>
@@ -492,52 +523,48 @@ const runItems = computed(() => (data.value?.runs ?? []).map((r, i) => ({
     <UModal
       :open="choosing !== null"
       :title="choosing ? `Start the ${choosing.label.toLowerCase()}` : ''"
-      description="The alarm service starts it with the panel's test command."
+      :dismissible="!busy" :close="!busy"
+      @after:leave="showRunning"
       @update:open="v => { if (!v) choosing = null }"
     >
       <template #body>
-        <form v-if="choosing" class="space-y-3" @submit.prevent="startTest">
+        <div v-if="choosing" class="space-y-3">
           <UAlert
             v-if="choosing.loud || choosing.outside || choosing.outputs"
             color="warning"
             variant="subtle"
             :icon="choosing.outside ? 'i-lucide-megaphone' : 'i-lucide-zap'"
             :description="choosing.help"
+            :ui="{ root: 'gap-2 p-3', icon: 'max-sm:hidden' }"
           />
-          <UFormField v-if="choosing.outputs" label="Outputs to switch on">
-            <div class="space-y-1">
-              <UCheckbox
-                v-for="o in choosing.outputs"
-                :key="o.number"
-                :model-value="outputs.includes(o.number)"
-                :label="`${o.label}: ${o.function || 'not known'}`"
-                @update:model-value="v => toggleOutput(o.number, v)"
-              />
-            </div>
-          </UFormField>
+          <UCheckboxGroup
+            v-if="outputItems" v-model="outputs" :items="outputItems" legend="Outputs to switch on"
+            variant="table" :disabled="busy" :ui="{ item: 'px-3 py-2', wrapper: 'min-w-0 wrap-anywhere', description: 'text-xs' }"
+          />
           <UFormField label="Run for">
-            <USelect v-model="seconds" :items="durations(choosing)" class="w-full" />
+            <USelect v-model="seconds" :items="testDurations(choosing)" :disabled="busy" class="w-full" />
           </UFormField>
-          <UCheckbox v-if="outsideNow" v-model="here" :label="choosing.key === 'strobe' ? 'I understand the strobe will be visible outside' : 'I understand the external bell will be audible outside'" />
+          <UCheckbox v-if="outsideNow" v-model="here" :disabled="busy" :label="choosing.key === 'strobe' ? 'I understand the strobe will be visible outside' : 'I understand the external bell will be audible outside'" />
           <UAlert
-            v-if="startError"
+            v-if="!available && !busy" color="warning" variant="subtle" icon="i-lucide-alert-triangle"
+            :description="running ? 'A test is already running. Close this dialog to see it.' : 'Tests are unavailable. Check the panel status.'"
+          />
+          <UAlert
+            v-else-if="startError"
             color="error"
             variant="subtle"
             icon="i-lucide-circle-x"
             :description="startError"
           />
-        </form>
+        </div>
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
-          <UButton color="neutral" variant="ghost" label="Cancel" @click="choosing = null" />
+          <UButton color="neutral" variant="ghost" label="Cancel" :disabled="busy" @click="choosing = null" />
           <UButton
-            color="primary"
-            icon="i-lucide-play"
-            class="col-start-2 row-start-1"
-            label="Start"
-            :loading="busy"
-            :disabled="!live || (outsideNow && !here) || (!!choosing?.outputs && !outputs.length)"
+            :color="canStart ? 'primary' : 'neutral'" :variant="canStart ? 'solid' : 'subtle'"
+            icon="i-lucide-play" label="Start"
+            :loading="busy" :disabled="!canStart"
             @click="startTest"
           />
         </div>
