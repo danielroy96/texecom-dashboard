@@ -21,7 +21,7 @@ const bars = computed(() => [1, WEAK_SIGNAL, 50, 75].filter(limit => props.signa
     <UButton
       color="neutral" variant="ghost" size="sm"
       trailing-icon="i-lucide-chevron-down"
-      class="group -my-1 -ms-2 align-middle text-sm font-normal tabular-nums @max-2xl/table:-me-2"
+      class="group -my-1 -ms-2 align-middle text-sm font-normal tabular-nums @max-[44rem]/table:-me-2"
       :class="{ 'text-warning': weak }"
       :ui="{ trailingIcon: 'size-3 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none' }"
     >
@@ -36,7 +36,7 @@ const bars = computed(() => [1, WEAK_SIGNAL, 50, 75].filter(limit => props.signa
         />
       </span>
       <span class="text-start whitespace-nowrap @max-xs/table:text-xs">
-        {{ signal }}%{{ weak ? ' · Weak' : '' }}
+        {{ signal }}%<span v-if="weak" class="@min-[44rem]/table:@max-4xl/table:sr-only"> · Weak</span>
         <span v-if="radio?.repeaters" class="block text-xs text-muted">{{ radio.repeaters }} repeater{{ radio.repeaters === 1 ? '' : 's' }}</span>
       </span>
       <span class="sr-only">Show its route</span>

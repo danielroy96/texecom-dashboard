@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
+import type { SortingState } from '@tanstack/vue-table'
 import type { WirelessRow as Row } from '~/composables/useWireless'
 import type { WirelessReceiver } from '~/utils/types'
 
@@ -23,9 +24,27 @@ const checkIn = computed(() => timerResource.value?.fields.some(f => f.section =
   ? timers.items.value[0]
   : undefined)
 
+const search = ref('')
 const attentionOnly = ref(false)
 const attention = computed(() => rows.value.filter(z => z.warnings.needsAttention))
-const shown = computed(() => attentionOnly.value ? attention.value : rows.value)
+const shown = computed(() => (attentionOnly.value ? attention.value : rows.value)
+  .filter(z => matchesWireless(z, search.value)))
+function clearFilters() {
+  search.value = ''
+  attentionOnly.value = false
+}
+
+const emptyTitle = computed(() => {
+  if (!wireless.value)
+    return 'Wireless readings unavailable'
+  if (!rows.value.length)
+    return 'No wireless zones'
+  if (search.value.trim())
+    return 'No matching wireless devices'
+  return wireless.value.live_error || wireless.value.config_error || error.value
+    ? 'No warnings in the available readings'
+    : 'No wireless devices need attention'
+})
 
 const reading = ref(false)
 async function readAgain() {
@@ -107,36 +126,47 @@ const tabs = computed(() => [
 ])
 
 const hasTemperature = computed(() => rows.value.some(z => typeof z.temperature_c === 'number'))
-const SORTABLE = [
-  'zone',
-  'health',
-  'signal',
-  'temperature',
-  'message',
-] as const
+const sorting = ref<SortingState>([
+  { id: 'zone', desc: false },
+])
 const columns = computed<TableColumn<Row>[]>(() => [
   {
     id: 'zone',
     header: 'Zone',
     accessorFn: z => z.zone,
+    enableSorting: true,
     sortDescFirst: false,
     meta: {
-      class: { td: 'wrap-anywhere min-w-32 max-w-60' },
+      class: { td: 'wrap-anywhere @min-[44rem]/table:min-w-28 @4xl/table:min-w-36 @min-[44rem]/table:max-w-60' },
     },
   },
-  { id: 'now', header: 'Now' },
+  {
+    id: 'now',
+    header: 'Now',
+    meta: {
+      class: { td: '@max-[44rem]/table:col-start-2 @max-[44rem]/table:row-start-1 @max-[44rem]/table:text-end' },
+    },
+  },
   {
     id: 'health',
     header: 'Health',
-    accessorFn: z => wirelessProblems(z.warnings).length,
+    accessorFn: z => z.problems.length,
+    enableSorting: true,
     sortDescFirst: true,
+    meta: {
+      class: { td: '@max-[44rem]/table:row-start-2 @min-[44rem]/table:min-w-30' },
+    },
   },
   {
     id: 'signal',
     header: 'Signal',
     accessorFn: z => z.signal ?? undefined,
+    enableSorting: true,
     sortUndefined: 'last',
     sortDescFirst: false,
+    meta: {
+      class: { td: '@max-[44rem]/table:row-start-2 @max-[44rem]/table:col-[2/4] @max-[44rem]/table:text-end' },
+    },
   },
   ...(hasTemperature.value
     ? [
@@ -144,11 +174,13 @@ const columns = computed<TableColumn<Row>[]>(() => [
           id: 'temperature',
           header: 'Temperature',
           accessorFn: (z: Row) => z.temperature_c ?? undefined,
+          enableSorting: true,
           sortUndefined: 'last' as const,
           sortDescFirst: false,
-          // It gives way on a tablet: it's in each device's details too.
           meta: {
-            class: { th: 'hidden @3xl/table:table-cell', td: 'hidden @3xl/table:table-cell' },
+            class: {
+              td: '@max-[44rem]/table:row-start-3 @max-[44rem]/table:text-xs',
+            },
           },
         },
       ]
@@ -159,17 +191,44 @@ const columns = computed<TableColumn<Row>[]>(() => [
     accessorFn: z => z.radio?.over_an_hour
       ? 3600
       : z.radio?.last_message_seconds ?? undefined,
+    enableSorting: true,
     sortUndefined: 'last',
     sortDescFirst: false,
+    meta: {
+      class: { td: '@max-[44rem]/table:row-start-3 @max-[44rem]/table:col-[2/4] @max-[44rem]/table:text-end @max-[44rem]/table:text-xs' },
+    },
   },
   {
     id: 'open',
     header: '',
     meta: {
-      class: { td: 'w-8' },
+      class: { td: '@max-[44rem]/table:row-start-1 @max-[44rem]/table:col-start-3 w-8' },
     },
   },
 ])
+
+// The compact layout keeps every reading, with a single sort control in place
+// of individual header buttons. Both views use the same TanStack sort state.
+const sortOptions = computed(() => columns.value.flatMap(column =>
+  column.enableSorting && column.id && typeof column.header === 'string'
+    ? [
+        { label: column.header, value: column.id },
+      ]
+    : []))
+const sortBy = computed({
+  get: () => sorting.value[0]?.id ?? 'zone',
+  set: (id: string) => {
+    sorting.value = [
+      { id, desc: id === 'health' },
+    ]
+  },
+})
+watch(hasTemperature, (show) => {
+  if (!show && sortBy.value === 'temperature')
+    sortBy.value = 'zone'
+})
+const descending = computed(() => !!sorting.value[0]?.desc)
+const sortAction = computed(() => descending.value ? 'Sort ascending' : 'Sort descending')
 </script>
 
 <template>
@@ -181,6 +240,7 @@ const columns = computed<TableColumn<Row>[]>(() => [
     :description="viewFor('wireless').description"
   >
     <template #filters>
+      <FilterInput v-model="search" label="Search wireless devices" class="basis-52 @max-[31rem]/panel:max-w-none @max-[31rem]/panel:basis-full" />
       <USwitch v-model="attentionOnly" :label="attention.length ? `Needs attention (${attention.length})` : 'Needs attention'" class="shrink-0" />
     </template>
     <template #actions>
@@ -201,69 +261,98 @@ const columns = computed<TableColumn<Row>[]>(() => [
       :description="(wireless.live_error ?? wireless.config_error)!.code === 'udl_busy' ? 'The panel is busy. Try reading again in a minute.' : (wireless.live_error ?? wireless.config_error)!.error"
     />
 
-    <UCard :ui="{ body: 'p-0 sm:p-0' }">
+    <UCard class="@container/table" :ui="{ body: 'p-0 sm:p-0' }">
       <div v-if="!wireless && loading" class="space-y-2 p-4">
         <USkeleton v-for="n in 4" :key="n" class="h-10" />
       </div>
       <UEmpty
-        v-else-if="!shown.length" :icon="viewFor('wireless').icon" variant="naked"
-        :title="!wireless ? 'Wireless readings unavailable' : !rows.length ? 'No wireless zones' : wireless.live_error || error ? 'No warnings in the available readings' : 'No wireless devices need attention'"
-        :actions="attentionOnly && rows.length ? [{ label: 'Show all devices', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: () => { attentionOnly = false } }] : undefined"
+        v-else-if="!shown.length" :icon="search ? 'i-lucide-search-x' : viewFor('wireless').icon" variant="naked"
+        :title="emptyTitle"
+        :actions="(attentionOnly || search) && rows.length ? [{ label: 'Show all devices', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: clearFilters }] : undefined"
       />
-      <UTable
-        v-else
-        role="region" aria-label="Wireless devices" tabindex="0"
-        class="focus-visible:-outline-offset-2"
-        :data="shown" :columns="columns" :get-row-id="z => String(z.zone)"
-        :ui="{ tr: 'cursor-pointer', td: 'whitespace-normal px-3', th: 'px-3' }"
-        @select="(_, row) => { selected = row.original.zone }"
-      >
-        <template v-for="key in SORTABLE" :key="key" #[`${key}-header`]="{ column }">
-          <UButton
-            color="neutral" variant="ghost" size="sm" class="-mx-2.5 text-sm font-semibold text-highlighted"
-            :label="String(column.columnDef.header)" :aria-label="`Sort by ${String(column.columnDef.header).toLowerCase()}`"
-            :trailing-icon="column.getIsSorted() ? (column.getIsSorted() === 'asc' ? 'i-lucide-arrow-up-narrow-wide' : 'i-lucide-arrow-down-wide-narrow') : 'i-lucide-arrow-up-down'"
-            :ui="{ trailingIcon: column.getIsSorted() ? 'size-3.5' : 'hidden size-3.5 text-dimmed @3xl/table:block' }"
-            @click="column.toggleSorting()"
-          />
-        </template>
-        <template #zone-cell="{ row: { original: z } }">
-          <span class="font-medium text-highlighted">{{ zoneTitle(z) }}</span>
-          <span v-if="z.name" class="whitespace-nowrap text-muted"> · {{ z.zone }}</span>
-          <span class="block text-xs text-muted">{{ z.radio?.type_name ?? (wireless && !z.device && !wireless.config_error ? 'No device learned' : '') }}</span>
-          <UBadge v-if="find('zones', z.zone)" class="mt-1" color="warning" variant="subtle" size="sm" label="Changed" />
-        </template>
-        <template #now-cell="{ row: { original: z } }">
-          <UBadge v-if="now(z)" :color="now(z)!.color" variant="subtle" :label="now(z)!.label" />
-          <span v-else class="text-muted">—</span>
-          <span v-if="detecting(z)" class="block text-xs text-muted">{{ detecting(z) }}</span>
-        </template>
-        <template #health-cell="{ row: { original: z } }">
-          <div class="flex flex-wrap gap-1">
-            <UBadge v-for="p in wirelessProblems(z.warnings)" :key="p.label" :color="p.color" variant="subtle" :label="p.label" />
-            <UBadge v-if="!z.warnings.needsAttention && z.radio" color="success" variant="subtle" label="OK" />
-            <span v-else-if="!z.warnings.needsAttention" class="text-muted">—</span>
-          </div>
-        </template>
-        <template #signal-cell="{ row: { original: z } }">
-          <span v-if="z.signal !== null" @click.stop>
-            <WirelessSignal :name="zoneTitle(z)" :icon="zoneIcon(z.zone)" :signal="z.signal" :radio="z.radio" :weak="z.warnings.weak" :path="signalPath(z.radio, zoneName, zoneIcon)" />
-          </span>
-          <span v-else class="text-muted">—</span>
-        </template>
-        <template #temperature-cell="{ row: { original: z } }">
-          <span class="tabular-nums whitespace-nowrap">{{ typeof z.temperature_c === 'number' ? `${z.temperature_c} °C` : '—' }}</span>
-        </template>
-        <template #message-cell="{ row: { original: z } }">
-          <span :class="{ 'text-warning': z.warnings.late }">{{ lastMessage(z.radio) }}</span>
-        </template>
-        <template #open-cell="{ row: { original: z } }">
-          <UButton
-            color="neutral" variant="ghost" size="sm" icon="i-lucide-chevron-right"
-            :aria-label="`Open ${zoneTitle(z)}`" @click.stop="selected = z.zone"
-          />
-        </template>
-      </UTable>
+      <template v-else>
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default px-3 py-2 @min-[44rem]/table:hidden">
+          <span class="text-xs text-muted tabular-nums" role="status">{{ shown.length === 1 ? '1 device' : `${shown.length} devices` }}</span>
+          <UFieldGroup size="sm">
+            <USelect v-model="sortBy" :items="sortOptions" aria-label="Sort devices by" />
+            <UTooltip :text="sortAction">
+              <UButton
+                color="neutral" variant="outline" :aria-label="sortAction"
+                :icon="descending ? 'i-lucide-arrow-down-wide-narrow' : 'i-lucide-arrow-up-narrow-wide'"
+                @click="sorting = [{ id: sortBy, desc: !descending }]"
+              />
+            </UTooltip>
+          </UFieldGroup>
+        </div>
+        <UTable
+          v-model:sorting="sorting"
+          role="region" aria-label="Wireless devices"
+          class="focus-visible:-outline-offset-2"
+          :data="shown" :columns="columns" :get-row-id="z => String(z.zone)"
+          :sorting-options="{ enableSortingRemoval: false }"
+          :ui="{
+            base: '@max-[44rem]/table:block',
+            thead: '@max-[44rem]/table:sr-only',
+            tbody: '@max-[44rem]/table:block',
+            tr: 'cursor-pointer @max-[44rem]/table:grid @max-[44rem]/table:grid-cols-[minmax(0,1fr)_minmax(0,0.68fr)_2rem] @max-[44rem]/table:items-center @max-[44rem]/table:gap-x-2 @max-[44rem]/table:gap-y-2 @max-[44rem]/table:p-3',
+            td: 'whitespace-normal p-0 @min-[44rem]/table:px-2 @4xl/table:px-3 @min-[44rem]/table:py-3',
+            th: 'px-2 @4xl/table:px-3',
+          }"
+          @select="(_, row) => { selected = row.original.zone }"
+        >
+          <template v-for="{ value: key, label } in sortOptions" :key="key" #[`${key}-header`]="{ column }">
+            <span class="@min-[44rem]/table:hidden">{{ label }}</span>
+            <UButton
+              color="neutral" variant="ghost" size="sm" class="-mx-2 -my-1 px-2 text-sm font-semibold text-highlighted @max-[44rem]/table:hidden"
+              :aria-label="`Sort by ${label.toLowerCase()}`"
+              :class="{ '@max-4xl/table:max-w-26': key === 'message' }"
+              :trailing-icon="column.getIsSorted() ? (column.getIsSorted() === 'asc' ? 'i-lucide-arrow-up-narrow-wide' : 'i-lucide-arrow-down-wide-narrow') : 'i-lucide-arrow-up-down'"
+              :ui="{ trailingIcon: 'size-3.5 text-muted' }"
+              @click="column.toggleSorting()"
+            >
+              <span v-if="key === 'temperature'" class="@4xl/table:hidden">Temp.</span>
+              <span class="text-start whitespace-normal" :class="{ '@max-4xl/table:hidden': key === 'temperature' }">{{ label }}</span>
+            </UButton>
+          </template>
+          <template #zone-cell="{ row: { original: z } }">
+            <span class="font-medium text-highlighted">{{ zoneTitle(z) }}</span>
+            <span v-if="z.name" class="whitespace-nowrap text-muted"> · {{ z.zone }}</span>
+            <span class="block text-xs text-muted">{{ z.radio?.type_name ?? (wireless && !z.device && !wireless.config_error ? 'No device learned' : '') }}</span>
+            <UBadge v-if="find('zones', z.zone)" class="mt-1" color="warning" variant="subtle" size="sm" label="Changed" />
+          </template>
+          <template #now-cell="{ row: { original: z } }">
+            <UBadge v-if="now(z)" :color="now(z)!.color" variant="subtle" :label="now(z)!.label" />
+            <span v-else class="text-muted">—</span>
+            <span v-if="detecting(z)" class="block max-w-20 text-xs wrap-anywhere text-muted @4xl/table:max-w-28">{{ detecting(z) }}</span>
+          </template>
+          <template #health-cell="{ row: { original: z } }">
+            <div class="flex flex-wrap gap-1">
+              <UBadge v-for="p in z.problems" :key="p.label" :color="p.color" variant="subtle" :label="p.label" class="max-w-full" :ui="{ label: 'whitespace-normal wrap-anywhere' }" />
+              <UBadge v-if="!z.warnings.needsAttention && z.radio" color="success" variant="subtle" label="OK" />
+              <span v-else-if="!z.warnings.needsAttention" class="text-muted">—</span>
+            </div>
+          </template>
+          <template #signal-cell="{ row: { original: z } }">
+            <span v-if="z.signal !== null" @click.stop>
+              <WirelessSignal :name="zoneTitle(z)" :icon="zoneIcon(z.zone)" :signal="z.signal" :radio="z.radio" :weak="z.warnings.weak" :path="signalPath(z.radio, zoneName, zoneIcon)" />
+            </span>
+            <span v-else class="text-muted">—</span>
+          </template>
+          <template #temperature-cell="{ row: { original: z } }">
+            <span class="tabular-nums whitespace-nowrap">{{ typeof z.temperature_c === 'number' ? `${z.temperature_c} °C` : '—' }}</span>
+          </template>
+          <template #message-cell="{ row: { original: z } }">
+            <span class="sr-only @min-[44rem]/table:hidden">Last message </span>
+            <span :class="{ 'text-warning': z.warnings.late }">{{ lastMessage(z.radio) }}</span>
+          </template>
+          <template #open-cell="{ row: { original: z } }">
+            <UButton
+              color="neutral" variant="ghost" size="sm" icon="i-lucide-chevron-right"
+              :aria-label="`Open ${zoneTitle(z)}`" @click.stop="selected = z.zone"
+            />
+          </template>
+        </UTable>
+      </template>
     </UCard>
 
     <UCard v-for="r in wireless?.receivers" :key="r.expander" :aria-label="receiverTitle(r)">
@@ -352,9 +441,9 @@ const columns = computed<TableColumn<Row>[]>(() => [
         <UTabs v-if="picked" :key="picked.zone" :items="tabs" variant="link">
           <template #health>
             <div class="space-y-6 pt-4">
-              <div v-if="wirelessProblems(picked.warnings).length" class="space-y-2">
+              <div v-if="picked.problems.length" class="space-y-2">
                 <UAlert
-                  v-for="p in wirelessProblems(picked.warnings)" :key="p.label"
+                  v-for="p in picked.problems" :key="p.label"
                   :color="p.color" variant="subtle" icon="i-lucide-triangle-alert" :title="p.label" :description="p.advice"
                 />
               </div>

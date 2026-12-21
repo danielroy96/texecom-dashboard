@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeSensors, backupRoutes, deviceConditions, deviceIcon, lastMessage, latestOutputs, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRoutes, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesWireless, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
 
 describe('wireless diagnostics', () => {
@@ -10,6 +10,48 @@ describe('wireless diagnostics', () => {
     signal: 30,
     radio,
   }
+
+  it('finds a device by zone, number, model, ID, or warning without conflating the two numbers', () => {
+    const door = {
+      zone: 9,
+      name: 'Front Door',
+      type_name: 'Entry/Exit 1',
+      radio: { type_name: 'Contact', model: 'Premier Elite Micro Contact-W' },
+      device: { device_id: '200001' },
+      problems: [
+        { label: 'Low battery' },
+      ],
+    }
+    for (const word of [
+      '',
+      '9',
+      'Z9',
+      'Zone 9',
+      'Device 1',
+      'door front',
+      'Micro contact',
+      '200001',
+      'Low Battery',
+    ])
+      expect(matchesWireless(door, word)).toBe(true)
+    for (const word of [
+      '1',
+      '90',
+      'Device 9',
+      'Zone 1',
+      'Door fault',
+    ])
+      expect(matchesWireless(door, word)).toBe(false)
+    const unknown = {
+      ...door,
+      name: '',
+      radio: null,
+      device: null,
+      problems: [],
+    }
+    expect(matchesWireless(unknown, 'Zone 9')).toBe(true)
+    expect(matchesWireless(unknown, 'Contact')).toBe(false)
+  })
 
   it('distinguishes missing readings from a weak link and includes zero signal', () => {
     expect(wirelessWarnings({ ...normal, signal: null, radio: null }).needsAttention).toBe(false)

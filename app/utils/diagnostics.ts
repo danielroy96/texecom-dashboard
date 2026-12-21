@@ -200,6 +200,35 @@ export function receiverProblems(r: WirelessReceiver) {
 /** A wireless device's number: device 1 is zone 9, as the panel's first eight zones are wired. */
 export const wirelessDevice = (zone: number) => zone - 8
 
+/** Search device identity and the warnings actually shown in the table. */
+export function matchesWireless(row: {
+  zone: number
+  name: string
+  type_name: string
+  device: { device_id: string } | null
+  radio: { type_name?: string | null, model?: string | null } | null
+  problems: { label: string }[]
+}, search: string) {
+  const q = search.trim().toLowerCase()
+  if (!q)
+    return true
+  const zone = /^(?:zone\s*|z|#)?(\d{1,3})$/.exec(q)
+  if (zone)
+    return row.zone === Number(zone[1])
+  const device = /^device\s*(\d+)$/.exec(q)
+  if (device)
+    return wirelessDevice(row.zone) === Number(device[1])
+  const text = [
+    row.name,
+    row.type_name,
+    row.radio?.type_name,
+    row.radio?.model,
+    row.device?.device_id,
+    ...row.problems.map(p => p.label),
+  ].join(' ').toLowerCase()
+  return q.split(/\s+/).every(word => text.includes(word))
+}
+
 export function lastMessage(radio: Pick<RicochetStatus, 'over_an_hour' | 'last_message_seconds'> | null) {
   if (!radio)
     return '—'

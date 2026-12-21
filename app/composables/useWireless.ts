@@ -19,11 +19,15 @@ export function useWireless() {
     staleTime: 0,
   })
   const wireless = computed(() => query.data.value ?? null)
-  const rows = computed(() => (wireless.value?.zones ?? []).map(zone => ({
-    ...zone,
-    device: wireless.value!.devices.find(d => d.number === wirelessDevice(zone.zone)) ?? null,
-    warnings: wirelessWarnings(zone),
-  })))
+  const rows = computed(() => (wireless.value?.zones ?? []).map((zone) => {
+    const warnings = wirelessWarnings(zone)
+    return {
+      ...zone,
+      device: wireless.value!.devices.find(d => d.number === wirelessDevice(zone.zone)) ?? null,
+      warnings,
+      problems: wirelessProblems(warnings),
+    }
+  }))
 
   // Not in a background tab: each read takes the panel's time. It catches up when it's shown again.
   const visibility = useDocumentVisibility()
