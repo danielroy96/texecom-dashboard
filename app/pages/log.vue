@@ -26,11 +26,14 @@ const current = computed({
 })
 const currentLog = computed(() => logs.value.find(l => l.key === current.value))
 const config = useConfig()
-const entries = ref<LogEntry[]>([])
-const next = ref('') // cursor for older entries (archive only)
-const total = ref<number | null>(null)
+// Rows, counts and the cursor belong to a single log and date range. The
+// archive capability stays visible so a failed date filter can still be cleared.
+const result = shallowRef<LogPage | null>(null)
+const entries = computed(() => result.value?.entries ?? [])
+const next = computed(() => result.value?.next ?? '')
 const archive = ref(false)
-const readAt = ref<string | null>(null)
+const namesUnavailable = ref(false)
+const actionError = ref<{ title: string, description: string } | null>(null)
 const userNames = ref<Record<number, string>>({})
 const loading = ref(false)
 const loadingOlder = ref(false)
@@ -69,47 +72,49 @@ function recentDays(days: number) {
 
 const panelBusy = usePanelBusy(() => load())
 
-function take(page: LogPage) {
-  archive.value = page.archive
-  readAt.value = page.read_at ?? null
-  next.value = page.next ?? ''
-  total.value = page.total ?? null
-  entries.value = page.ordered
-    ? page.entries
-    : [...page.entries].sort((a, b) => b.panel_time.localeCompare(a.panel_time))
+async function readPage(options: { fresh?: boolean, cursor?: string, limit: number }) {
+  const key = current.value
+  const dates = { from: from.value, to: to.value }
+  const page = await log(key, {
+    ...dates,
+    ...options,
+  })
+  return checkedLogPage(page, key, dates, options.cursor !== undefined)
 }
 
 async function load(fresh = false) {
   const request = ++epoch
   loadingOlder.value = false
   loading.value = true
-  try {
-    const [page, users] = await Promise.all([
-      log(current.value, {
-        fresh,
-        from: from.value,
-        to: to.value,
-        limit: PAGE,
-      }),
-      config.items('users'),
-    ])
+  actionError.value = null
+  error.value = null
+  panelBusy.clear()
+
+  // The archive can be available even while a keypad session prevents a UDL
+  // read of the user list. Names enrich the log, but never gate access to it.
+  void config.items('users').then((users) => {
     if (request !== epoch)
       return
-    take(page)
-    // Names from the panel's user table: the live state only knows users seen since startup.
     userNames.value = Object.fromEntries(users.filter(u => u.values.name).map(u => [
       u.number,
       String(u.values.name),
     ]))
-    error.value = null
-    panelBusy.clear()
-  }
-  catch (err) {
+    namesUnavailable.value = false
+  }).catch(() => {
     if (request !== epoch)
       return
-    if (panelBusy.handle(err))
-      error.value = null
-    else
+    namesUnavailable.value = true
+    userNames.value = {}
+  })
+  try {
+    const page = await readPage({ fresh, limit: PAGE })
+    if (request !== epoch)
+      return
+    result.value = page
+    archive.value = page.archive
+  }
+  catch (err) {
+    if (request === epoch && !panelBusy.handle(err))
       error.value = (err as Error).message
   }
   finally {
@@ -119,17 +124,17 @@ async function load(fresh = false) {
 }
 
 async function loadOlder() {
-  if (!next.value || loadingOlder.value || loading.value)
+  const previous = result.value
+  if (!previous || !next.value || loadingOlder.value || loading.value)
     return
+  actionError.value = null
   const request = epoch
   loadingOlder.value = true
   const older: LogEntry[] = []
   let cursor = next.value
   try {
     do {
-      const page = await log(current.value, {
-        from: from.value,
-        to: to.value,
+      const page = await readPage({
         cursor,
         limit: searchTerm.value ? 5000 : PAGE,
       })
@@ -138,16 +143,18 @@ async function loadOlder() {
       older.push(...page.entries)
       cursor = page.next ?? ''
     } while (searchTerm.value && cursor)
-    entries.value = [
-      ...entries.value,
-      ...older,
-    ]
-    next.value = cursor
-    error.value = null
+    result.value = {
+      ...previous,
+      entries: [
+        ...previous.entries,
+        ...older,
+      ],
+      next: cursor,
+    }
   }
   catch (err) {
     if (request === epoch)
-      error.value = (err as Error).message
+      actionError.value = { title: 'Couldn’t load older events', description: (err as Error).message }
   }
   finally {
     if (request === epoch)
@@ -157,13 +164,12 @@ async function loadOlder() {
 
 onMounted(() => load())
 watch([current, search, from, to], () => table.value?.$el.scrollTo(0, 0))
-watch(current, () => {
-  entries.value = []
+watch([current, from, to], () => {
+  result.value = null
   void load()
 })
-watch([from, to], () => {
-  if (archive.value)
-    void load()
+onBeforeUnmount(() => {
+  epoch++
 })
 
 function panelDetail(e: LogEntry) {
@@ -209,9 +215,19 @@ function matches(r: { event: string, detail: string, panel_time: string }) {
   return !q || `${r.event} ${r.detail} ${r.panel_time} ${formatTime(r.panel_time, { seconds: true })}`.toLowerCase().includes(q)
 }
 const filtered = computed(() => rows.value.filter(matches))
+const emptyTitle = computed(() => {
+  if (loading.value)
+    return 'Reading the log…'
+  if (searchTerm.value)
+    return next.value ? 'Older events may still match' : 'No matching events'
+  return from.value || to.value
+    ? 'No events in this date range'
+    : 'No events'
+})
+
 const resultCount = computed(() => logResultCount({
   loaded: entries.value.length,
-  total: total.value,
+  total: result.value?.total ?? null,
   more: !!next.value,
   matches: searchTerm.value ? filtered.value.length : undefined,
 }))
@@ -245,7 +261,10 @@ function fromAppText(e: LogEntry) {
 /** Everything in the date range (every page, with the archive) that matches the search. */
 async function exportCsv() {
   const request = epoch
+  if (!result.value || loading.value || exporting.value)
+    return
   const query = search.value
+  actionError.value = null
   exporting.value = true
   try {
     let all = entries.value
@@ -253,14 +272,14 @@ async function exportCsv() {
       all = []
       let cursor = ''
       do {
-        const page = await log(current.value, {
-          from: from.value,
-          to: to.value,
+        const page = await readPage({
           cursor,
           limit: 5000,
         })
-        if (request !== epoch || query !== search.value)
-          throw new Error('The filters changed. Export again.')
+        if (request !== epoch)
+          return
+        if (query !== search.value)
+          throw new Error('The search changed. Export again.')
         all.push(...page.entries)
         cursor = page.next ?? ''
       } while (cursor)
@@ -305,15 +324,16 @@ async function exportCsv() {
     URL.revokeObjectURL(a.href)
   }
   catch (err) {
-    error.value = `Couldn't export: ${(err as Error).message}`
+    if (request === epoch)
+      actionError.value = { title: 'Couldn’t export the log', description: (err as Error).message }
   }
   finally {
     exporting.value = false
   }
 }
 
-const readAtText = computed(() => readAt.value
-  ? formatTime(readAt.value)
+const readAtText = computed(() => result.value?.read_at
+  ? formatTime(result.value.read_at)
   : null)
 </script>
 
@@ -353,18 +373,21 @@ const readAtText = computed(() => readAt.value
     />
     <div class="flex items-center justify-between gap-2">
       <div class="min-w-0 space-y-0.5">
-        <p v-if="loading || entries.length || (!error && !panelBusy.busy.value)" role="status" class="text-sm font-medium tabular-nums text-highlighted">
-          {{ loading ? 'Reading the log…' : resultCount }}
+        <p role="status" class="text-sm font-medium tabular-nums text-highlighted">
+          {{ loading ? 'Reading the log…' : result ? resultCount : currentLog?.label }}
         </p>
-        <p v-if="archive && !loading" class="text-xs text-muted">
+        <p v-if="result?.archive && !loading" class="text-xs text-muted">
           {{ readAtText ? `Last panel read ${readAtText}` : 'Waiting for the first panel read. New events still arrive.' }}
+        </p>
+        <p v-if="namesUnavailable && result" class="text-xs text-muted">
+          Couldn’t read the user list. Some names may be missing.
         </p>
         <p v-if="current === 'alarm'" class="text-xs text-muted">
           Some dates may be earlier than expected after a power cut.
         </p>
       </div>
       <UPopover v-if="currentLog" :content="{ align: 'end' }">
-        <UButton label="Log details" icon="i-lucide-info" size="sm" color="neutral" variant="ghost" class="-me-2 shrink-0" aria-label="Log details" :ui="{ label: 'hidden @sm/panel:inline' }" />
+        <UButton label="Log details" icon="i-lucide-info" size="sm" color="neutral" variant="ghost" class="-me-2 shrink-0 @max-sm/panel:px-1.5" aria-label="Log details" :ui="{ label: 'hidden @sm/panel:inline' }" />
         <template #content>
           <div class="max-w-[min(22rem,calc(100vw-2rem))] space-y-2 p-4 text-sm">
             <h2 class="font-semibold text-highlighted">
@@ -382,8 +405,13 @@ const readAtText = computed(() => readAt.value
       </UPopover>
     </div>
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
-    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the log" :description="error" />
-    <UCard :ui="listTableCardUI">
+    <UAlert
+      v-else-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert"
+      :title="result ? 'Couldn’t refresh the log. Showing the last read.' : 'Couldn’t read the log'"
+      :description="error" :actions="[{ label: 'Retry', color: 'neutral', variant: 'outline', onClick: () => load(true) }]"
+    />
+    <UAlert v-if="actionError" color="error" variant="subtle" icon="i-lucide-triangle-alert" v-bind="actionError" close @update:open="actionError = null" />
+    <UCard v-if="result || loading" :ui="listTableCardUI">
       <UTable
         ref="table"
         tabindex="0" role="region" aria-label="Log entries"
@@ -405,14 +433,21 @@ const readAtText = computed(() => readAt.value
         </template>
         <template #empty>
           <UEmpty
-            :icon="error ? 'i-lucide-circle-x' : 'i-lucide-scroll-text'"
-            :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : searchTerm ? next ? 'Older events may still match' : `No events match “${search}”` : 'No events'"
+            icon="i-lucide-scroll-text"
+            :title="emptyTitle"
+            :description="next && searchTerm && !loading ? 'Export includes all matches in the date range.' : undefined"
             variant="naked"
-          />
+          >
+            <template v-if="!loading && (searchTerm || from || to)" #actions>
+              <UButton v-if="searchTerm && next" icon="i-lucide-chevrons-down" label="Search older events" color="neutral" variant="outline" :loading="loadingOlder" @click="loadOlder" />
+              <UButton v-else-if="searchTerm" size="sm" color="neutral" variant="outline" label="Show all events" @click="search = ''" />
+              <UButton v-else size="sm" color="neutral" variant="outline" label="Show all dates" @click="from = ''; to = ''" />
+            </template>
+          </UEmpty>
         </template>
       </UTable>
     </UCard>
-    <div v-if="next" class="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1">
+    <div v-if="next && filtered.length" class="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1">
       <span v-if="searchTerm" class="text-xs text-muted">Export includes all matches in the date range.</span>
       <UButton color="neutral" variant="outline" icon="i-lucide-chevrons-down" :label="searchTerm ? 'Search older events' : 'Load older'" :disabled="loading" :loading="loadingOlder" @click="loadOlder" />
     </div>
