@@ -17,7 +17,14 @@ const error = computed(() => readError.value
   ? explainError(readError.value)
   : null)
 
-const groups = computed(() => sections(resource.value?.fields ?? []))
+const changedOnly = ref(false)
+const groups = computed(() => sections((resource.value?.fields ?? [])
+  .filter(f => !changedOnly.value || on(f) !== original(f))))
+const sectionID = (name: string) => `area-${props.area}-options-${encodeURIComponent(name)}`
+const sectionLinks = computed(() => groups.value.filter(g => g.name).map(g => ({
+  label: g.name,
+  target: sectionID(g.name),
+})))
 
 function on(f: Field) {
   const v = item.value
@@ -25,19 +32,14 @@ function on(f: Field) {
     : undefined
   return Array.isArray(v) && v.includes(props.area)
 }
-function changed(f: Field) {
-  const was = item.value?.values[f.key]
-  return item.value !== null && on(f) !== (Array.isArray(was) && was.includes(props.area))
+function original(f: Field) {
+  const saved = item.value?.values[f.key]
+  return Array.isArray(saved) && saved.includes(props.area)
 }
 function toggle(f: Field, value: boolean) {
   if (!item.value || !resource.value)
     return
-  const list = (current('area_options', item.value, f.key) as number[] | undefined) ?? []
-  const next = value
-    ? [
-        ...new Set([...list, props.area]),
-      ].sort((a, b) => a - b)
-    : list.filter(n => n !== props.area)
+  const next = toggleFlag(current('area_options', item.value, f.key), props.area, value)
   stage(resource.value, item.value, 'Area options', f.key, next)
 }
 </script>
@@ -48,35 +50,28 @@ function toggle(f: Field, value: boolean) {
   <div v-else-if="!item" class="space-y-4">
     <USkeleton v-for="n in 5" :key="n" class="h-10" />
   </div>
-  <div v-else class="space-y-8">
-    <section v-for="group in groups" :key="group.name" class="space-y-4">
+  <div v-else class="space-y-6">
+    <div class="flex flex-wrap items-center gap-2">
+      <USwitch v-model="changedOnly" label="Changed only" size="sm" />
+      <JumpMenu v-if="sectionLinks.length > 2" :links="sectionLinks">
+        <UButton size="sm" color="neutral" variant="outline" label="Sections" trailing-icon="i-lucide-chevron-down" />
+      </JumpMenu>
+    </div>
+    <UEmpty v-if="!groups.length && changedOnly" icon="i-lucide-list-filter" title="No changes to this area’s options" variant="naked" />
+    <section v-for="group in groups" :id="sectionID(group.name)" :key="group.name" tabindex="-1" class="scroll-mt-4 space-y-4">
       <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}
       </h3>
-      <div v-for="f in group.fields" :key="f.key" class="flex items-start justify-between gap-4">
-        <div class="min-w-0">
-          <p class="flex flex-wrap items-center gap-x-2 text-sm font-medium text-default">
-            {{ f.label }}
-            <UBadge v-if="changed(f)" color="warning" variant="subtle" size="sm" label="Changed" />
-            <UTooltip v-if="f.writable && f.risk" :text="f.risk">
-              <UBadge color="warning" variant="outline" size="sm" icon="i-lucide-triangle-alert" label="Risky" />
-            </UTooltip>
-            <span v-if="f.ref && f.ref.trim().toLowerCase() !== f.label.trim().toLowerCase()" class="text-xs font-normal text-dimmed">{{ f.ref }}</span>
-          </p>
-          <p v-if="f.help" class="text-sm text-muted">
-            {{ f.help }}
-          </p>
-          <p v-if="f.writable && f.risk" class="text-xs text-warning">
-            {{ f.risk }}
-          </p>
-        </div>
-        <USwitch
-          :model-value="on(f)"
-          :disabled="!f.writable"
-          :aria-label="f.label"
-          @update:model-value="v => toggle(f, v)"
-        />
-      </div>
+      <!-- Present this area's membership as a switch. Always stage against
+           the original bitmask, including changes to other areas. -->
+      <FieldControl
+        v-for="f in group.fields"
+        :key="f.key"
+        :field="{ ...f, kind: 'bool' }"
+        :value="on(f)"
+        :original="original(f)"
+        @change="v => toggle(f, v === true)"
+      />
     </section>
   </div>
 </template>

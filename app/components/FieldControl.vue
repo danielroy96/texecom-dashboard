@@ -22,6 +22,18 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ change: [value: FieldValue] }>()
 
+// Put each switch beside its label. Descriptions, warnings and undo
+// continue across the full width below, including in a narrow drawer.
+const isSwitch = computed(() => props.field.writable && props.field.kind === 'bool' && !props.mixed)
+const switchUI = {
+  root: 'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1',
+  wrapper: 'contents',
+  label: 'cursor-pointer wrap-anywhere',
+  labelWrapper: 'col-start-1 row-start-1',
+  description: 'col-span-full',
+  container: 'contents',
+  help: 'col-span-full mt-1',
+}
 const changed = computed(() => !sameValue(props.value, props.original))
 // The manual's reference, unless it only repeats the label ("Digi options").
 const shownRef = computed(() => props.field.ref && !props.hideRef
@@ -115,6 +127,10 @@ const textLength = computed(() => String(props.value ?? '').length)
 <template>
   <UFormField
     :label="field.label"
+    :description="field.help"
+    :help="field.writable ? field.risk : undefined"
+    :orientation="isSwitch ? 'horizontal' : 'vertical'"
+    :ui="isSwitch ? switchUI : { label: 'min-w-0 wrap-anywhere', hint: 'shrink-0 tabular-nums' }"
     :error="field.unit === 'hhmm' && !mixed && !schedule ? 'Enter a valid 24-hour time' : undefined"
     :hint="field.kind === 'text' && field.writable ? `${textLength}/${field.size}` : undefined"
   >
@@ -151,11 +167,13 @@ const textLength = computed(() => String(props.value ?? '').length)
         size="xs"
         class="ml-1 p-0 align-baseline"
         :label="showAllHelp ? 'Less' : 'More'"
+        :aria-label="`${showAllHelp ? 'Less' : 'More'} about ${field.label}`"
+        :aria-expanded="showAllHelp"
         @click="showAllHelp = !showAllHelp"
       />
     </template>
 
-    <p v-if="unused" class="mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+    <p v-if="unused" class="col-span-full mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
       <UIcon name="i-lucide-info" class="size-3.5 shrink-0" />
       {{ unused.text }}
       <ULink v-if="unused.link" :to="unused.link.to" class="text-primary underline underline-offset-2">
@@ -163,7 +181,13 @@ const textLength = computed(() => String(props.value ?? '').length)
       </ULink>
     </p>
 
-    <div v-if="!field.writable" class="text-sm text-default">
+    <USwitch
+      v-if="isSwitch"
+      :model-value="value as boolean"
+      class="col-start-2 row-start-1"
+      @update:model-value="v => emit('change', v)"
+    />
+    <div v-else-if="!field.writable" class="text-sm text-default">
       <UBadge v-if="field.kind === 'secret'" :color="value ? 'success' : 'neutral'" variant="subtle" :label="formatValue(field, value)" />
       <span v-else>{{ formatValue(field, value) }}</span>
     </div>
@@ -198,37 +222,38 @@ const textLength = computed(() => String(props.value ?? '').length)
       v-else-if="field.unit === 'hhmm'" :model-value="schedule" :hour-cycle="24" granularity="minute" locale="en-GB"
       :aria-label="fieldLabel(field)" @update:model-value="v => v && 'hour' in v && emit('change', v.hour * 100 + v.minute)"
     />
-    <div v-else-if="field.kind === 'int'" class="@container/timer flex flex-wrap items-center gap-2">
-      <UFieldGroup>
-        <UInputNumber
-          :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
-          :min="field.min"
-          :max="field.max"
-          class="w-36"
-          @update:model-value="v => emit('change', v ?? 0)"
-        />
-        <UBadge v-if="field.unit" color="neutral" variant="outline" size="lg" :label="field.unit" />
-      </UFieldGroup>
-      <div v-if="chips.length" class="flex flex-wrap gap-1" role="group" :aria-label="`Common values for ${field.label}`">
-        <UButton
-          v-for="c in chips"
-          :key="c"
-          size="xs"
-          :color="!mixed && value === c ? 'primary' : 'neutral'"
-          :variant="!mixed && value === c ? 'soft' : 'outline'"
-          class="min-w-8 justify-center"
-          @click="emit('change', c)"
-        >
-          <span>{{ c }}<span class="sr-only @min-[26rem]/timer:not-sr-only">{{ ` ${field.unit}` }}</span></span>
-        </UButton>
+    <div v-else-if="field.kind === 'int'" class="@container/timer">
+      <div class="flex flex-col items-start gap-2 @min-[28rem]/timer:flex-row @min-[28rem]/timer:items-center">
+        <UFieldGroup>
+          <UInputNumber
+            :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
+            :min="field.min"
+            :max="field.max"
+            class="w-36"
+            @update:model-value="v => emit('change', v ?? 0)"
+          />
+          <UBadge
+            v-if="field.unit" color="neutral" variant="outline" size="lg" :label="field.unit"
+            :class="{ 'w-10 shrink-0 justify-center px-1.5': chips.length }"
+          />
+        </UFieldGroup>
+        <div v-if="chips.length" class="grid max-w-full auto-cols-fr grid-flow-col gap-1" role="group" :aria-label="`Common values for ${field.label}`">
+          <UButton
+            v-for="c in chips"
+            :key="c"
+            size="sm"
+            :color="!mixed && value === c ? 'primary' : 'neutral'"
+            :variant="!mixed && value === c ? 'soft' : 'outline'"
+            :aria-pressed="!mixed && value === c"
+            class="min-w-8 justify-center px-1 tabular-nums"
+            @click="emit('change', c)"
+          >
+            <span>{{ c }}<span class="sr-only @min-[36rem]/timer:not-sr-only">{{ ` ${field.unit}` }}</span></span>
+          </UButton>
+        </div>
       </div>
     </div>
     <USelect v-else-if="field.kind === 'bool' && mixed" placeholder="Mixed values" :items="['Yes', 'No']" @update:model-value="v => emit('change', v === 'Yes')" />
-    <USwitch
-      v-else-if="field.kind === 'bool'"
-      :model-value="value as boolean"
-      @update:model-value="v => emit('change', v)"
-    />
     <BitmaskOptions
       v-else-if="field.kind === 'bitmask'"
       :field="field"
@@ -241,17 +266,18 @@ const textLength = computed(() => String(props.value ?? '').length)
     <p v-if="chosenHelp" class="mt-1.5 text-xs text-muted">
       {{ chosenHelp }}
     </p>
-    <p v-if="changed && field.writable" class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+    <p v-if="changed && field.writable" class="col-span-full mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
       Was {{ formatValue(field, original) }}.
-      <UButton size="xs" color="neutral" variant="link" icon="i-lucide-undo-2" label="Undo" class="p-0" @click="emit('change', original as FieldValue)" />
+      <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-undo-2" label="Undo" @click="emit('change', original as FieldValue)" />
     </p>
-    <UAlert
-      v-if="field.writable && field.risk"
-      class="mt-2"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-triangle-alert"
-      :description="field.risk"
-    />
+    <template v-if="field.writable && field.risk" #help>
+      <UAlert
+        color="warning"
+        variant="subtle"
+        icon="i-lucide-triangle-alert"
+        :description="field.risk"
+        :ui="{ root: 'gap-2 p-3', icon: 'size-4', description: 'text-xs leading-relaxed' }"
+      />
+    </template>
   </UFormField>
 </template>
