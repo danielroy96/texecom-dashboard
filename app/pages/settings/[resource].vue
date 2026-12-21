@@ -504,6 +504,22 @@ watch([
 const noun = computed(() => resource.value
   ? resourceLabel(resource.value).toLowerCase()
   : '')
+const emptyTitle = computed(() => {
+  if (loading.value)
+    return 'Reading the panel…'
+  if (panelBusy.busy.value)
+    return 'Waiting for the panel…'
+  if (error.value)
+    return 'Nothing to show until the panel can be read'
+  if (search.value) {
+    return resource.value?.key === 'arcs'
+      ? 'No matching ARCs'
+      : `No matching ${noun.value}`
+  }
+  return view.value.empty && onlyInUse.value
+    ? view.value.empty
+    : `No ${noun.value}`
+})
 const searchLabel = computed(() => resource.value?.key === 'arcs'
   ? 'Search ARCs'
   : `Search ${noun.value}`)
@@ -647,10 +663,14 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
           <template #empty>
             <UEmpty
               :icon="panelBusy.busy.value ? 'i-lucide-hourglass' : error ? 'i-lucide-circle-x' : search ? 'i-lucide-search-x' : view.icon"
-              :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : search ? `No ${noun} match “${search}”` : view.empty && onlyInUse ? view.empty : `No ${noun}`"
-              :actions="view.inUse && onlyInUse && !search && !loading ? [{ label: 'Show all', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: () => { onlyInUse = false } }] : undefined"
+              :title="emptyTitle"
               variant="naked"
-            />
+            >
+              <template v-if="!loading && !panelBusy.busy.value && !error && (search || (view.inUse && onlyInUse))" #actions>
+                <UButton v-if="search" size="sm" icon="i-lucide-x" label="Reset search" color="neutral" variant="outline" @click="search = ''" />
+                <UButton v-if="view.inUse && onlyInUse" size="sm" icon="i-lucide-eye" :label="search ? 'Search all rows' : 'Show all'" color="neutral" variant="outline" @click="onlyInUse = false" />
+              </template>
+            </UEmpty>
           </template>
         </UTable>
       </UCard>

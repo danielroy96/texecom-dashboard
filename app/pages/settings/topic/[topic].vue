@@ -105,7 +105,7 @@ const error = computed(() => readError.value && !panelBusy.busy.value
       <UEmpty
         v-if="(filter || onlyChanged) && !shownParts.length"
         :icon="onlyChanged ? 'i-lucide-list-filter' : 'i-lucide-search-x'"
-        :title="onlyChanged ? 'No changes in this topic' : `No settings match “${filter}”`"
+        :title="onlyChanged ? 'No changes in this topic' : 'No matching settings'"
         :actions="[{ label: 'Show every setting', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: () => { filter = ''; onlyChanged = false } }]"
       />
 
