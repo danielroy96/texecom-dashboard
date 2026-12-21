@@ -163,7 +163,7 @@ async function stopTest() {
     if (!res.ok) {
       toast.add({
         color: 'error',
-        icon: 'i-lucide-triangle-alert',
+        icon: 'i-lucide-circle-x',
         title: 'Check the panel',
         description: res.run.message,
       })
@@ -331,7 +331,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
   <PagePanel
     id="tests"
     title="System tests"
-    icon="i-lucide-bell-ring"
+    icon="i-lucide-flask-conical"
     narrow
   >
     <template #description>
@@ -343,7 +343,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
     <UAlert
       v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x"
       :title="data ? 'Couldn\'t refresh the tests' : 'Couldn\'t load the tests'" :description="error"
-      :actions="[{ label: 'Retry', color: 'neutral', variant: 'outline', loadingAuto: true, onClick: poll }]"
+      :actions="[{ label: 'Retry', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loadingAuto: true, onClick: poll }]"
     />
     <UAlert
       v-else-if="data && !enabled"
@@ -360,9 +360,9 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
     >
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0 space-y-1 wrap-anywhere">
-          <h2 class="font-semibold text-highlighted">
+          <CardTitle icon="i-lucide-flask-conical">
             {{ running.label }}
-          </h2>
+          </CardTitle>
           <p v-if="live && !error && remaining && remaining !== '0:00'" class="text-sm font-medium text-warning tabular-nums">
             Running · Stops in {{ remaining }}
           </p>
@@ -385,12 +385,12 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
     </div>
     <UCard v-if="data">
       <template #header>
-        <h2 class="font-semibold text-highlighted">
+        <CardTitle icon="i-lucide-flask-conical">
           Tests
-        </h2>
+        </CardTitle>
       </template>
       <UEmpty
-        v-if="!data.tests.length" icon="i-lucide-bell-off" variant="naked" size="sm"
+        v-if="!data.tests.length" icon="i-lucide-flask-conical" variant="naked" size="sm"
         title="No system tests available" description="Check System Tests at a keypad."
       />
       <ul v-else class="divide-y divide-default">
@@ -441,9 +441,9 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
 
     <UCard v-if="soak">
       <template #header>
-        <h2 class="font-semibold text-highlighted">
+        <CardTitle icon="i-lucide-test-tube-diagonal">
           Soak test
-        </h2>
+        </CardTitle>
       </template>
       <div class="space-y-3 text-sm">
         <p class="text-muted">
@@ -461,7 +461,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
               <UBadge variant="subtle" :color="a.failed ? 'error' : 'primary'" :label="a.failed ? 'Soak test failed' : 'On soak test'" />
             </li>
           </ul>
-          <UEmpty v-if="!soak.zones?.length" icon="i-lucide-flask-conical" description="No zone has the On test attribute." variant="naked" size="sm" />
+          <UEmpty v-if="!soak.zones?.length" icon="i-lucide-test-tube-diagonal" description="No zone has the On test attribute." variant="naked" size="sm" />
           <UTable
             v-else
             tabindex="0" role="region" aria-label="Soak test zones"
@@ -488,9 +488,9 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
 
     <UCard v-if="data?.runs.length">
       <template #header>
-        <h2 class="font-semibold text-highlighted">
+        <CardTitle icon="i-lucide-clipboard-list">
           Recent runs
-        </h2>
+        </CardTitle>
       </template>
       <UAccordion :items="runItems" type="multiple" :ui="{ trigger: 'text-sm py-2.5', body: 'pb-3' }">
         <template #default="{ item }">
@@ -533,7 +533,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
             v-if="choosing.loud || choosing.outside || choosing.outputs"
             color="warning"
             variant="subtle"
-            :icon="choosing.outside ? 'i-lucide-megaphone' : 'i-lucide-zap'"
+            icon="i-lucide-triangle-alert"
             :description="choosing.help"
             :ui="{ root: 'gap-2 p-3', icon: 'max-sm:hidden' }"
           />
@@ -546,7 +546,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
           </UFormField>
           <UCheckbox v-if="outsideNow" v-model="here" :disabled="busy" :label="choosing.key === 'strobe' ? 'I understand the strobe will be visible outside' : 'I understand the external bell will be audible outside'" />
           <UAlert
-            v-if="!available && !busy" color="warning" variant="subtle" icon="i-lucide-alert-triangle"
+            v-if="!available && !busy" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
             :description="running ? 'A test is already running. Close this dialog to see it.' : 'Tests are unavailable. Check the panel status.'"
           />
           <UAlert

@@ -22,7 +22,7 @@ const forbidden = computed(() => auth.status.value === 'forbidden')
           title="Access denied" description="This account doesn’t have access to Texecom Dashboard."
         />
         <UAlert
-          v-else-if="auth.error.value" color="error" variant="subtle" icon="i-lucide-triangle-alert"
+          v-else-if="auth.error.value" color="error" variant="subtle" icon="i-lucide-circle-x"
           title="Couldn't sign in" :description="auth.error.value"
         />
         <UButton

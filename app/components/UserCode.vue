@@ -119,7 +119,7 @@ async function send() {
       </div>
       <div v-if="enabled && !protectedUser" class="flex flex-wrap gap-2">
         <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-key-round" :label="isSet ? 'Change code now' : 'Set code now'" :disabled="!live" @click="start(false)" />
-        <UButton v-if="isSet" size="xs" color="error" variant="ghost" icon="i-lucide-x" label="Clear code now" :disabled="!live" @click="start(true)" />
+        <UButton v-if="isSet" size="xs" color="error" variant="ghost" icon="i-lucide-eraser" label="Clear code now" :disabled="!live" @click="start(true)" />
       </div>
     </div>
     <p v-if="protectedUser" class="text-xs text-muted">
@@ -141,7 +141,7 @@ async function send() {
         <p class="mb-3 text-sm">
           Saved access · {{ item.values.type }} · {{ savedAreas }}
         </p>
-        <UAlert v-if="find('users', item.number)" title="Pending access changes do not apply until sent." color="warning" class="mb-3" />
+        <UAlert v-if="find('users', item.number)" title="Pending access changes do not apply until sent." color="warning" icon="i-lucide-triangle-alert" class="mb-3" />
         <form :id="formId" class="space-y-3" autocomplete="off" @submit.prevent="send">
           <template v-if="!clearing">
             <UFormField label="New code" hint="4 to 6 digits">
@@ -154,7 +154,7 @@ async function send() {
           <UFormField label="Your code" hint="4 to 6 digits" help="Requires Setup Users and access to all of this user’s areas.">
             <CodeInput v-model="authority" :disabled="busy" :autofocus="clearing" />
           </UFormField>
-          <UAlert v-if="!live" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Waiting for current panel status" />
+          <UAlert v-if="!live" color="warning" variant="subtle" icon="i-lucide-unplug" title="Waiting for current panel status" />
           <UAlert
             v-else-if="error"
             color="error"
@@ -173,7 +173,7 @@ async function send() {
           <UButton
             type="submit" :form="formId"
             :color="clearing ? 'error' : 'primary'"
-            :icon="clearing ? 'i-lucide-x' : 'i-lucide-key-round'"
+            :icon="clearing ? 'i-lucide-eraser' : 'i-lucide-key-round'"
             :label="clearing ? 'Clear code now' : 'Set code now'"
             :loading="busy"
             :disabled="!ready"

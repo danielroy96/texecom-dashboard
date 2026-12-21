@@ -17,10 +17,10 @@ watch(open, () => {
 })
 const batch = ref<{ key: string, title: string }[]>([])
 const statusBadges = {
-  Waiting: { color: 'neutral', icon: 'i-lucide-clock' },
+  Waiting: { color: 'neutral', icon: 'i-lucide-hourglass' },
   Sending: { color: 'primary', icon: 'i-lucide-loader-circle' },
   Saved: { color: 'success', icon: 'i-lucide-check' },
-  Failed: { color: 'error', icon: 'i-lucide-circle-alert' },
+  Failed: { color: 'error', icon: 'i-lucide-circle-x' },
 } as const
 const finished = computed(() => Object.values(progress.value).filter(s => s === 'Failed' || s === 'Saved').length)
 
@@ -159,7 +159,7 @@ async function sendAll() {
           />
         </div>
       </div>
-      <UEmpty v-else-if="!changes.length" icon="i-lucide-check-check" title="No changes waiting" variant="naked" />
+      <UEmpty v-else-if="!changes.length" icon="i-lucide-check" title="No changes waiting" variant="naked" />
       <div v-else class="space-y-4">
         <UAlert
           v-if="writesOff"
@@ -169,11 +169,11 @@ async function sendAll() {
           title="Changes are turned off on the service"
           description="Sending changes is turned off in the alarm service's settings, so these can be reviewed but not sent yet."
         />
-        <UAlert v-if="!live" title="Waiting for current panel status before sending" color="warning" />
+        <UAlert v-if="!live" title="Waiting for current panel status before sending" color="warning" icon="i-lucide-unplug" />
         <div v-for="{ change: c, fields, inactive } in issues" :key="keyOf(c)" class="space-y-3 wrap-anywhere">
           <UAlert
             v-if="c.failure || fields.length" :title="c.title" :description="c.failure || 'The panel value has changed. Review it before sending.'"
-            color="error" variant="subtle" icon="i-lucide-triangle-alert"
+            color="error" variant="subtle" icon="i-lucide-circle-x"
           />
           <div v-for="f in fields" :key="f.key" class="space-y-2 text-sm">
             <h3 class="font-semibold text-highlighted">
@@ -198,9 +198,9 @@ async function sendAll() {
               </dd>
             </dl>
             <div class="flex flex-wrap gap-2">
-              <UButton label="Use panel value" color="neutral" variant="outline" class="max-sm:w-full max-sm:justify-center" @click="resolveConflict(c, f.key, false)" />
+              <UButton icon="i-lucide-server" label="Use panel value" color="neutral" variant="outline" class="max-sm:w-full max-sm:justify-center" @click="resolveConflict(c, f.key, false)" />
               <UButton
-                label="Review my change against the new value" class="max-w-full max-sm:w-full max-sm:justify-center"
+                icon="i-lucide-git-compare" label="Review my change against the new value" class="max-w-full max-sm:w-full max-sm:justify-center"
                 :ui="{ label: 'text-center whitespace-normal text-balance' }"
                 @click="resolveConflict(c, f.key, true)"
               />
@@ -208,7 +208,7 @@ async function sendAll() {
           </div>
           <div v-for="k in inactive" :key="k" class="flex flex-wrap items-center gap-2 text-sm">
             {{ c.title }} · {{ fieldOf(c.resource.key, k)?.label }} no longer applies.
-            <UButton label="Discard this field" variant="outline" @click="stage(c.resource, { number: c.number, values: { ...c.dependencies, ...c.before } }, c.title, k, c.before[k]!)" />
+            <UButton icon="i-lucide-trash-2" label="Discard this field" variant="outline" @click="stage(c.resource, { number: c.number, values: { ...c.dependencies, ...c.before } }, c.title, k, c.before[k]!)" />
           </div>
         </div>
         <DiffList :groups="groups" before-label="When editing began" after-label="After sending">
@@ -222,7 +222,7 @@ async function sendAll() {
           </template>
           <template #actions="{ group }">
             <UButton v-if="group.to" :to="group.to" size="xs" color="neutral" variant="ghost" icon="i-lucide-pencil" label="Edit" :aria-label="`Edit ${group.title}`" :ui="{ leadingIcon: 'hidden @xs/diff:block' }" @click="open = false" />
-            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-undo-2" label="Discard item" :ui="{ leadingIcon: 'hidden @xs/diff:block' }" :aria-label="`Discard item · Discard changes to ${group.title}`" @click="changeOf(group.key) && discard(changeOf(group.key)!)" />
+            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" label="Discard item" :ui="{ leadingIcon: 'hidden @xs/diff:block' }" :aria-label="`Discard item · Discard changes to ${group.title}`" @click="changeOf(group.key) && discard(changeOf(group.key)!)" />
           </template>
         </DiffList>
         <UAlert v-if="risky && !writesOff" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Risky changes" :ui="{ root: 'gap-2 p-3' }">
@@ -235,7 +235,7 @@ async function sendAll() {
     </template>
     <template v-if="changes.length && !sending" #footer>
       <div class="flex w-full flex-wrap items-center justify-between gap-2">
-        <UButton color="neutral" variant="ghost" label="Discard all" @click="confirmDiscard = true" />
+        <UButton color="neutral" variant="ghost" icon="i-lucide-trash-2" label="Discard all" @click="confirmDiscard = true" />
         <UButton
           v-if="!writesOff" icon="i-lucide-send" label="Send to panel"
           :disabled="!canSend"

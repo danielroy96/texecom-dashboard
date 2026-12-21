@@ -406,11 +406,11 @@ const readAtText = computed(() => result.value?.read_at
     </div>
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
     <UAlert
-      v-else-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert"
+      v-else-if="error" color="error" variant="subtle" icon="i-lucide-circle-x"
       :title="result ? 'Couldn’t refresh the log. Showing the last read.' : 'Couldn’t read the log'"
-      :description="error" :actions="[{ label: 'Retry', color: 'neutral', variant: 'outline', onClick: () => load(true) }]"
+      :description="error" :actions="[{ label: 'Retry', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', onClick: () => load(true) }]"
     />
-    <UAlert v-if="actionError" color="error" variant="subtle" icon="i-lucide-triangle-alert" v-bind="actionError" close @update:open="actionError = null" />
+    <UAlert v-if="actionError" color="error" variant="subtle" icon="i-lucide-circle-x" v-bind="actionError" close @update:open="actionError = null" />
     <UCard v-if="result || loading" :ui="listTableCardUI">
       <UTable
         ref="table"
@@ -433,15 +433,15 @@ const readAtText = computed(() => result.value?.read_at
         </template>
         <template #empty>
           <UEmpty
-            icon="i-lucide-scroll-text"
+            :icon="searchTerm && !loading ? 'i-lucide-search-x' : 'i-lucide-scroll-text'"
             :title="emptyTitle"
             :description="next && searchTerm && !loading ? 'Export includes all matches in the date range.' : undefined"
             variant="naked"
           >
             <template v-if="!loading && (searchTerm || from || to)" #actions>
               <UButton v-if="searchTerm && next" icon="i-lucide-chevrons-down" label="Search older events" color="neutral" variant="outline" :loading="loadingOlder" @click="loadOlder" />
-              <UButton v-else-if="searchTerm" size="sm" color="neutral" variant="outline" label="Show all events" @click="search = ''" />
-              <UButton v-else size="sm" color="neutral" variant="outline" label="Show all dates" @click="from = ''; to = ''" />
+              <UButton v-else-if="searchTerm" size="sm" color="neutral" variant="outline" icon="i-lucide-eye" label="Show all events" @click="search = ''" />
+              <UButton v-else size="sm" color="neutral" variant="outline" icon="i-lucide-eye" label="Show all dates" @click="from = ''; to = ''" />
             </template>
           </UEmpty>
         </template>

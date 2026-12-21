@@ -206,14 +206,14 @@ export const NAV_GROUPS: NavGroup[] = [
 
 /** Each section's icon, for the sidebar. */
 export const NAV_GROUP_ICONS: Record<NavGroup, string> = {
-  'Zones': 'i-lucide-door-open',
+  'Zones': 'i-lucide-scan-eye',
   'Areas': 'i-lucide-map',
   'People': 'i-lucide-users',
   'Devices': 'i-lucide-cpu',
   'Bells and sounds': 'i-lucide-bell',
   'Detection and arming': 'i-lucide-radar',
   'Schedules': 'i-lucide-calendar-clock',
-  'Communications': 'i-lucide-send',
+  'Communications': 'i-lucide-phone',
   'Panel': 'i-lucide-server',
 }
 
@@ -298,7 +298,7 @@ export const TOPICS: Record<string, Topic> = {
   reporting: {
     label: 'Reporting',
     group: 'Communications',
-    icon: 'i-lucide-send',
+    icon: 'i-lucide-phone-outgoing',
     description: 'What the panel reports and when, panel-wide.',
     parts: [
       {
@@ -334,7 +334,7 @@ export const TOPICS: Record<string, Topic> = {
   keypads_power: {
     label: 'Keypads and power',
     group: 'Panel',
-    icon: 'i-lucide-battery-medium',
+    icon: 'i-lucide-plug-zap',
     description: 'Panel-wide keypad behaviour, mains and battery, the service reminder and the rest.',
     parts: [
       {
@@ -362,7 +362,7 @@ function named(noun: string) {
 export const VIEWS: Record<string, ResourceView> = {
   zones: {
     group: 'Zones',
-    icon: 'i-lucide-door-open',
+    icon: 'i-lucide-scan-eye',
     description: 'Detectors and contacts: what each one is, which areas it guards, and how it behaves.',
     columns: [
       ['name', 'Zone text'],
@@ -432,7 +432,7 @@ export const VIEWS: Record<string, ResourceView> = {
   },
   keypads: {
     group: 'Devices',
-    icon: 'i-lucide-tablet-smartphone',
+    icon: 'i-lucide-calculator', // the nearest there is to a screen over a number pad
     description: 'Each keypad\'s areas, panic and quick-arm options, zones and sounds.',
     columns: [
       ['areas', 'Areas'],
@@ -443,7 +443,7 @@ export const VIEWS: Record<string, ResourceView> = {
   },
   expanders: {
     group: 'Devices',
-    icon: 'i-lucide-cpu',
+    icon: 'i-lucide-circuit-board',
     description: 'Zone expanders on the keypad network: where they are, their areas, speaker and auxiliary input.',
     columns: [
       ['name', 'Location'],
@@ -552,7 +552,7 @@ export const VIEWS: Record<string, ResourceView> = {
   },
   zone_reports: {
     group: 'Communications',
-    icon: 'i-lucide-radio-tower',
+    icon: 'i-lucide-file-scan',
     description: 'Wintex reporting codes by zone type. Bypass and unbypass correspond to omit and reinstate.',
     columns: [
       ['contact_id', 'Contact ID'],
@@ -566,7 +566,7 @@ export const VIEWS: Record<string, ResourceView> = {
   },
   event_reports: {
     group: 'Communications',
-    icon: 'i-lucide-radio-tower',
+    icon: 'i-lucide-file-clock',
     description: 'Wintex reporting codes for panel events sent to the alarm receiving centre (ARC).',
     columns: [
       ['contact_id', 'Contact ID'],
@@ -577,7 +577,7 @@ export const VIEWS: Record<string, ResourceView> = {
   },
   arcs: {
     group: 'Communications',
-    icon: 'i-lucide-radio-tower',
+    icon: 'i-lucide-headset',
     description: 'The alarm receiving centres (ARCs) the panel reports to: numbers, protocol and what each is sent. Only used with a communicator fitted.',
     columns: [
       ['protocol', 'Protocol'],

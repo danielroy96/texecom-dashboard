@@ -60,7 +60,7 @@ const connectionNotice = computed(() => {
         v-if="connectionNotice"
         role="status"
         color="error"
-        :icon="loadError ? 'i-lucide-triangle-alert' : 'i-lucide-unplug'"
+        :icon="loadError ? 'i-lucide-circle-x' : 'i-lucide-unplug'"
         :title="connectionNotice"
         :ui="{
           container: 'h-auto min-h-12 py-2',
@@ -69,7 +69,7 @@ const connectionNotice = computed(() => {
         }"
       >
         <template v-if="loadError" #actions>
-          <UButton color="neutral" variant="outline" size="sm" label="Retry" loading-auto @click="refresh" />
+          <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-refresh-cw" label="Retry" loading-auto @click="refresh" />
         </template>
       </UBanner>
       <UDashboardNavbar

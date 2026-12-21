@@ -251,7 +251,9 @@ async function arm() {
           : 'are'} open and will be omitted if still open when the exit time ends.`
         : ''),
       color: 'secondary',
-      icon: 'i-lucide-shield-check',
+      icon: mode === 'full'
+        ? 'i-lucide-shield-check'
+        : 'i-lucide-shield-half',
     })
   }
   catch (err) {
@@ -307,7 +309,7 @@ async function omitAndArm() {
       ? omittedNames.value.join(', ')
       : undefined,
     color: 'neutral',
-    icon: 'i-lucide-eye-off',
+    icon: 'i-lucide-circle-minus',
   })
   await arm()
 }
@@ -339,7 +341,7 @@ async function setChime(area: number, on: boolean) {
       title: `Chime didn't change`,
       description: explainError(err, { not_unset: 'Chime is only changed from here while the alarm is disarmed.' }),
       color: 'error',
-      icon: 'i-lucide-circle-alert',
+      icon: 'i-lucide-circle-x',
     })
   }
   finally {
@@ -394,9 +396,9 @@ async function disarm(code: string) {
   <UCard :ui="{ header: 'py-3.5', body: 'p-4 sm:p-4' }">
     <template #header>
       <div class="flex min-h-7 items-center justify-between gap-3">
-        <h2 class="font-semibold text-highlighted">
+        <CardTitle :icon="viewFor('areas').icon">
           Areas
-        </h2>
+        </CardTitle>
         <slot />
       </div>
     </template>
@@ -475,7 +477,7 @@ async function disarm(code: string) {
       <template #body>
         <div v-if="arming" class="space-y-3 text-sm">
           <UAlert
-            v-if="!armAvailable && !armBusy" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+            v-if="!armAvailable && !armBusy" color="warning" variant="subtle" :icon="live ? 'i-lucide-triangle-alert' : 'i-lucide-unplug'"
             :title="!live ? 'Waiting for current panel status' : 'Area status or permissions have changed. Check the area again.'"
           />
           <p v-else>
@@ -504,7 +506,7 @@ async function disarm(code: string) {
             <UButton
               type="submit"
               color="primary"
-              icon="i-lucide-eye-off"
+              icon="i-lucide-circle-minus"
               :label="arming.mode === 'full' ? 'Omit and arm' : 'Omit and part arm'"
               :loading="armBusy === 'omit'"
               :disabled="!omitReady"
@@ -518,7 +520,7 @@ async function disarm(code: string) {
           <UButton color="neutral" variant="ghost" label="Cancel" :disabled="!!armBusy" @click="arming = null" />
           <UButton
             :color="canOmitRefused ? 'neutral' : 'primary'" :variant="canOmitRefused ? 'outline' : 'solid'"
-            icon="i-lucide-shield-check" :label="arming?.mode === 'full' ? 'Full arm' : 'Part arm'"
+            :icon="arming?.mode === 'full' ? 'i-lucide-shield-check' : 'i-lucide-shield-half'" :label="arming?.mode === 'full' ? 'Full arm' : 'Part arm'"
             :loading="armBusy === 'arm'" :disabled="!armAvailable || !!armBusy" @click="arm"
           />
         </div>

@@ -129,7 +129,7 @@ async function setNow() {
       v-if="error" color="warning" variant="subtle" icon="i-lucide-clock-alert"
       :title="clock ? 'Couldn\'t refresh the panel clock' : 'Couldn\'t read the panel clock'"
       :description="clock ? `${error} Showing the last reading.` : error"
-      :actions="[{ label: 'Read clock again', color: 'neutral', variant: 'outline', loadingAuto: true, onClick: load }]"
+      :actions="[{ label: 'Read clock again', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loadingAuto: true, onClick: load }]"
     />
     <UAlert
       v-else-if="clock && off"
@@ -148,7 +148,7 @@ async function setNow() {
       <template #body>
         <div class="space-y-3 text-sm">
           <p>It can only be set while every area is disarmed. The panel notes the change in its event log.</p>
-          <UAlert v-if="!live || error" color="warning" variant="subtle" title="Waiting for a current panel reading" :description="error ?? undefined" />
+          <UAlert v-if="!live || error" color="warning" variant="subtle" :icon="live ? 'i-lucide-triangle-alert' : 'i-lucide-unplug'" title="Waiting for a current panel reading" :description="error ?? undefined" />
           <UAlert v-else-if="setError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="setError" />
         </div>
       </template>

@@ -130,7 +130,7 @@ const DEVICE_ICONS: Record<number, string> = {
   2: 'i-lucide-door-closed', // contact
   3: 'i-lucide-vibrate', // shock, glass break
   4: 'i-lucide-alarm-smoke', // smoke, heat, gas
-  5: 'i-lucide-bell-ring', // sounder
+  5: 'i-lucide-bell', // sounder
   6: 'i-lucide-hand', // panic button
   7: 'i-lucide-cable', // input
   9: 'i-lucide-person-walking', // external PIR

@@ -115,7 +115,7 @@ async function setTimer(n: number, on: boolean) {
   catch (err) {
     toast.add({
       color: 'error',
-      icon: 'i-lucide-circle-alert',
+      icon: 'i-lucide-circle-x',
       title: `Couldn't switch control timer ${n}`,
       description: explainError(err, {
         time_arming: 'This timer arms or disarms an area. Switch it at a keypad.',
@@ -143,7 +143,7 @@ async function setPC(n: number, on: boolean) {
   catch (err) {
     toast.add({
       color: 'error',
-      icon: 'i-lucide-circle-alert',
+      icon: 'i-lucide-circle-x',
       title: `Couldn't switch PC output ${n}`,
       description: explainError(err, {
         not_confirmed: 'The panel took the request, but didn\'t show the output changed.',
@@ -248,15 +248,14 @@ const otherColumns: TableColumn<Other>[] = [
   <UCard>
     <template #header>
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="flex items-center gap-2 font-semibold text-highlighted">
-          <UIcon name="i-lucide-toggle-right" class="size-5 text-muted" />
+        <CardTitle :icon="viewFor('outputs').icon">
           Outputs
-        </h2>
+        </CardTitle>
         <USwitch v-model="showAll" size="sm" label="Show unused" />
       </div>
     </template>
     <UAlert
-      v-if="error" color="warning" variant="subtle" icon="i-lucide-circle-alert" :description="error" class="mb-3"
+      v-if="error" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :description="error" class="mb-3"
       :title="data ? 'Showing the last output settings' : 'Output readings unavailable'"
     >
       <template #actions>
@@ -287,9 +286,9 @@ const otherColumns: TableColumn<Other>[] = [
       >
         <template #empty>
           <UEmpty
-            icon="i-lucide-toggle-right" variant="naked" size="sm"
+            :icon="viewFor('outputs').icon" variant="naked" size="sm"
             :title="data.outputs.length ? 'All outputs are unused' : 'No outputs reported'"
-            :actions="data.outputs.length ? [{ label: 'Show unused', color: 'neutral', variant: 'outline', onClick: () => { showAll = true } }] : undefined"
+            :actions="data.outputs.length ? [{ label: 'Show unused', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: () => { showAll = true } }] : undefined"
           />
         </template>
         <template #name-cell="{ row }">

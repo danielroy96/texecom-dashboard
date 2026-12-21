@@ -71,6 +71,16 @@ the `local-stack` skill's fake-panel service, and dev auth is skipped there: nev
   yellow (`warning`) only for status that wants attention (changed, risky, delays, faults), never
   a button, bar the header's count of changes to review; red (`error`) for alarms, failures and
   destructive buttons (discard, clear a code, stop). Alert actions are neutral outline.
+- **Icons mean one thing each** (Lucide). A settings resource's icon comes from `viewFor`, an area
+  state's from `AREA_STATES`, and card headings use `CardTitle`. Read from the panel or retry
+  `refresh-cw`; undo `undo-2`; discard `trash-2`; clear something on the panel `eraser`; clear a
+  box or selection `x`; show what's hidden `eye`; omit and reinstate `circle-minus` and
+  `circle-plus`; codes `key-round`; before and after `git-compare`. A request that failed is
+  `circle-x`; a warning or a fault `triangle-alert`; no live status `unplug`; waiting for the
+  panel `hourglass`; turned off or read-only `lock`; unknown or unchecked `circle-help`; an
+  explanation `info`; no search results `search-x`. Links to another page end in `arrow-right`.
+  Cancel buttons and badges that only show a value have none. The on-screen keypad's symbols are
+  the real one's, so they're exempt.
 - **Arm, Part arm, Disarm** (Armed, Part armed, Disarmed), as the panel's own Connect and keypad
   words, never set/unset. Times go through `formatTime`; before-and-after lists through `DiffList`.
 - Shared pieces: `PagePanel` frames every page (its own `UDashboardPanel`: navbar, a toolbar from

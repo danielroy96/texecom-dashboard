@@ -199,14 +199,14 @@ function duration(r: Result) {
     narrow requires="state"
     description="This check listens for zone activity. Normal alarm operation continues. For the panel’s own test, use Walk Test at the keypad."
   >
-    <UAlert v-if="!live" color="warning" variant="subtle" title="Waiting for current area and zone status" />
+    <UAlert v-if="!live" color="warning" variant="subtle" icon="i-lucide-unplug" title="Waiting for current area and zone status" />
 
     <UCard v-if="!running">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-semibold text-highlighted">
+          <CardTitle :icon="viewFor('zones').icon">
             Zones to walk <span class="font-normal text-muted tabular-nums">· {{ chosen.length }} of {{ zones.length }}</span>
-          </h2>
+          </CardTitle>
           <UButton
             v-if="result" label="Last result" color="neutral" variant="ghost" size="sm"
             trailing-icon="i-lucide-arrow-down" @click="showResult"
@@ -227,8 +227,8 @@ function duration(r: Result) {
       <div v-if="!state" class="grid gap-2 sm:grid-cols-2">
         <USkeleton v-for="n in 6" :key="n" class="h-12" />
       </div>
-      <UEmpty v-else-if="!zones.length" icon="i-lucide-scan-line" title="No zones reported" variant="naked" />
-      <UEmpty v-else-if="!choices.length" icon="i-lucide-search" title="No matching zones" variant="naked" />
+      <UEmpty v-else-if="!zones.length" :icon="viewFor('zones').icon" title="No zones reported" variant="naked" />
+      <UEmpty v-else-if="!choices.length" icon="i-lucide-search-x" title="No matching zones" variant="naked" />
       <UCheckboxGroup
         v-else v-model="selected" aria-label="Zones to walk" :items="choices" :disabled="!live || checking"
         variant="card" :ui="{
@@ -250,9 +250,9 @@ function duration(r: Result) {
       <template #header>
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <h2 class="font-semibold text-highlighted tabular-nums">
+            <CardTitle icon="i-lucide-footprints" class="tabular-nums">
               <span role="status">{{ done }} of {{ selection.length }} {{ selection.length === 1 ? 'zone' : 'zones' }}</span>
-            </h2>
+            </CardTitle>
             <p class="mt-1 flex items-center gap-2 text-sm text-muted tabular-nums">
               <UBadge :color="live ? 'success' : 'warning'" variant="subtle" :label="live ? 'Listening' : 'Reconnecting'" />
               {{ elapsed }}
@@ -300,9 +300,9 @@ function duration(r: Result) {
     >
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="font-semibold text-highlighted">
+          <CardTitle icon="i-lucide-footprints">
             Walk test result
-          </h2>
+          </CardTitle>
           <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-printer" :label="missedOnly ? 'Print all' : 'Print'" class="print:hidden" @click="printResult" />
         </div>
         <p class="mt-1 text-xs text-muted">

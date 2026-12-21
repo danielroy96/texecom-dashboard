@@ -540,7 +540,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
       <span v-if="readNote && !ticked.length" class="hidden text-xs text-muted whitespace-nowrap @lg/panel:inline" role="status">{{ readNote }}</span>
       <template v-if="ticked.length">
         <UButton v-if="ticked.length > 1" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
-        <UButton color="neutral" variant="ghost" label="Clear" @click="rowSelection = {}" />
+        <UButton color="neutral" variant="ghost" icon="i-lucide-x" label="Clear" @click="rowSelection = {}" />
       </template>
       <UButton v-else-if="free" icon="i-lucide-plus" :aria-label="view.add" @click="selected = free">
         <span class="@md/panel:hidden">Add</span>
@@ -559,7 +559,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
 
     <div v-if="drafts.length && resource" class="flex flex-wrap gap-2">
       <UButton
-        v-for="draft in drafts" :key="draft.number" variant="subtle"
+        v-for="draft in drafts" :key="draft.number" variant="subtle" icon="i-lucide-pencil"
         :label="`Continue ${itemTitle(resource, draft.number, effective(resource.key, draft))}`" @click="selected = draft"
       />
     </div>
@@ -569,7 +569,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         v-if="unconfirmed"
         color="neutral"
         variant="subtle"
-        icon="i-lucide-flask-conical"
+        icon="i-lucide-lock"
         title="Read only"
         description="These settings were identified using the installation manual. Changes haven’t been verified at the keypad yet."
       />
@@ -586,13 +586,13 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         v-else-if="unchecked"
         color="neutral"
         variant="subtle"
-        icon="i-lucide-flask-conical"
+        icon="i-lucide-circle-help"
         title="Not checked on this model"
         description="Settings marked so were placed on this model from Wintex's own tables, not checked on one by changing them at the keypad. They're read-only unless the alarm service is set to allow changing unchecked settings."
       />
 
       <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
-      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" :title="items.length ? 'Couldn\'t read the panel again: showing the last read' : 'Couldn\'t read the panel'" :description="error" />
+      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :title="items.length ? 'Couldn\'t read the panel again: showing the last read' : 'Couldn\'t read the panel'" :description="error" />
 
       <UCard v-if="single" class="max-w-3xl">
         <div v-if="!items[0]">
@@ -601,7 +601,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
           </div>
           <UEmpty
             v-else
-            icon="i-lucide-hourglass"
+            :icon="panelBusy.busy.value ? 'i-lucide-hourglass' : 'i-lucide-circle-x'"
             :description="panelBusy.busy.value ? 'Waiting for the panel…' : 'Nothing to show until the panel can be read.'"
             variant="naked"
           />
@@ -646,9 +646,9 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         >
           <template #empty>
             <UEmpty
-              :icon="error ? 'i-lucide-circle-x' : panelBusy.busy.value ? 'i-lucide-hourglass' : 'i-lucide-inbox'"
+              :icon="panelBusy.busy.value ? 'i-lucide-hourglass' : error ? 'i-lucide-circle-x' : search ? 'i-lucide-search-x' : view.icon"
               :title="loading ? 'Reading the panel…' : panelBusy.busy.value ? 'Waiting for the panel…' : error ? 'Nothing to show until the panel can be read' : search ? `No ${noun} match “${search}”` : view.empty && onlyInUse ? view.empty : `No ${noun}`"
-              :actions="view.inUse && onlyInUse && !search && !loading ? [{ label: 'Show all', color: 'neutral', variant: 'outline', onClick: () => { onlyInUse = false } }] : undefined"
+              :actions="view.inUse && onlyInUse && !search && !loading ? [{ label: 'Show all', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: () => { onlyInUse = false } }] : undefined"
               variant="naked"
             />
           </template>
@@ -675,7 +675,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         <template #body>
           <UTabs
             v-if="selected && resource.key === 'areas' && hasAreaOptions"
-            :items="[{ label: 'Area', slot: 'area' as const }, { label: 'Area options', slot: 'options' as const }]"
+            :items="[{ label: 'Area', icon: view.icon, slot: 'area' as const }, { label: 'Area options', icon: viewFor('area_options').icon, slot: 'options' as const }]"
             variant="link"
           >
             <template #area>

@@ -93,7 +93,7 @@ async function undoGroup() {
         ? 'The alarm is armed. Disarm it, then try again.'
         : `${explainError(err)} What's left can be undone one by one.`,
       color: 'error',
-      icon: 'i-lucide-triangle-alert',
+      icon: 'i-lucide-circle-x',
     })
   }
   finally {
@@ -178,7 +178,7 @@ async function undo() {
         ? 'The alarm is armed. Disarm it, then try again.'
         : explainError(err, { changed_since: 'The panel has changed since that write, so putting it back would overwrite something newer.' }),
       color: 'error',
-      icon: 'i-lucide-triangle-alert',
+      icon: 'i-lucide-circle-x',
     })
   }
   finally {
@@ -359,7 +359,7 @@ async function exportWintex() {
       title: 'Not downloaded',
       description: (err as Error).message,
       color: 'error',
-      icon: 'i-lucide-triangle-alert',
+      icon: 'i-lucide-circle-x',
     })
   }
   finally {
@@ -398,14 +398,14 @@ async function exportWintex() {
       description="The alarm service isn't set up to keep history, so there's no event log archive, settings snapshots or record of changes."
     />
     <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
-    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the history" :description="error" />
+    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't read the history" :description="error" />
 
     <div v-if="info?.history !== false" class="grid gap-4 @min-[46rem]/panel:grid-cols-3">
       <UCard :ui="{ body: 'p-2 sm:p-2' }">
         <template #header>
-          <h2 class="font-semibold text-highlighted">
+          <CardTitle icon="i-lucide-camera">
             Snapshots
-          </h2>
+          </CardTitle>
         </template>
         <div v-if="loading && !snapshots.length" class="space-y-2 p-2">
           <USkeleton v-for="n in 3" :key="n" class="h-10" />
@@ -433,14 +433,14 @@ async function exportWintex() {
         <UCard v-if="selected !== null">
           <template #header>
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="font-semibold text-highlighted">
+              <CardTitle icon="i-lucide-git-compare">
                 <template v-if="previous">
                   What changed since {{ when(previous.taken) }}
                 </template>
                 <template v-else>
                   The first snapshot
                 </template>
-              </h2>
+              </CardTitle>
               <div class="flex flex-wrap gap-2 *:grow *:justify-center">
                 <UTooltip text="Compare this snapshot with the panel, and choose what to put back">
                   <UButton
@@ -501,9 +501,9 @@ async function exportWintex() {
 
     <UCard v-if="info?.history !== false && writes.length">
       <template #header>
-        <h2 class="font-semibold text-highlighted">
+        <CardTitle icon="i-lucide-send">
           Changes sent from the app
-        </h2>
+        </CardTitle>
         <p class="mt-1 text-sm text-muted">
           Every change, newest first, with what it replaced. Undo puts the old value back, but only if nothing has changed it since.
         </p>

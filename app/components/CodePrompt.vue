@@ -57,7 +57,7 @@ async function submit() {
           <CodeInput v-model="code" :disabled="busy || !!unavailable || !live" autofocus />
         </UFormField>
         <UAlert
-          v-if="!busy && (!live || unavailable)" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+          v-if="!busy && (!live || unavailable)" color="warning" variant="subtle" :icon="live ? 'i-lucide-triangle-alert' : 'i-lucide-unplug'"
           :title="!live ? 'Waiting for current panel status' : unavailable"
         />
         <UAlert v-else-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :description="error" />

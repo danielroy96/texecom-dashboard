@@ -45,8 +45,8 @@ function toggle(f: Field, value: boolean) {
 </script>
 
 <template>
-  <UEmpty v-if="!resource" icon="i-lucide-sliders-horizontal" title="The panel's Area options aren't known for this model" variant="naked" />
-  <UAlert v-else-if="error && !item" color="error" variant="subtle" icon="i-lucide-triangle-alert" title="Couldn't read the area options" :description="error" />
+  <UEmpty v-if="!resource" :icon="viewFor('area_options').icon" title="The panel's Area options aren't known for this model" variant="naked" />
+  <UAlert v-else-if="error && !item" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't read the area options" :description="error" />
   <div v-else-if="!item" class="space-y-4">
     <USkeleton v-for="n in 5" :key="n" class="h-10" />
   </div>

@@ -93,6 +93,6 @@ function undo() {
         />
       </div>
     </section>
-    <UEmpty v-if="!fields.length" title="No shared editable settings" />
+    <UEmpty v-if="!fields.length" icon="i-lucide-settings" title="No shared editable settings" />
   </div>
 </template>
