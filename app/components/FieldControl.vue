@@ -65,14 +65,10 @@ const chosenHelp = computed(() => !props.mixed && props.field.kind === 'enum'
 // while the panel uses global ones), or one of the same item (an area's exit delay unless it
 // arms by Timed exit or Deferred).
 const unused = computed(() => {
-  const w = props.field.used_when
-  if (w && props.values) {
-    const now = props.values[w.field]
-    if (now !== undefined && !w.in.some(v => sameValue(v, now))) {
-      const other = resourceOf(props.field)?.fields.find(f => f.key === w.field)
-      if (other)
-        return { text: `Not used now: ${other.label} is ${formatValue(other, now)}.` }
-    }
+  if (props.field.used_when && props.values) {
+    const other = inactiveBecause(props.field, props.values, resourceOf(props.field)?.fields ?? [])
+    if (other)
+      return { text: `Not used now. ${other.label} is set to “${formatValue(other, props.values[other.key])}”.` }
   }
   const u = props.field.used_if
   if (!u)

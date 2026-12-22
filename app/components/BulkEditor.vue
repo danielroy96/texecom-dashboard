@@ -6,8 +6,17 @@ const { stage, effective } = useChanges()
 const records = computed(() => props.items.map(i => effective(props.resource.key, i)))
 // Keep the effective draft at entry. Undo must also preserve edits made before opening.
 const initial = records.value
-const fields = computed(() => props.resource.fields.filter(f => f.writable && f.kind !== 'text' && f.kind !== 'secret' && !f.detail
+const showStored = ref(false)
+const editable = computed(() => props.resource.fields.filter(f => f.writable && f.kind !== 'text' && f.kind !== 'secret' && !f.detail
   && records.value.every(v => applies(f, v))))
+// Editing a shared field affects all selected ARCs, even if only
+// some protocols use it. Keep changes visible after a protocol change.
+const inactive = computed(() => new Map(props.resource.key === 'arcs'
+  ? editable.value.map(f => [f.key, records.value.filter(v => inactiveBecause(f, v, props.resource.fields)).length] as const)
+  : []))
+const stored = computed(() => editable.value.filter(f => inactive.value.get(f.key) === records.value.length))
+const fields = computed(() => editable.value.filter(f => showStored.value || !stored.value.includes(f)
+  || props.items.some((item, i) => !sameValue(item.values[f.key], records.value[i]?.[f.key]))))
 const changed = computed(() => initial.some((v, i) => props.resource.fields.some(f => !sameValue(v[f.key], records.value[i]?.[f.key]))))
 function differs(f: Field) {
   return records.value.some(v => !sameValue(v[f.key], records.value[0]?.[f.key]))
@@ -72,6 +81,9 @@ function undo() {
         {{ group.name }}
       </h3>
       <div v-for="field in group.fields" :key="field.key">
+        <p v-if="inactive.get(field.key)" class="mb-1 text-xs text-muted">
+          Inactive on {{ inactive.get(field.key) }} of {{ items.length }} ARCs. Editing this setting changes it on all selected ARCs.
+        </p>
         <fieldset v-if="field.kind === 'bitmask'">
           <legend class="text-sm font-medium">
             {{ field.label }}
@@ -90,6 +102,11 @@ function undo() {
         <FieldControl
           v-else :field="field" :value="records[0]?.[field.key]" :mixed="differs(field)" :original="records[0]?.[field.key]" :times-near="Number(initial[0]?.[field.key])"
           @change="v => set(field, () => v)"
+        />
+        <USwitch
+          v-if="field.key === 'protocol' && stored.length" v-model="showStored" class="mt-4"
+          :label="`Show inactive settings (${stored.length})`"
+          description="These settings are inactive on every selected ARC. Changes stay visible."
         />
       </div>
     </section>

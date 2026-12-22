@@ -26,6 +26,8 @@ const explained = computed(() => items.value.some(o => o.description))
 // Keep area letters together. Longer choices need a consistent reading order
 // even when the names of individual areas or keypads take more than one line.
 const layout = computed(() => {
+  if (/^(?:reporting_|restoring_|open_close$)/.test(props.field.key))
+    return 'grid grid-cols-2 @min-[29rem]/editor:grid-cols-4 gap-x-2 gap-y-2'
   if (items.value.every(o => o.label.length <= 2))
     return 'flex flex-wrap gap-x-4 gap-y-2'
   if (props.field.key.endsWith('_days'))

@@ -28,9 +28,13 @@ const title = computed(() => itemTitle(props.resource, props.item.number, props.
 // Copying only helps when there's another one to paste onto.
 const anyWritable = computed(() => !props.only && props.resource.count > 1 && props.resource.fields.some(f => f.writable && f.kind !== 'text'))
 
+const arc = computed(() => props.resource.key === 'arcs')
+const copyNote = computed(() => arc.value
+  ? 'Includes stored options for other protocols. Phone numbers, account number and client ID are excluded.'
+  : 'Names aren\'t copied.')
 function doCopy() {
   copy(props.resource, props.item, title.value)
-  toast.add({ title: `Copied ${title.value}'s settings`, description: 'Open another one and paste them. Names aren\'t copied.', icon: 'i-lucide-copy' })
+  toast.add({ title: `Copied ${title.value}'s settings`, description: copyNote.value, icon: 'i-lucide-copy' })
 }
 
 function doPaste() {
@@ -57,7 +61,15 @@ const staged = computed(() => effective(props.resource.key, props.item))
 // A user's code has its own control (UserCode, in the code's place), which stays current after a
 // change.
 const isUserCode = (f: Field) => props.resource.key === 'users' && f.key === 'code'
+// An ARC keeps settings for several protocols. Hide only inactive,
+// unchanged fields, never a search result or a draft awaiting review.
+const showStored = ref(false)
+watch(() => props.item.number, () => showStored.value = false)
+const inactive = computed(() => arc.value && !props.filter && !changedOnly.value
+  ? props.resource.fields.filter(f => inactiveBecause(f, staged.value, props.resource.fields))
+  : [])
 const shownFields = computed(() => props.resource.fields
+  .filter(f => showStored.value || !inactive.value.includes(f) || !sameValue(staged.value[f.key], props.item.values[f.key]))
   .filter(f => !props.only || props.only.includes(f.section ?? ''))
   .filter(f => applies(f, staged.value) && (exact.value
     ? exact.value === f.key
@@ -148,24 +160,23 @@ function applyPreset(name: string | undefined) {
         </JumpMenu>
       </template>
       <div v-if="anyWritable" class="ms-auto flex max-w-full flex-wrap justify-end gap-2">
-        <UTooltip text="Copy settings to another item. Names aren't copied.">
+        <UTooltip :text="`Copy settings to another item. ${copyNote}`">
           <UButton
             size="sm" color="neutral" variant="outline" icon="i-lucide-copy"
             label="Copy settings" aria-label="Copy settings" :ui="{ label: showChangedOnly ? 'hidden @sm/editor:inline' : '' }"
             @click="doCopy"
           />
         </UTooltip>
-        <UTooltip v-if="canPaste(resource, item)" text="Review the copied settings before staging them">
-          <UButton
-            size="sm" color="neutral" variant="outline" icon="i-lucide-clipboard-paste"
-            class="min-w-0 max-w-full" :ui="{ label: 'text-start whitespace-normal wrap-anywhere' }"
-            :label="`Paste from ${clipboard?.title}`"
-            @click="previewOpen = true"
-          />
-        </UTooltip>
+        <UButton
+          v-if="canPaste(resource, item)" aria-haspopup="dialog"
+          size="sm" color="neutral" variant="outline" icon="i-lucide-clipboard-paste"
+          class="min-w-0 max-w-full" :ui="{ label: 'text-start whitespace-normal wrap-anywhere' }"
+          :label="`Paste from ${clipboard?.title}`"
+          @click="previewOpen = true"
+        />
       </div>
     </div>
-    <UModal v-model:open="previewOpen" :title="`Paste settings into ${title}`" description="Includes all applicable copied settings, even when a filter is active.">
+    <UModal v-model:open="previewOpen" :title="`Paste settings into ${title}`" :description="arc ? copyNote : 'Includes all applicable copied settings, even when a filter is active.'">
       <template #body>
         <DiffList v-if="plan.length" :groups="[{ key: 'preview', title, rows: plan.map(p => ({ label: fieldLabel(p.field), before: formatValue(p.field, p.before), after: formatValue(p.field, p.value), risk: p.field.risk })) }]" before-label="Current draft" after-label="After paste" />
         <p v-else>
@@ -212,6 +223,16 @@ function applyPreset(name: string | undefined) {
             :show-status="mixed"
             :hide-ref="!hideSection && !!block.group.ref && (groups.length > 1 || !!only)"
             @change="v => stage(resource, item, title, field.key, v)"
+          />
+          <UAlert
+            v-if="arc && field.key === 'dial_attempts' && staged.protocol && staged.dial_attempts === 0"
+            color="warning" variant="subtle" icon="i-lucide-phone-off" title="Dialling disabled"
+            description="With zero attempts the panel will not dial this ARC."
+          />
+          <USwitch
+            v-if="field.key === 'protocol' && inactive.length" v-model="showStored"
+            :label="`Show inactive settings (${inactive.length})`"
+            description="Edited settings stay visible when you switch protocols."
           />
         </template>
       </section>

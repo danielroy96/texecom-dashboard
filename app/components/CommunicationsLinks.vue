@@ -1,32 +1,5 @@
 <script setup lang="ts">
-// Always make the reporting setup reachable, including before the first
-// ARC has been configured and its pages appear in the sidebar.
-const { schema } = usePanel()
-const route = useRoute()
-const links = computed(() => {
-  const resources = schema.value?.resources ?? []
-  const pages = [
-    'arcs',
-    'comms',
-    'zone_reports',
-    'event_reports',
-  ].flatMap((key) => {
-    const resource = resources.find(r => r.key === key)
-    return resource
-      ? [
-          {
-            label: resourceLabel(resource),
-            icon: viewFor(key).icon,
-            to: `/settings/${key}`,
-          },
-        ]
-      : []
-  })
-  const reporting = TOPICS.reporting
-  if (reporting?.parts.some(p => resources.some(r => r.key === p.resource)))
-    pages.push({ label: reporting.label, icon: reporting.icon, to: '/settings/topic/reporting' })
-  return pages.filter(p => p.to !== route.path)
-})
+const links = useCommunicationsLinks()
 const main = computed(() => links.value.filter(p => !p.to.endsWith('_reports')))
 const codes = computed(() => links.value.filter(p => p.to.endsWith('_reports')))
 // The report code pages share one menu in the two-column mobile layout.

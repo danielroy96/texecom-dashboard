@@ -1,6 +1,6 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, eventText, fieldLabel, formatDrift, formatTime, helpParts, jammingEvent, logResultCount, matches, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneLiveBadge, zoneSettings } from '~/utils/format'
+import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, eventText, fieldLabel, formatDrift, formatTime, helpParts, inactiveBecause, jammingEvent, logResultCount, matches, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneLiveBadge, zoneSettings } from '~/utils/format'
 
 describe('keypad event text', () => {
   it('distinguishes alarms from restorals and avoids repeating group words', () => {
@@ -389,6 +389,35 @@ describe('namesFirst', () => {
   })
   it('leaves the order alone with nothing typed', () => {
     expect(namesFirst(' ', items)).toBe(items)
+  })
+})
+
+describe('stored ARC settings', () => {
+  const protocol = {
+    key: 'protocol',
+    options: [
+      { value: 0, label: 'Disabled' },
+      { value: 1, label: 'Fast Format' },
+      { value: 2, label: 'Contact ID' },
+    ],
+  } as Field
+  const channel = {
+    key: 'open_close',
+    used_when: {
+      field: 'protocol',
+      in: [1],
+    },
+  } as Field
+  it('shows which protocol leaves a stored field inactive', () => {
+    expect(inactiveBecause(channel, { protocol: 0 }, [protocol])).toBe(protocol)
+    expect(inactiveBecause(channel, { protocol: 1 }, [protocol])).toBeUndefined()
+    expect(inactiveBecause(channel, { protocol: 2 }, [protocol])).toBe(protocol)
+  })
+  it('keeps settings in view on older services or unfamiliar firmware', () => {
+    expect(inactiveBecause(channel, {}, [protocol])).toBeUndefined()
+    expect(inactiveBecause(channel, { protocol: 9 }, [protocol])).toBeUndefined()
+    expect(inactiveBecause(channel, { protocol: 2 }, [])).toBeUndefined()
+    expect(inactiveBecause({ ...channel, used_when: undefined }, { protocol: 2 }, [protocol])).toBeUndefined()
   })
 })
 

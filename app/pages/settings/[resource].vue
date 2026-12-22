@@ -68,8 +68,31 @@ const findSetting = useSettingFilter()
 const targetField = computed(() => findSetting.value && !single.value && findSetting.value === route.query.find
   ? resource.value?.fields.find(field => field.key === route.query.field)
   : undefined)
-const tableFields = computed(() => settingColumns(view.value.columns, targetField.value))
-const targetKey = computed(() => targetField.value?.key)
+// Searching a stored number on a phone can match a column that is
+// normally hidden. Show the match beside the ARC until the search clears.
+const featured = computed(() => {
+  if (targetField.value || resource.value?.key !== 'arcs' || search.value.trim().length < 3)
+    return targetField.value
+  const query = search.value.trim().toLowerCase()
+  return resource.value.fields.find(f => ['primary_number', 'secondary_number'].includes(f.key)
+    && items.value.some(i => String(current('arcs', i, f.key) ?? '').toLowerCase().includes(query)))
+})
+const tableFields = computed(() => settingColumns(view.value.columns, featured.value))
+const targetKey = computed(() => featured.value?.key)
+// With every ARC disabled the empty list has no useful columns to
+// configure or search. A field link should still reveal all five slots.
+const arcStart = computed(() => resource.value?.key === 'arcs' && onlyInUse.value && !findSetting.value
+  && !search.value && !ticked.value.length && !drafts.value.length && items.value.length > 0
+  && items.value.every(i => i.values.protocol === 0))
+watch(targetField, (field) => {
+  if (field && resource.value?.key === 'arcs')
+    onlyInUse.value = false
+}, { immediate: true })
+async function showAllArcs() {
+  onlyInUse.value = false
+  await nextTick()
+  table.value?.$el.focus()
+}
 // When nothing on the page has been checked against the panel, say so once (it's read-only).
 const unconfirmed = computed(() => !!resource.value && resource.value.fields.every(f => f.status === 'inferred'))
 // On firmware the map wasn't made for, nothing can be changed; on a model it was placed on from
@@ -96,6 +119,7 @@ const error = computed(() => readError.value && !panelBusy.busy.value
 const NARROW_HIDDEN: Record<string, string[]> = {
   zones: ['wiring', 'chime'],
   users: ['keyfob'],
+  arcs: ['secondary_number', 'dial_attempts', 'report_areas'],
 }
 // The sidebar can take up more room than two columns. Measure the scrolling
 // viewport so its collapse button and browser resizing give the same defaults.
@@ -112,6 +136,7 @@ watch(() => resource.value?.key, () => {
 watch([
   () => resource.value?.key,
   compact,
+  phone,
   userColumns,
   targetKey,
 ], ([key]) => {
@@ -119,6 +144,9 @@ watch([
   columnVisibility.value = {
     ...(narrow
       ? Object.fromEntries((NARROW_HIDDEN[key ?? ''] ?? []).map(k => [k, false]))
+      : {}),
+    ...(key === 'arcs'
+      ? { reports: false, primary_number: !phone.value }
       : {}),
     ...userColumns.value,
     ...(targetKey.value
@@ -136,6 +164,7 @@ watch(() => resource.value?.key, () => {
   selected.value = null
   rowSelection.value = {}
   search.value = ''
+  onlyInUse.value = !(resource.value?.key === 'arcs' && targetKey.value)
 })
 
 watch([search, onlyInUse, resource, targetKey], () => table.value?.$el.scrollTo(0, 0))
@@ -295,9 +324,34 @@ const columns = computed<TableColumn<Item>[]>(() => {
       const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
       if ((f!.key === 'function' || (r.key === 'users' && f!.key === 'type')) && find(r.key, row.original.number))
         return `${shownValue} (on panel)`
+      const stored = r.key === 'arcs' && inactiveBecause(f!, effective(r.key, row.original), r.fields)
+      if (stored && !staged && f!.key !== targetKey.value) {
+        const saved = current(r.key, row.original, f!.key)
+        if (!saved || (Array.isArray(saved) && !saved.length)) {
+          return h('span', { class: 'text-dimmed' }, [
+            h('span', { class: 'sr-only' }, 'Inactive'),
+            '—',
+          ])
+        }
+      }
+      const display = r.key === 'arcs' && f!.key === 'protocol'
+        ? h(UBadge, {
+            label: shownValue,
+            color: current(r.key, row.original, f!.key) === 0
+              ? 'neutral'
+              : 'primary',
+            variant: 'subtle',
+            class: 'max-w-full whitespace-normal',
+          })
+        : stored
+          ? h('span', { class: 'text-muted' }, [
+              shownValue,
+              h('span', { class: 'block text-xs' }, 'Stored · inactive'),
+            ])
+          : shownValue
       return staged
         ? h('span', { class: 'inline-flex flex-wrap items-center gap-1.5' }, [
-            shownValue,
+            display,
             h(UBadge, {
               color: 'warning',
               variant: 'subtle',
@@ -305,13 +359,13 @@ const columns = computed<TableColumn<Item>[]>(() => {
               label: 'Changed',
             }),
           ])
-        : shownValue
+        : display
     },
     meta: {
       class: {
         td: f!.key === 'name'
           ? 'max-w-64 whitespace-normal wrap-break-word text-highlighted'
-          : f!.key === targetKey.value
+          : f!.key === targetKey.value || r.key === 'arcs'
             ? 'max-w-64 whitespace-normal wrap-anywhere @max-[23rem]/table:max-w-32'
             : '',
       },
@@ -429,7 +483,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
       enableHiding: false,
       cell: ({ row }: { row: any }) => row.getIsGrouped()
         ? ''
-        : find(r.key, row.original.number)
+        : find(r.key, row.original.number) && !(phone.value && r.key === 'arcs' && find(r.key, row.original.number)?.after.protocol !== undefined)
           ? h(UBadge, { label: 'Pending', color: 'warning', variant: 'subtle' })
           : h(UIcon, { name: 'i-lucide-chevron-right', class: 'block size-4 text-dimmed' }),
       meta: {
@@ -453,6 +507,7 @@ const columnItems = computed(() => tableFields.value
     onSelect: (e: Event) => e.preventDefault(),
   })))
 
+const related = useCommunicationsLinks()
 // A second menu beside this one can fall outside the screen on a phone.
 const moreItems = computed(() => [
   [
@@ -470,6 +525,14 @@ const moreItems = computed(() => [
     { label: 'Columns', type: 'label' as const },
     ...columnItems.value,
   ],
+  ...(resource.value?.key === 'arcs' && related.value.length
+    ? [
+        [
+          { label: 'Related settings', type: 'label' as const },
+          ...related.value,
+        ],
+      ]
+    : []),
 ])
 
 const editorOpen = computed({
@@ -534,7 +597,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
     :icon="view.icon"
     :description="findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
   >
-    <template v-if="resource" #filters>
+    <template v-if="resource && !arcStart" #filters>
       <FilterInput v-if="single" v-model="findSetting" label="Find a setting" />
       <template v-else>
         <FilterInput v-model="search" :label="searchLabel" :placeholder="tableWidth < 600 ? 'Search' : searchLabel" class="basis-28" />
@@ -549,7 +612,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
             <UButton icon="i-lucide-x" size="xs" color="primary" variant="link" class="-my-1 p-0" aria-label="Show every setting" @click="clearFind" />
           </template>
         </UBadge>
-        <USwitch v-if="view.inUse" v-model="onlyInUse" :label="view.inUseLabel" class="shrink-0" />
+        <USwitch v-if="view.inUse" v-model="onlyInUse" :label="view.inUseLabel" class="shrink-0" :class="{ '@max-[26rem]/panel:order-last @max-[26rem]/panel:basis-full': resource.key === 'arcs' }" />
       </template>
     </template>
     <template v-if="resource" #actions>
@@ -558,22 +621,22 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         <UButton v-if="ticked.length > 1" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
         <UButton color="neutral" variant="ghost" icon="i-lucide-x" label="Clear" @click="rowSelection = {}" />
       </template>
-      <UButton v-else-if="free" icon="i-lucide-plus" :aria-label="view.add" @click="selected = free">
-        <span class="@md/panel:hidden">Add</span>
+      <UButton v-else-if="free && !arcStart && !findSetting" icon="i-lucide-plus" :aria-label="view.add" @click="selected = free">
+        <span class="@md/panel:hidden">{{ resource.key === 'arcs' ? 'Set up' : 'Add' }}</span>
         <span class="hidden @md/panel:inline">{{ view.add }}</span>
       </UButton>
-      <UDropdownMenu v-if="compact && !single && columnItems.length" :items="moreItems" :modal="false" :content="{ align: 'end' }" :ui="{ content: 'min-w-44', item: 'py-2' }">
+      <UDropdownMenu v-if="!arcStart && compact && !single && columnItems.length" :items="moreItems" :modal="false" :content="{ align: 'end' }" :ui="{ content: 'min-w-44', item: 'py-2' }">
         <UButton color="neutral" variant="outline" icon="i-lucide-ellipsis" label="More" aria-label="More table actions" class="@max-md/panel:px-1.5" :ui="{ label: 'hidden @md/panel:inline' }" />
       </UDropdownMenu>
       <template v-else>
-        <UDropdownMenu v-if="!single && columnItems.length" :items="columnItems" :modal="false" :content="{ align: 'end' }">
+        <UDropdownMenu v-if="!arcStart && !single && columnItems.length" :items="columnItems" :modal="false" :content="{ align: 'end' }">
           <UButton color="neutral" variant="outline" icon="i-lucide-columns-3" label="Columns" />
         </UDropdownMenu>
         <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read these settings from the panel" :loading="loading" @click="readAgain" />
       </template>
     </template>
 
-    <div v-if="drafts.length && resource" class="flex flex-wrap gap-2">
+    <div v-if="drafts.length && resource && (resource.key !== 'arcs' || search)" class="flex flex-wrap gap-2">
       <UButton
         v-for="draft in drafts" :key="draft.number" variant="subtle" icon="i-lucide-pencil"
         :label="`Continue ${itemTitle(resource, draft.number, effective(resource.key, draft))}`" @click="selected = draft"
@@ -610,7 +673,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
       <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :title="items.length ? 'Couldn\'t read the panel again: showing the last read' : 'Couldn\'t read the panel'" :description="error" />
 
-      <CommunicationsLinks v-if="resource.key === 'comms' && !findSetting" />
+      <CommunicationsLinks v-if="(resource.key === 'comms' || (resource.key === 'arcs' && (arcStart || !compact))) && !findSetting" />
       <UCard v-if="single" class="max-w-3xl">
         <div v-if="!items[0]">
           <div v-if="loading" class="space-y-6">
@@ -627,6 +690,17 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         <ItemEditor v-else :resource="resource" :item="items[0]" :filter="findSetting" @clear="clearFind" />
       </UCard>
 
+      <UEmpty
+        v-else-if="arcStart"
+        :icon="view.icon" :title="view.empty"
+        :description="`All ${items.length} ARC protocols are disabled. You can still view the stored settings.`"
+        class="shrink-0"
+      >
+        <template #actions>
+          <UButton v-if="free" icon="i-lucide-plus" :label="`Set up ARC ${free.number}`" @click="selected = free" />
+          <UButton icon="i-lucide-eye" label="Show all ARCs" color="neutral" variant="outline" @click="showAllArcs" />
+        </template>
+      </UEmpty>
       <UCard v-else :ui="listTableCardUI">
         <UTable
           ref="table"

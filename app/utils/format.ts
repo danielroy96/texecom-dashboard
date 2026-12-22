@@ -145,6 +145,24 @@ export function applies(field: Field, values: Values) {
   return !field.when || values[field.when.field] === field.when.equals
 }
 
+/**
+ * A setting the panel stores but doesn't currently use. This is guidance
+ * only. Missing metadata and unknown protocol values must keep every field
+ * accessible, as must a staged edit when its controlling value changes.
+ */
+export function inactiveBecause(field: Field, values: Values, fields: Field[]) {
+  const condition = field.used_when
+  if (!condition)
+    return
+  const value = values[condition.field]
+  if (value == null || condition.in.some(v => sameValue(v, value)))
+    return
+  const other = fields.find(f => f.key === condition.field)
+  if (other?.options?.length && !other.options.some(o => o.value === value))
+    return
+  return other
+}
+
 /** Whether a "wireless" item has a device. Deleting one clears its type but can leave its ID. */
 export function wirelessLearned(values: Values) {
   return !!values.device_id && values.device_type !== null
@@ -579,13 +597,18 @@ export const VIEWS: Record<string, ResourceView> = {
   arcs: {
     group: 'Communications',
     icon: 'i-lucide-headset',
-    description: 'The alarm receiving centres (ARCs) the panel reports to: numbers, protocol and what each is sent. Only used with a communicator fitted.',
+    description: 'Choose how each alarm receiving centre (ARC) receives reports. Reporting requires a communicator.',
     columns: [
       ['protocol', 'Protocol'],
       ['primary_number', 'Primary number'],
+      ['secondary_number', 'Secondary number'],
+      ['dial_attempts', 'Attempts'],
+      ['report_areas', 'Report areas'],
+      ['reports', 'Reports'],
     ],
     inUse: v => v.protocol !== 0,
-    inUseLabel: 'Set up',
+    inUseLabel: 'Configured only',
+    add: 'Set up ARC',
     empty: 'No alarm receiving centres configured',
     title: n => `ARC ${n}`,
   },
