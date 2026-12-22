@@ -170,7 +170,11 @@ const { width } = useElementSize(() => table.value?.$el)
 // Changing columns can change row heights. Let the resize observer finish first.
 const tableWidth = refDebounced(width, 30)
 const phone = computed(() => tableWidth.value < 440)
-const compact = computed(() => tableWidth.value < 780)
+// Wiring and Chime add two sortable headers alongside the live status.
+// Preserve explicit column choices as the sidebar or viewport changes.
+const compact = computed(() => tableWidth.value < (resource.value?.key === 'zones'
+  ? 832
+  : 780))
 const bank = ref('*')
 const userColumns = ref<Record<string, boolean>>({})
 const columnVisibility = ref<Record<string, boolean>>({})
@@ -210,7 +214,7 @@ watch([
 // item name. Hidden accessors still let the narrow view sort by a code.
 const summaryWidth: Record<string, number> = {
   zones: 660,
-  areas: 620,
+  areas: 660,
   suites: 490,
   users: 680,
   outputs: 560,
@@ -260,6 +264,12 @@ watch(settingSort, (options) => {
 // code so the longest headings still fit. Very small screens always stack.
 const stackCodes = computed(() => reports.value && tableWidth.value < Math.max(460, 194 + 134 * codeColumns.value.length))
 const stacked = computed(() => stackCodes.value || stackSettings.value)
+// Leave the pinned offsets alone. Save space between the other columns
+// before switching to the stacked view. A pending badge must fit too.
+const tightTable = computed(() => hasSummary.value && !stacked.value && tableWidth.value < 912)
+const cellPadding = computed(() => tightTable.value
+  ? 'not-data-[pinned=left]:px-2'
+  : 'not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2')
 const tableVisibility = computed(() => stackSettings.value
   ? {
       ...Object.fromEntries(tableFields.value.map(([key]) => [key, false])),
@@ -581,8 +591,8 @@ const columns = computed<TableColumn<Item>[]>(() => {
     meta: {
       class: {
         td: f!.key === 'name'
-          ? 'max-w-64 whitespace-normal wrap-break-word text-highlighted'
-          : f!.key === targetKey.value || r.key === 'arcs' || deviceKind.value || timers.value || r.key === 'holidays'
+          ? 'max-w-64 whitespace-normal wrap-anywhere text-highlighted'
+          : f!.key === targetKey.value || r.key === 'arcs' || hasSummary.value
             ? 'max-w-64 whitespace-normal wrap-anywhere @max-[23rem]/table:max-w-32'
             : '',
       },
@@ -740,7 +750,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
           return ''
         const draft = find(r.key, row.original.number)
         const marked = stacked.value || (phone.value && r.key === 'arcs' && draft?.after.protocol !== undefined && columnVisibility.value.protocol !== false)
-        if (draft && !marked && hasSummary.value && compact.value) {
+        if (draft && !marked && tightTable.value) {
           return h(UBadge, {
             'icon': 'i-lucide-pencil',
             'aria-label': 'Pending',
@@ -1088,9 +1098,10 @@ const placeholder = computed(() => reports.value
           :ui="{
             tr: 'group/row cursor-pointer data-[selected=true]:bg-elevated',
             tbody: ['[&>tr]:data-[selectable=true]:hover:bg-elevated', bankTableBody],
-            th: ['not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2', stacked && 'py-2 short:py-1.5'],
+            th: [cellPadding, stacked && 'py-2 short:py-1.5'],
             td: [
-              'empty:p-0 not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2 @max-[23rem]/table:last:px-1',
+              cellPadding,
+              'empty:p-0 @max-[23rem]/table:last:px-1',
               '@max-md/table:max-w-44 @max-md/table:whitespace-normal @max-md/table:wrap-break-word',
               resource.names && !stacked && 'max-w-52 whitespace-normal',
               reports && 'align-top py-3 short:py-2',
