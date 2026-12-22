@@ -2,9 +2,26 @@
 import type { LiveEvent } from '~/utils/types'
 import { useLocalStorage } from '@vueuse/core'
 
-const { info, state, recent, streaming } = usePanel()
+const { info, state, recent, streaming, connecting, updatedAt, refreshing, loadError, retry } = usePanel()
 
 const live = useLivePanel()
+const disarmNotice = useDisarmNotice()
+const receiving = computed(() => streaming.value && info.value?.link && state.value?.link)
+const connection = computed(() => {
+  if (live.value)
+    return { label: 'Connected', text: 'Live events update the dashboard between full status readings.', color: 'success' as const }
+  if (connecting.value)
+    return { label: 'Connecting', text: 'Waiting for live events from the alarm service.', color: 'neutral' as const }
+  if (loadError.value)
+    return { label: 'Last known', text: loadError.value, color: 'warning' as const }
+  if (!info.value?.link || !state.value?.link)
+    return { label: 'Offline', text: 'The alarm service has lost its connection to the panel.', color: 'warning' as const }
+  return {
+    label: 'Last known',
+    text: streaming.value ? 'Waiting for a fresh status reading.' : 'Reconnecting to live events.',
+    color: 'warning' as const,
+  }
+})
 const keypadOpen = useLocalStorage('texecom-show-keypad', true)
 // Keep the shortcuts in the Areas header. Detector activity must not move the keypad.
 const zoneLinks = computed(() => Object.entries(state.value?.zones ?? {}).flatMap(([n, z]) => {
@@ -24,9 +41,12 @@ const zoneLinks = computed(() => Object.entries(state.value?.zones ?? {}).flatMa
 
 function showZone() {
   const link = zoneLinks.value[0]
-  if (!link)
-    return
-  const target = document.getElementById(link.target)
+  if (link)
+    jumpTo(link.target)
+}
+
+function jumpTo(id: string) {
+  const target = document.getElementById(id)
   target?.focus({ preventScroll: true })
   target?.scrollIntoView({ block: 'start' })
 }
@@ -38,9 +58,10 @@ const conditions = computed(() => state.value?.conditions)
 function describe(ev: LiveEvent) {
   const zoneName = (n: number) => state.value?.zones[n]?.name ?? `Zone ${n}`
   switch (ev.type) {
-    case 'zone': return `${zoneName(ev.zone)}: ${ev.active
-      ? 'active'
-      : (ev.condition ?? 'clear')}`
+    case 'zone': {
+      const status = zoneLiveBadge({ ...ev, type_name: state.value?.zones[ev.zone]?.type_name ?? '' })
+      return `${zoneName(ev.zone)} · ${status.label}`
+    }
     case 'area': return `Area ${areaLetter(ev.area)}: ${AREA_STATES[ev.state]?.label ?? ev.state}`
     case 'user': return `${ev.name ?? `User ${ev.user}`} by ${ev.method}`
     case 'log': return ev.name
@@ -92,7 +113,7 @@ const events = computed(() => recent.value
     date: formatTime(ev.at, { date: false, seconds: true }),
     icon: (ev.type === 'area' && AREA_STATES[ev.state]?.icon) || EVENT_ICONS[ev.type],
   })))
-const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (conditions.value?.faults.length ?? 0))
+const alertsCard = useTemplateRef('alertsCard')
 </script>
 
 <template>
@@ -100,6 +121,7 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
     <div class="grid gap-4 @min-[46rem]/panel:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
       <template v-if="!state">
         <div class="min-w-0 space-y-4">
+          <span class="sr-only" role="status">Reading panel status…</span>
           <USkeleton class="h-24" />
           <USkeleton class="h-80" />
         </div>
@@ -107,7 +129,7 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
       </template>
       <template v-else>
         <div class="min-w-0 space-y-4">
-          <SystemAlerts />
+          <SystemAlerts id="system-alerts" ref="alertsCard" class="jump-target" tabindex="-1" />
 
           <AreaControls>
             <UButton
@@ -154,30 +176,44 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
         </div>
 
         <div class="min-w-0 space-y-4">
-          <UCard>
+          <UCard as="section" aria-label="Panel">
             <template #header>
-              <CardTitle icon="i-lucide-server">
-                Panel
-              </CardTitle>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle icon="i-lucide-server">
+                  Panel
+                </CardTitle>
+                <StatusDetails title="Panel connection" :color="connection.color" :label="connection.label" :description="connection.text">
+                  <p v-if="updatedAt" class="text-xs text-muted tabular-nums">
+                    Last full update · {{ formatTime(new Date(updatedAt), { seconds: true }) }}
+                  </p>
+                  <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read status again" :loading="refreshing || connecting" @click="retry" />
+                </StatusDetails>
+              </div>
             </template>
             <dl class="space-y-2 text-sm">
               <div class="flex items-center justify-between gap-2">
                 <dt class="text-muted">
                   Model
-                </dt><dd>{{ info?.panel?.model }}</dd>
+                </dt><dd class="text-end wrap-anywhere">
+                  {{ info?.panel?.model || state.panel?.model || 'Unknown' }}
+                </dd>
               </div>
               <div class="flex items-center justify-between gap-2">
                 <dt class="text-muted">
                   Firmware
-                </dt><dd>{{ info?.panel?.firmware }}</dd>
+                </dt><dd class="text-end wrap-anywhere">
+                  {{ info?.panel?.firmware || state.panel?.firmware || 'Unknown' }}
+                </dd>
               </div>
               <div class="flex items-center justify-between gap-2">
                 <dt class="text-muted">
                   Mains
                 </dt>
                 <dd>
-                  <UBadge v-if="conditions?.mains == null" color="neutral" label="Unknown" />
-                  <UBadge v-else :color="conditions?.mains === false ? 'error' : 'success'" variant="subtle" :label="conditions?.mains === false ? 'Off: on battery' : 'On'" />
+                  <UBadge v-if="conditions?.mains === false" color="warning" variant="subtle" label="Off · on battery" />
+                  <UBadge v-else-if="alertsCard?.mainsOff" color="warning" variant="subtle" label="Failure reported" />
+                  <UBadge v-else-if="conditions?.mains == null" color="neutral" variant="subtle" label="Unknown" />
+                  <UBadge v-else color="success" variant="subtle" label="On" />
                 </dd>
               </div>
               <div v-if="state.power" class="flex items-center justify-between gap-2">
@@ -193,7 +229,12 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
                 </dt>
                 <dd>
                   <StatusDetails
-                    v-if="info" title="Settings changes" :color="info.writes ? 'primary' : 'neutral'"
+                    v-if="info?.writes && (!live || disarmNotice)" title="Settings changes" color="neutral"
+                    :label="live ? 'Review only' : 'Waiting'"
+                    :description="live ? `${disarmNotice} You can review changes and send them once all areas are disarmed.` : 'You can prepare changes. Sending them requires current panel status.'"
+                  />
+                  <StatusDetails
+                    v-else-if="info" title="Settings changes" :color="info.writes ? 'primary' : 'neutral'"
                     :label="info.writes ? 'Allowed' : 'Off'"
                     :description="info.writes
                       ? 'You can review changes and send them to the panel.'
@@ -204,24 +245,25 @@ const faultCount = computed(() => (conditions.value?.tampers.length ?? 0) + (con
               </div>
             </dl>
             <PanelClock class="mt-2" />
-            <p v-if="faultCount" class="mt-3 text-sm text-warning">
-              {{ faultCount === 1 ? 'One fault or tamper' : `${faultCount} faults or tampers` }}: see System alerts.
-            </p>
+            <UButton
+              v-if="alertsCard?.anything" color="neutral" variant="outline" size="sm" class="mt-3"
+              icon="i-lucide-triangle-alert" label="View system alerts" aria-controls="system-alerts" @click="jumpTo('system-alerts')"
+            />
           </UCard>
 
           <UCard>
             <template #header>
               <div class="flex items-center justify-between">
                 <CardTitle icon="i-lucide-rss">
-                  Live
+                  Live events
                 </CardTitle>
-                <UBadge :color="live ? 'success' : 'neutral'" variant="subtle" :label="live ? 'Connected' : streaming ? 'Last known' : 'Reconnecting'" />
+                <UBadge v-if="!receiving" color="neutral" variant="subtle" :label="connecting ? 'Connecting' : 'Paused'" />
               </div>
             </template>
             <UEmpty
               v-if="!events.length"
               icon="i-lucide-rss"
-              description="Events appear here as they happen."
+              :description="receiving ? 'Events appear here as they happen.' : 'Events will appear when the panel reconnects.'"
               variant="naked"
               size="sm"
             />

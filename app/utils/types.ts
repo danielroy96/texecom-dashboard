@@ -439,6 +439,8 @@ export interface Clock {
 
 export type PanelEvent
   = | ({ type: 'zone', zone: number, active: boolean } & Omit<Partial<ZoneState>, 'type'>)
+    /** Readings sent independently of activity, including while the panel link is down. */
+    | ({ type: 'status' } & Pick<StateSnapshot, 'link' | 'areas' | 'conditions'>)
     | { type: 'area', area: number, state: string }
     | { type: 'user', user: number, name: string | null, method: string }
     | ({ type: 'log' } & LogEntry)
@@ -450,7 +452,7 @@ export type PanelEvent
     | { type: 'security', what: 'code_lockout', source: 'app' | 'home_assistant', lockouts: number, seconds: number, until: string }
 
 /** The events the Overview lists as they happen: every kind but `config`, which is for settings pages. */
-export type LiveEvent = Exclude<PanelEvent, { type: 'config' }>
+export type LiveEvent = Exclude<PanelEvent, { type: 'config' | 'status' }>
 
 /** What the keypad shows: two lines of 16 characters. */
 export interface Screen {

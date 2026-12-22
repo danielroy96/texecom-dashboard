@@ -19,6 +19,7 @@ const toast = useToast()
 const areaName = useAreaName()
 
 const live = useLivePanel()
+const disarmNotice = useDisarmNotice()
 const control = computed(() => !!info.value?.controls?.control)
 const { omittable, setOmitted, explain: explainOmit } = useOmit()
 const lockout = useCodeLockout()
@@ -108,20 +109,30 @@ function setFromApp(area: number) {
 
 /** Starts (or restarts, or stops) an arming area's countdown from now. */
 async function startExit(area: number) {
+  const started = Date.now()
   const secs = exitSeconds(await loadExitTiming(area), exitDoorOpen(area))
-  if (setFromApp(area))
+  if (!live.value || state.value?.areas[area]?.state !== 'arming' || setFromApp(area))
     return // the Set button's answer has (or will have) the time
   if (secs === null)
     delete exitEnds.value[area]
   else
-    exitEnds.value[area] = Date.now() + secs * 1000
+    exitEnds.value[area] = started + secs * 1000
 }
 
-watch(() => areas.value.map(a => [
-  a.n,
-  a.state,
-  exitDoorOpen(a.n),
-] as const), (now_, before) => {
+// A page opened partway through an exit cannot know the remaining time. Count only
+// from an observed start or a door change while connected.
+watch(() => live.value
+  ? areas.value.map(a => [
+      a.n,
+      a.state,
+      exitDoorOpen(a.n),
+    ] as const)
+  : [], (now_, before) => {
+  if (!live.value) {
+    exitEnds.value = {}
+    appSets.value = {}
+    return
+  }
   for (const [n, st, door] of now_) {
     const [, was, doorWas] = before?.find(([m]) => m === n) ?? []
     if (st !== 'arming') {
@@ -129,8 +140,11 @@ watch(() => areas.value.map(a => [
       if (was === 'arming')
         delete appSets.value[n]
     }
-    else if (was !== 'arming' || door !== doorWas) {
+    else if (was === 'disarmed' || (was === 'arming' && door !== doorWas && exitTimings.value[n]?.mode === ARMING_MODE.entryExit)) {
       void startExit(n) // the exit started, or (Entry/Exit) the door opened or shut
+    }
+    else if (was !== 'arming') {
+      void loadExitTiming(n) // still explain the exit mode when joining an exit in progress
     }
   }
 }, { immediate: true })
@@ -184,8 +198,11 @@ function notReadyText(area: number) {
 const arming = ref<{ area: number, mode: ArmMode } | null>(null)
 const armBusy = ref<'arm' | 'omit' | null>(null)
 const omitCode = ref('')
-const armAvailable = computed(() => live.value && control.value && arming.value
-  && state.value?.areas[arming.value.area]?.state === 'disarmed')
+function canArm(area: number) {
+  const status = state.value?.areas[area]
+  return live.value && control.value && status?.state === 'disarmed' && !status.reset_required
+}
+const armAvailable = computed(() => arming.value && canArm(arming.value.area))
 const omittedNames = ref<string[]>([])
 watch(arming, () => {
   omitCode.value = ''
@@ -217,6 +234,8 @@ function armItems(area: number) {
 }
 
 function startArm(area: number, mode: ArmMode) {
+  if (!canArm(area))
+    return
   arming.value = { area, mode }
   armError.value = null
   refusedZones.value = []
@@ -327,7 +346,7 @@ async function omitAndArm() {
 const { data: chime, current: chimeCurrent, error: chimeError, loading: checkingChime, refetch: loadChime } = usePanelRead('chime')
 const chimeBusy = ref<number | null>(null)
 function canSetChime(area: number) {
-  return live.value && chimeCurrent.value && !!chime.value?.chime && chimeBusy.value === null
+  return live.value && !disarmNotice.value && chimeCurrent.value && !!chime.value?.chime && chimeBusy.value === null
     && chime.value.areas?.[area] !== undefined && state.value?.areas[area]?.state === 'disarmed'
 }
 async function setChime(area: number, on: boolean) {
@@ -400,7 +419,7 @@ async function disarm(code: string) {
   <UCard :ui="{ header: 'py-3.5', body: 'p-4 sm:p-4' }">
     <template #header>
       <div class="flex min-h-7 items-center justify-between gap-3">
-        <CardTitle :icon="viewFor('areas').icon">
+        <CardTitle :icon="viewFor('areas').icon" class="shrink-0">
           Areas
         </CardTitle>
         <slot />
@@ -420,7 +439,11 @@ async function disarm(code: string) {
           </span>
           <UBadge v-if="a.state && AREA_STATES[a.state]" class="shrink-0" :color="AREA_STATES[a.state]!.color" variant="subtle" :icon="AREA_STATES[a.state]!.icon" :label="AREA_STATES[a.state]!.label" />
           <UBadge v-else color="warning" variant="subtle" icon="i-lucide-circle-help" label="Unknown" />
-          <UPopover v-if="a.ready === false && a.state === 'disarmed'">
+          <StatusDetails
+            v-if="a.reset_required && a.state === 'disarmed'" :title="areaName(a.n)" color="warning" label="Reset required"
+            description="This area needs an engineer code or an authorised anti-code at a keypad before it can arm again."
+          />
+          <UPopover v-else-if="a.ready === false && a.state === 'disarmed'">
             <UButton size="xs" color="neutral" variant="outline" label="Not ready" class="shrink-0" :ui="{ leadingIcon: 'hidden @xs/areas:block' }" icon="i-lucide-info" />
             <template #content>
               <p class="max-w-[min(20rem,calc(100vw-2rem))] p-3 text-sm wrap-anywhere">
@@ -451,9 +474,9 @@ async function disarm(code: string) {
           <div v-if="hasAreaControls(a.state)" class="flex gap-1">
             <template v-if="a.state === 'disarmed'">
               <UFieldGroup size="sm">
-                <UButton color="primary" variant="subtle" icon="i-lucide-shield-check" label="Full arm" :disabled="!live" :aria-label="`Full arm ${areaName(a.n)}`" @click="startArm(a.n, 'full')" />
+                <UButton color="primary" variant="subtle" icon="i-lucide-shield-check" label="Full arm" :disabled="!canArm(a.n)" :aria-label="`Full arm ${areaName(a.n)}`" @click="startArm(a.n, 'full')" />
                 <UDropdownMenu :items="armItems(a.n)">
-                  <UButton color="primary" variant="outline" icon="i-lucide-shield-half" trailing-icon="i-lucide-chevron-down" label="Part arm" :disabled="!live" :aria-label="`Part arm ${areaName(a.n)}`" />
+                  <UButton color="primary" variant="outline" icon="i-lucide-shield-half" trailing-icon="i-lucide-chevron-down" label="Part arm" :disabled="!canArm(a.n)" :aria-label="`Part arm ${areaName(a.n)}`" />
                 </UDropdownMenu>
               </UFieldGroup>
             </template>
@@ -482,6 +505,9 @@ async function disarm(code: string) {
     <p v-else-if="info?.controls?.chime && chime && !chime.mapped" class="mt-3 text-xs text-muted">
       Chime can't be shown or switched here yet: where the panel keeps it isn't mapped. The keypad's Chime key turns it on and off.
     </p>
+    <p v-else-if="live && disarmNotice && chime?.chime" class="mt-3 text-xs text-muted">
+      Chime can be changed here when all areas are disarmed.
+    </p>
 
     <UModal
       :open="arming !== null" :dismissible="!armBusy" :close="!armBusy"
@@ -498,7 +524,7 @@ async function disarm(code: string) {
           <p v-else>
             Make sure everyone inside knows you’re about to arm this area.
           </p>
-          <div v-if="openIn(arming.area).length && !refusedZones.length" class="rounded-md bg-elevated/50 px-3 py-2">
+          <div v-if="armAvailable && openIn(arming.area).length && !refusedZones.length" class="rounded-md bg-elevated/50 px-3 py-2">
             <p class="font-medium text-highlighted">
               Open now
             </p>

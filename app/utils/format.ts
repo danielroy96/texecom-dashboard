@@ -984,12 +984,22 @@ export function areasInUse(state: StateSnapshot | null | undefined) {
 const STATUS_PRIORITY = [
   'triggered',
   'pending',
+  'arming',
   'armed_away',
   'armed_home',
-  'arming',
   'unknown',
   'disarmed',
 ]
+
+/**
+ * Known non-disarmed areas, including ones without a zone on Overview. The
+ * service checks the panel itself before sending a command.
+ */
+export function areasToDisarm(state: StateSnapshot | null | undefined) {
+  return Object.entries(state?.areas ?? {})
+    .filter(([, a]) => a.state && a.state !== 'disarmed' && a.state !== 'unknown' && AREA_STATES[a.state])
+    .map(([n]) => Number(n))
+}
 
 export function areaSummary(state: StateSnapshot | null | undefined) {
   const areas = areasInUse(state)

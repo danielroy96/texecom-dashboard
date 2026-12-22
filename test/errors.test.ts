@@ -6,6 +6,11 @@ describe('explainError', () => {
     const message = explainError(new ApiError(0, '[POST] <no response>'))
     expect(message).toContain('No reply')
     expect(message).not.toContain('POST')
+    for (const status of [502, 504]) {
+      const detail = explainError(new ApiError(status, 'Internal gateway address'))
+      expect(detail).toContain('alarm service')
+      expect(detail).not.toContain('gateway address')
+    }
   })
 
   it('uses the screen\'s own words, then the usual ones, then what came back', () => {

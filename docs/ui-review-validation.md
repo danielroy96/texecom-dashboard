@@ -72,3 +72,19 @@ Use the simulated Premier Elite 64 and a disposable data directory. Check the or
 The follow-up browser checks covered 33 routes in Chromium and WebKit. The extra cases used local responses with long names, several zone attributes and unavailable diagnostic readings. The panel writes used the simulator’s original schema and data. The browser checks included keyboard navigation, clipped controls and automated accessibility scans. They did not include physical keypad testing.
 
 See the regression tests for [device readings](../test/diagnostics.test.ts), [schedules](../test/schedules.test.ts), [menu references](../test/settingLists.test.ts), [panel text](../test/panelText.test.ts) and [staged edits](../test/editing.test.ts).
+
+## Overview and panel status
+
+Use the simulated Elite 64 and a disposable service with control and Chime enabled. The dashboard requests the optional status events on the existing event stream. Earlier services still supply the periodic full status read.
+
+| Check | Expected result |
+|---|---|
+| Toggle simulated detector activity with `-activity 6s`. | Areas follows the panel’s readiness flag as the detector opens and clears. Status updates do not add duplicate entries to Live events. |
+| Press Chime on the virtual keypad, then restore it from the Areas switch. | Each action results in one command and a fresh reading of the switch. |
+| Leave Overview and return with delayed clock, alert and Chime reads. Fail the reads and retry. | The previous readings stay visible. Controls wait for current data and the affected cards provide a retry. |
+| Save a wired keypad selection, reload and fail the keypad list read. | The keys remain disabled. Retry restores the saved read-only selection. |
+| Delay or fail the settings schema with live status available. Repeat with an initial failure of the state read. | Overview can receive events independently of the settings. Settings pages and the first status screen each offer a retry for the missing data. |
+| Stop the simulator during an arm confirmation, leaving the service running. Restart it with `-after-alarm -system-flags 1,8 -clock-drift 92s`. | The command is unavailable during the outage. On reconnect the panel is read again. System alerts explains the engineer reset, mains fault and service notice. Full and part arming wait for the reset. |
+| On a fresh simulator, arm, reload during exit, then disarm. Repeat for Part arm. | The exit delay stays visible. Reloading mid-exit does not restart the countdown. Sending changes waits until every area is disarmed. |
+
+See the tests for [panel connections](../test/panelConnection.test.ts) and [cached readings](../test/panelRead.test.ts). Mixed area states and delayed or failed replies were exercised with local browser fixtures. All commands used the simulator.

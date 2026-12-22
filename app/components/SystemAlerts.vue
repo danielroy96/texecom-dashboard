@@ -25,12 +25,15 @@ onBeforeUnmount(() => {
   clearInterval(timer)
   clearTimeout(soon)
 })
-// Look again shortly after the panel reports an area change or logs something.
+// A reset requirement can change without an arm or disarm event.
+function readSoon() {
+  clearTimeout(soon)
+  soon = setTimeout(load, 1500)
+}
+watch(() => Object.values(state.value?.areas ?? {}).map(a => a.reset_required).join(), readSoon)
 watch(() => recent.value[0], (ev) => {
-  if (ev && (ev.type === 'area' || ev.type === 'log')) {
-    clearTimeout(soon)
-    soon = setTimeout(load, 1500)
-  }
+  if (ev && (ev.type === 'area' || ev.type === 'log'))
+    readSoon()
 })
 
 const areaName = useAreaName()
@@ -44,12 +47,15 @@ function alarmZone(e: LogEntry) {
 
 const inAlarm = computed(() => alerts.value?.areas.filter(a => a.alarm) ?? [])
 const needReset = computed(() => alerts.value?.areas.filter(a => a.reset_required && !a.alarm) ?? [])
-const conditions = computed(() => alerts.value?.conditions ?? state.value?.conditions)
+const conditions = computed(() => state.value?.conditions ?? alerts.value?.conditions)
 // The panel's own system flags (faults, service due...) that the conditions don't already show.
 const systemFlags = computed(() => systemAlerts(alerts.value?.system, conditions.value))
 const anything = computed(() => error.value || inAlarm.value.length || needReset.value.length
   || alerts.value?.alarms.length || alerts.value?.arm_failed || conditions.value?.faults.length
   || conditions.value?.tampers.length || systemFlags.value.length)
+// Flag 1 is the panel's own Mains Power Off. It can precede the next power sample.
+const mainsOff = computed(() => alerts.value?.system?.some(f => f.flag === 1) || conditions.value?.faults.includes('AC Fail'))
+defineExpose({ anything, mainsOff })
 
 // The card's border and bell follow the most serious alert in it: red for alarms and tampers,
 // yellow for faults and what's waiting on someone, plain when it only holds notices (service due).
@@ -150,6 +156,13 @@ async function reset() {
           : undefined"
       />
 
+      <UAlert
+        v-for="a in needReset" :key="`reset${a.area}`"
+        color="warning" variant="subtle" icon="i-lucide-key-round"
+        :title="`${areaName(a.area)} needs an engineer reset`"
+        description="Before this area can arm again, enter an engineer code or an authorised anti-code at a keypad."
+      />
+
       <div v-if="alerts?.alarms.length">
         <h3 class="text-sm font-medium text-highlighted">
           Alarms since the last reset
@@ -176,13 +189,6 @@ async function reset() {
           ? 'The panel pauses reads for about a minute after keypad use. Checking again shortly for the zones that caused the alarm.'
           : `Couldn't read which zones caused the alarm. ${alerts.alarms_error}` }}
       </p>
-
-      <UAlert
-        v-for="a in needReset" :key="`reset${a.area}`"
-        color="warning" variant="subtle" icon="i-lucide-key-round"
-        :title="`${areaName(a.area)} needs an engineer reset`"
-        description="Before this area can arm again, enter an engineer code or an authorised anti-code at a keypad."
-      />
 
       <UAlert
         v-if="alerts?.arm_failed"

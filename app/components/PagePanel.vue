@@ -24,52 +24,63 @@ const props = withDefaults(defineProps<{
 })
 
 const live = useLivePanel()
-const { info, state, schema, loadError, updatedAt, streaming, refresh } = usePanel()
+const { info, state, schema, loadError, updatedAt, streaming, connecting, refreshing, retry, schemaError, readingSchema, readSchema } = usePanel()
 const { count } = useChanges()
 const reviewing = useReviewing()
 
 const houseState = computed(() => areaSummary(state.value))
-const unavailable = computed(() => !!loadError.value && (
-  (props.requires === 'state' && !state.value) || (props.requires === 'schema' && !schema.value)
-))
-function connectionReason() {
-  if (loadError.value)
-    return state.value ? 'Couldn\'t refresh panel data' : 'Can\'t reach the alarm service'
-  if (!info.value?.link || !state.value?.link)
-    return 'Panel offline'
-  return streaming.value ? 'Refreshing panel status' : 'Reconnecting to event stream'
-}
+const panelOffline = computed(() => info.value?.link === false || state.value?.link === false)
+const settingsFailed = computed(() => !schema.value && !!schemaError.value && !!info.value?.memory_map)
+const unavailable = computed(() => {
+  if (props.requires === 'state' && !updatedAt.value && (loadError.value || panelOffline.value))
+    return 'panel'
+  if (props.requires === 'schema' && !schema.value) {
+    if (settingsFailed.value && !loadError.value && !panelOffline.value)
+      return 'settings'
+    if (loadError.value || panelOffline.value)
+      return 'panel'
+  }
+  return null
+})
 
 const connectionNotice = computed(() => {
   if (live.value || unavailable.value || (!info.value && !loadError.value))
     return ''
-  const when = updatedAt.value
-    ? ` from ${formatTime(new Date(updatedAt.value), { seconds: true })}`
-    : ''
-  const lastKnown = state.value
-    ? ` · Last known values${when}`
-    : ''
-  return `${connectionReason()}${lastKnown}. Use a physical keypad for immediate control.`
+  if (connecting.value && !loadError.value && !panelOffline.value)
+    return ''
+  if (loadError.value)
+    return updatedAt.value ? 'Couldn’t refresh panel status' : 'Can’t reach the alarm service'
+  if (panelOffline.value)
+    return 'Panel offline'
+  return streaming.value ? 'Waiting for current panel status' : 'Reconnecting to live events'
+})
+const lastKnown = computed(() => {
+  const last = new Date(updatedAt.value)
+  return formatTime(last, { date: last.toDateString() !== new Date().toDateString(), seconds: true })
 })
 </script>
 
 <template>
-  <UDashboardPanel :id="id" class="@container/panel">
+  <UDashboardPanel :id="id" role="main" :aria-label="title" class="@container/panel">
     <template #header>
       <UBanner
         v-if="connectionNotice"
         role="status"
-        color="error"
+        :color="loadError || panelOffline ? 'error' : 'warning'"
         :icon="loadError ? 'i-lucide-circle-x' : 'i-lucide-unplug'"
-        :title="connectionNotice"
         :ui="{
-          container: 'h-auto min-h-12 py-2',
-          title: 'whitespace-normal text-pretty wrap-anywhere',
+          root: 'shrink-0',
+          container: 'h-auto min-h-12 gap-0 py-2 short:py-1',
+          title: 'whitespace-normal text-pretty wrap-anywhere short:text-xs',
           center: 'gap-2',
         }"
       >
-        <template v-if="loadError" #actions>
-          <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-refresh-cw" label="Retry" loading-auto @click="refresh" />
+        <template #title>
+          {{ connectionNotice }}<span v-if="updatedAt"> · Last known at {{ lastKnown }}</span>.
+          Use a physical keypad for immediate control.
+        </template>
+        <template #actions>
+          <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-refresh-cw" label="Retry" :loading="refreshing || connecting" @click="retry" />
         </template>
       </UBanner>
       <UDashboardNavbar
@@ -86,7 +97,8 @@ const connectionNotice = computed(() => {
         </template>
         <template #right>
           <slot v-if="!$slots.filters" name="actions" />
-          <template v-if="houseState && live">
+          <UBadge v-if="connecting && !connectionNotice && !unavailable" color="neutral" variant="subtle" icon="i-lucide-hourglass" label="Connecting" role="status" />
+          <template v-else-if="houseState && live">
             <UBadge
               v-if="houseState.total === 1"
               :color="houseState.color" variant="subtle" :icon="houseState.icon" :label="houseState.label"
@@ -155,16 +167,17 @@ const connectionNotice = computed(() => {
       <UEmpty
         v-if="unavailable"
         role="alert"
-        icon="i-lucide-unplug"
-        :title="requires === 'schema' ? 'Panel settings unavailable' : 'Panel status unavailable'"
-        :description="loadError ?? undefined"
+        :icon="unavailable === 'settings' ? 'i-lucide-settings' : 'i-lucide-unplug'"
+        :title="unavailable === 'settings' ? 'Panel settings unavailable' : panelOffline ? 'Panel offline' : 'Panel status unavailable'"
+        :description="unavailable === 'settings' ? schemaError ?? undefined : loadError ?? 'Waiting for the alarm service to reconnect to the panel.'"
         :ui="{ header: 'min-w-0 wrap-anywhere' }"
       >
         <template #body>
           <p class="text-center text-sm text-muted">
-            The dashboard will retry automatically. Use a physical keypad for immediate control.
+            {{ unavailable === 'settings' ? 'Live status is still available on Overview.' : 'The dashboard will retry automatically. Use a physical keypad for immediate control.' }}
           </p>
-          <UButton label="Retry" icon="i-lucide-refresh-cw" loading-auto @click="refresh" />
+          <UButton v-if="unavailable === 'settings'" label="Retry" icon="i-lucide-refresh-cw" :loading="readingSchema" @click="readSchema" />
+          <UButton v-else label="Retry" icon="i-lucide-refresh-cw" :loading="refreshing || connecting" @click="retry" />
         </template>
       </UEmpty>
       <UEmpty
@@ -174,6 +187,12 @@ const connectionNotice = computed(() => {
         description="The alarm service can't read settings for this panel model and firmware."
       />
       <div v-else class="w-full min-w-0 space-y-4" :class="{ 'mx-auto max-w-3xl': narrow, 'flex min-h-0 flex-1 flex-col': fitTable }">
+        <UAlert
+          v-if="id === 'overview' && settingsFailed && live"
+          title="Couldn’t load panel settings" :description="schemaError ?? undefined"
+          color="warning" variant="subtle" icon="i-lucide-circle-x"
+          :actions="[{ label: 'Read settings again', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loading: readingSchema, onClick: readSchema }]"
+        />
         <p v-if="description || $slots.description" class="max-w-3xl text-sm text-muted">
           <slot name="description">
             {{ description }}

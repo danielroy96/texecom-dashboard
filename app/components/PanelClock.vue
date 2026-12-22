@@ -37,7 +37,8 @@ defineExpose({ load })
 const off = computed(() => !!clock.value && Math.abs(clock.value.drift_seconds) > 60)
 
 const live = useLivePanel()
-const canSet = computed(() => clock.value?.settable && live.value && current.value && !setting.value)
+const disarmNotice = useDisarmNotice()
+const canSet = computed(() => clock.value?.settable && live.value && !disarmNotice.value && current.value && !setting.value)
 function confirmSet() {
   if (!canSet.value)
     return
@@ -105,6 +106,9 @@ async function setNow() {
                   <dd>{{ formatTime(clock.server_time, { seconds: true }) }}</dd>
                 </div>
               </dl>
+              <p v-if="live && clock.settable && disarmNotice" class="text-xs text-muted">
+                The clock can be set when all areas are disarmed.
+              </p>
               <UButton v-if="!error" :loading="loading" size="sm" variant="outline" color="neutral" icon="i-lucide-refresh-cw" label="Read clock again" @click="load" />
             </div>
           </template>
@@ -143,6 +147,7 @@ async function setNow() {
         <div class="space-y-3 text-sm">
           <p>It can only be set while every area is disarmed. The panel notes the change in its event log.</p>
           <UAlert v-if="!live || !current" color="warning" variant="subtle" :icon="live ? 'i-lucide-hourglass' : 'i-lucide-unplug'" title="Waiting for a current panel reading" :description="error ?? undefined" />
+          <UAlert v-else-if="disarmNotice" color="warning" variant="subtle" icon="i-lucide-lock" :title="disarmNotice" />
           <UAlert v-else-if="setError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="setError" />
         </div>
       </template>

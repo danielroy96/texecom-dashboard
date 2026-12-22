@@ -35,6 +35,7 @@ watch([
       v-for="(group, i) in groups"
       :key="i === 1 ? `settings-${route.path}-${!!schema}` : i"
       :items="group"
+      :aria-label="group[0]?.type === 'label' ? group[0].label : 'Panel status and tests'"
       orientation="vertical"
       :collapsed="collapsed"
       :ui="{ linkLabel: collapsed ? 'sr-only block' : '' }"

@@ -1,6 +1,6 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, eventText, fieldLabel, formatDrift, formatTime, helpParts, inactiveBecause, jammingEvent, logResultCount, matches, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneLiveBadge, zoneSettings } from '~/utils/format'
+import { areasInUse, areasToDisarm, areaSummary, bitsOn, commonTimes, csvCell, eventText, fieldLabel, formatDrift, formatTime, helpParts, inactiveBecause, jammingEvent, logResultCount, matches, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneLiveBadge, zoneSettings } from '~/utils/format'
 
 describe('keypad event text', () => {
   it('distinguishes alarms from restorals and avoids repeating group words', () => {
@@ -184,6 +184,19 @@ describe('area status summary', () => {
     } as unknown as StateSnapshot
   }
 
+  it('includes every known active area when explaining why changes must wait', () => {
+    expect(areasToDisarm(snapshot([
+      'disarmed',
+      'arming',
+      'armed_away',
+      'pending',
+      'triggered',
+      'armed_home',
+    ], 1)))
+      .toEqual([2, 3, 4, 5, 6])
+    expect(areasToDisarm(snapshot(['disarmed', null]))).toEqual([])
+  })
+
   it('shows missing and unrecognised readings ahead of a disarmed area', () => {
     const state = snapshot(['disarmed', null, 'unrecognised'], 15)
     expect(areaSummary(state)?.label).toBe('Unknown · 3 areas')
@@ -193,6 +206,7 @@ describe('area status summary', () => {
   })
 
   it('keeps urgent states visible and lists every active area through 32', () => {
+    expect(areaSummary(snapshot(['armed_away', 'arming']))?.label).toBe('Exit delay · B')
     const states = Array.from({ length: 32 }).fill('armed_away')
     states[3] = 'pending'
     const summary = areaSummary(snapshot(states))

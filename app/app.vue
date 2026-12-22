@@ -375,8 +375,9 @@ const menu = computed(() => [
     <UDashboardGroup v-else class="overflow-clip" unit="rem" storage="local" storage-key="texecom-dashboard">
       <UDashboardSidebar
         id="nav"
-        :key="desktop ? 'desktop' : 'mobile'"
-        v-model:collapsed="sidebarCollapsed"
+        :key="desktop ? 'desktop' : 'mobile'" v-model:collapsed="sidebarCollapsed"
+        role="complementary"
+        aria-label="Navigation and account"
         collapsible
         :default-size="17"
         :ui="{ body: 'gap-2', footer: 'border-t border-default' }"

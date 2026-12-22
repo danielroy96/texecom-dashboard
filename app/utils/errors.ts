@@ -60,6 +60,8 @@ export function explainError(err: unknown, own: Record<string, string> = {}): st
   const code = errorCode(err)
   if (!code && err instanceof ApiError && !err.status)
     return 'No reply from the alarm service. Check the connection.'
+  if (!code && err instanceof ApiError && (err.status === 502 || err.status === 504))
+    return 'Couldn’t reach the alarm service. Check the connection and try again.'
   let message = (code && (own[code] ?? ERROR_MESSAGES[code])) || (err as Error)?.message || String(err)
   const busyWith = err instanceof ApiError
     ? err.data.busy_with

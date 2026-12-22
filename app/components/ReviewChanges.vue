@@ -9,6 +9,7 @@ const { changes, count, discard, send, risky, sending, progress, blocked, resolv
 const { info } = usePanel()
 const toast = useToast()
 const live = useLivePanel()
+const disarmNotice = useDisarmNotice()
 const riskAccepted = ref(false)
 const resultSummary = ref('')
 watch(changes, () => {
@@ -28,7 +29,7 @@ const statusBadges = {
 const finished = computed(() => Object.values(progress.value).filter(s => s === 'Failed' || s === 'Saved').length)
 
 const writesOff = computed(() => info.value && !info.value.writes)
-const canSend = computed(() => !writesOff.value && live.value && !sending.value && !blocked.value && (!risky.value || riskAccepted.value))
+const canSend = computed(() => !writesOff.value && live.value && !disarmNotice.value && !sending.value && !blocked.value && (!risky.value || riskAccepted.value))
 
 const issues = computed(() => changes.value.map((change) => {
   const keys = wholeHoliday(change)
@@ -201,6 +202,10 @@ async function sendAll() {
           description="Sending changes is turned off in the alarm service's settings, so these can be reviewed but not sent yet."
         />
         <UAlert v-if="!live" title="Waiting for current panel status before sending" color="warning" icon="i-lucide-unplug" />
+        <UAlert
+          v-else-if="!writesOff && disarmNotice" color="warning" variant="subtle" icon="i-lucide-lock"
+          :title="disarmNotice" description="You can send these changes once all areas are disarmed."
+        />
         <div v-for="{ change: c, fields, inactive, invalid } in issues" :key="keyOf(c)" class="space-y-3 wrap-anywhere">
           <UAlert
             v-if="c.failure || fields.length" :title="c.title" :description="c.failure || 'The panel value has changed. Review it before sending.'"
