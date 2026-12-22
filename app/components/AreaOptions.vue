@@ -17,9 +17,10 @@ const error = computed(() => readError.value
   ? explainError(readError.value)
   : null)
 
+const search = ref('')
 const changedOnly = ref(false)
 const groups = computed(() => sections((resource.value?.fields ?? [])
-  .filter(f => !changedOnly.value || on(f) !== original(f))))
+  .filter(f => matches(f, search.value) && (!changedOnly.value || on(f) !== original(f)))))
 const sectionID = (name: string) => `area-${props.area}-options-${encodeURIComponent(name)}`
 const sectionLinks = computed(() => groups.value.filter(g => g.name).map(g => ({
   label: g.name,
@@ -52,12 +53,21 @@ function toggle(f: Field, value: boolean) {
   </div>
   <div v-else class="space-y-6">
     <div class="flex flex-wrap items-center gap-2">
+      <FilterInput v-model="search" label="Find an area option" />
       <USwitch v-model="changedOnly" label="Changed only" size="sm" />
       <JumpMenu v-if="sectionLinks.length > 2" :links="sectionLinks">
         <UButton size="sm" color="neutral" variant="outline" label="Sections" trailing-icon="i-lucide-chevron-down" />
       </JumpMenu>
     </div>
-    <UEmpty v-if="!groups.length && changedOnly" icon="i-lucide-list-filter" title="No changes to this area’s options" variant="naked" />
+    <UEmpty
+      v-if="!groups.length" :icon="search ? 'i-lucide-search-x' : 'i-lucide-list-filter'"
+      :title="search ? 'No matching area options' : 'No changes to this area’s options'" variant="naked"
+    >
+      <template #actions>
+        <UButton v-if="search" label="Reset search" color="neutral" variant="outline" size="sm" @click="search = ''" />
+        <UButton v-if="changedOnly" label="Include unchanged" color="neutral" variant="outline" size="sm" @click="changedOnly = false" />
+      </template>
+    </UEmpty>
     <section v-for="group in groups" :id="sectionID(group.name)" :key="group.name" tabindex="-1" class="jump-target space-y-4">
       <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}

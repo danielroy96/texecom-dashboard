@@ -11,6 +11,7 @@ import { refDebounced, useElementSize, useMediaQuery } from '@vueuse/core'
 const route = useRoute()
 const router = useRouter()
 const { schema, state } = usePanel()
+const SettingReading = resolveComponent('SettingReading')
 const ArcSetting = resolveComponent('ArcSetting')
 const ReportCode = resolveComponent('ReportCode')
 const UBadge = resolveComponent('UBadge')
@@ -73,6 +74,7 @@ const drafts = computed(() => {
 // on a one-item page), which narrows the editor to that setting.
 const search = ref('')
 const findSetting = useSettingFilter()
+const exactNumber = computed(() => settingNumber(resource.value?.key ?? '', search.value))
 const targetField = computed(() => findSetting.value && !single.value && findSetting.value === route.query.find
   ? resource.value?.fields.find(field => field.key === route.query.field)
   : undefined)
@@ -87,16 +89,15 @@ const featured = computed(() => {
 })
 const tableFields = computed(() => settingColumns(view.value.columns, featured.value))
 const targetKey = computed(() => featured.value?.key)
-// With every ARC disabled the empty list has no useful columns to
-// configure or search. A field link should still reveal all five slots.
-const arcStart = computed(() => resource.value?.key === 'arcs' && onlyInUse.value && !findSetting.value
+// An unused list needs a setup action. A field link still reveals all slots.
+const showSetup = computed(() => (resource.value?.key === 'arcs' || resource.value?.key === 'suites') && onlyInUse.value && !findSetting.value
   && !search.value && !ticked.value.length && !drafts.value.length && items.value.length > 0
-  && items.value.every(i => i.values.protocol === 0))
+  && items.value.every(i => !view.value.inUse?.(i.values)))
 watch(targetField, (field) => {
-  if (field && resource.value?.key === 'arcs')
+  if (field && (resource.value?.key === 'arcs' || resource.value?.key === 'suites'))
     onlyInUse.value = false
 }, { immediate: true })
-async function showAllArcs() {
+async function showAllSlots() {
   onlyInUse.value = false
   await nextTick()
   table.value?.$el.focus()
@@ -168,7 +169,10 @@ watch([
 // Both layouts use the same columns, selection, filters and sort order.
 // Below the width needed for those columns, put their values below the
 // item name. Hidden accessors still let the narrow view sort by a code.
-const codeColumns = computed(() => reports.value
+const summaryWidth: Record<string, number> = { zones: 660, areas: 620, suites: 490 }
+const hasSummary = computed(() => !!summaryWidth[resource.value?.key ?? ''])
+const stackSettings = computed(() => tableWidth.value < (summaryWidth[resource.value?.key ?? ''] ?? 0))
+const visibleFields = computed(() => reports.value || hasSummary.value
   ? tableFields.value.flatMap(([key, header]) => {
       const field = resource.value?.fields.find(f => f.key === key)
       return field && columnVisibility.value[key] !== false
@@ -178,18 +182,42 @@ const codeColumns = computed(() => reports.value
         : []
     })
   : [])
+const codeColumns = computed(() => reports.value
+  ? visibleFields.value
+  : [])
+const settingSort = computed(() => [
+  {
+    value: 'number',
+    label: resource.value?.key === 'areas'
+      ? 'Area'
+      : 'Number',
+    desc: false,
+  },
+  ...visibleFields.value.map(({ field, header }) => ({ value: field.key, label: header, desc: false })),
+])
+watch(settingSort, (options) => {
+  const sort = sorting.value[0]?.id
+  if (hasSummary.value && sort && !options.some(option => option.value === sort))
+    sorting.value = []
+})
 // Allow 194px for the name, selection and row action, then 134px per
 // code so the longest headings still fit. Very small screens always stack.
 const stackCodes = computed(() => reports.value && tableWidth.value < Math.max(460, 194 + 134 * codeColumns.value.length))
-const tableVisibility = computed(() => reports.value
+const stacked = computed(() => stackCodes.value || stackSettings.value)
+const tableVisibility = computed(() => stackSettings.value
   ? {
-      ...columnVisibility.value,
-      order: false,
-      ...(stackCodes.value
-        ? Object.fromEntries(tableFields.value.map(([key]) => [key, false]))
-        : {}),
+      ...Object.fromEntries(tableFields.value.map(([key]) => [key, false])),
+      live: false,
     }
-  : columnVisibility.value)
+  : reports.value
+    ? {
+        ...columnVisibility.value,
+        order: false,
+        ...(stackCodes.value
+          ? Object.fromEntries(tableFields.value.map(([key]) => [key, false]))
+          : {}),
+      }
+    : columnVisibility.value)
 const codeSort = computed(() => [
   { value: 'order', label: 'Panel order', desc: false },
   {
@@ -233,7 +261,7 @@ watch(() => resource.value?.key, () => {
   selected.value = null
   rowSelection.value = {}
   search.value = ''
-  onlyInUse.value = !(resource.value?.key === 'arcs' && targetKey.value)
+  onlyInUse.value = !(['arcs', 'suites'].includes(resource.value?.key ?? '') && targetKey.value)
 })
 
 watch([
@@ -262,6 +290,8 @@ const shown = computed<TableItem[]>(() => {
   const visible = onlyInUse.value && inUse
     ? items.value.filter(i => inUse(i.values) || !!find(resource.value!.key, i.number))
     : items.value
+  if (exactNumber.value !== undefined)
+    return visible.filter(i => i.number === exactNumber.value)
   if (reports.value && resource.value) {
     const r = resource.value
     return visible.flatMap((i) => {
@@ -367,7 +397,7 @@ const numberWidth = computed(() => resource.value?.key === 'areas'
 const hasNameColumn = computed(() => view.value.columns.some(([key]) => key === 'name')
   && !!resource.value?.fields.some(f => f.key === 'name'))
 const pinned = computed(() => {
-  if (stackCodes.value)
+  if (stacked.value)
     return []
   const ids = canEdit.value
     ? ['select']
@@ -388,7 +418,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
   const r = resource.value
   if (!r)
     return []
-  const checkboxUI = stackCodes.value
+  const checkboxUI = stacked.value
     ? { base: 'size-6', icon: 'size-4.5', root: '@max-md/table:ms-1' }
     : undefined
   const fieldColumns: TableColumn<Item>[] = tableFields.value.map(([key, header]) => ({
@@ -419,16 +449,18 @@ const columns = computed<TableColumn<Item>[]>(() => {
       const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
       if ((f!.key === 'function' || (r.key === 'users' && f!.key === 'type')) && find(r.key, row.original.number))
         return `${shownValue} (on panel)`
-      const display = reports.value
-        ? h(ReportCode, { label: shownValue })
-        : r.key === 'arcs'
-          ? h(ArcSetting, {
-              field: f!,
-              fields: r.fields,
-              values,
-              highlight: staged || f!.key === targetKey.value,
-            })
-          : shownValue
+      const display = hasSummary.value
+        ? h(SettingReading, { resource: r, field: f!, values })
+        : reports.value
+          ? h(ReportCode, { label: shownValue })
+          : r.key === 'arcs'
+            ? h(ArcSetting, {
+                field: f!,
+                fields: r.fields,
+                values,
+                highlight: staged || f!.key === targetKey.value,
+              })
+            : shownValue
       return staged
         ? h('span', { class: 'inline-flex flex-wrap items-center gap-1.5' }, [
             display,
@@ -564,7 +596,9 @@ const columns = computed<TableColumn<Item>[]>(() => {
           size: numberWidth.value.size,
           enableHiding: false,
           meta: {
-            class: { td: 'tabular-nums text-highlighted' },
+            class: {
+              td: stackSettings.value ? 'ps-3 pe-1' : 'tabular-nums text-highlighted',
+            },
           },
         },
     ...fieldColumns,
@@ -577,7 +611,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
         if (row.getIsGrouped())
           return ''
         const draft = find(r.key, row.original.number)
-        const marked = stackCodes.value || (phone.value && r.key === 'arcs' && draft?.after.protocol !== undefined && columnVisibility.value.protocol !== false)
+        const marked = stacked.value || (phone.value && r.key === 'arcs' && draft?.after.protocol !== undefined && columnVisibility.value.protocol !== false)
         return draft && !marked
           ? h(UBadge, { label: 'Pending', color: 'warning', variant: 'subtle' })
           : h(UIcon, { name: 'i-lucide-chevron-right', class: 'block size-4 text-dimmed' })
@@ -700,9 +734,9 @@ const placeholder = computed(() => reports.value
     :fit-table="!!resource && !single"
     :title="resource ? resourceLabel(resource) : 'Settings'"
     :icon="view.icon"
-    :description="reports && short ? undefined : findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
+    :description="(reports && short) || (showSetup && resource?.key === 'suites') ? undefined : findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
   >
-    <template v-if="resource && !arcStart" #filters>
+    <template v-if="resource && !showSetup" #filters>
       <FilterInput v-if="single" v-model="findSetting" label="Find a setting" />
       <template v-else>
         <FilterInput v-model="search" :label="searchLabel" :placeholder="placeholder" :class="reports ? 'basis-44' : 'basis-28'" />
@@ -726,15 +760,15 @@ const placeholder = computed(() => reports.value
         <UButton v-if="ticked.length > 1" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
         <UButton color="neutral" variant="ghost" icon="i-lucide-x" label="Clear" @click="rowSelection = {}" />
       </template>
-      <UButton v-else-if="free && !arcStart && !findSetting" icon="i-lucide-plus" :aria-label="view.add" @click="selected = free">
+      <UButton v-else-if="free && !showSetup && !findSetting" icon="i-lucide-plus" :aria-label="view.add" @click="selected = free">
         <span class="@md/panel:hidden">{{ resource.key === 'arcs' ? 'Set up' : 'Add' }}</span>
         <span class="hidden @md/panel:inline">{{ view.add }}</span>
       </UButton>
-      <UDropdownMenu v-if="!arcStart && compact && !single && columnItems.length" :items="moreItems" :modal="false" :content="{ align: 'end' }" :ui="{ content: 'min-w-44', item: 'py-2' }">
+      <UDropdownMenu v-if="!showSetup && compact && !single && columnItems.length" :items="moreItems" :modal="false" :content="{ align: 'end' }" :ui="{ content: 'min-w-44', item: 'py-2' }">
         <UButton color="neutral" variant="outline" icon="i-lucide-ellipsis" label="More" aria-label="More table actions" class="@max-md/panel:px-1.5" :ui="{ label: 'hidden @md/panel:inline' }" />
       </UDropdownMenu>
       <template v-else>
-        <UDropdownMenu v-if="!arcStart && !single && columnItems.length" :items="columnItems" :modal="false" :content="{ align: 'end' }">
+        <UDropdownMenu v-if="!showSetup && !single && columnItems.length" :items="columnItems" :modal="false" :content="{ align: 'end' }">
           <UButton color="neutral" variant="outline" icon="i-lucide-columns-3" label="Columns" />
         </UDropdownMenu>
         <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read these settings from the panel" :loading="loading" @click="readAgain" />
@@ -778,7 +812,7 @@ const placeholder = computed(() => reports.value
       <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :title="items.length ? 'Couldn\'t read the panel again: showing the last read' : 'Couldn\'t read the panel'" :description="error" />
 
-      <CommunicationsLinks v-if="(resource.key === 'comms' || (resource.key === 'arcs' && (arcStart || !compact))) && !findSetting" />
+      <CommunicationsLinks v-if="(resource.key === 'comms' || (resource.key === 'arcs' && (showSetup || !compact))) && !findSetting" />
       <UCard v-if="single" class="max-w-3xl">
         <div v-if="!items[0]">
           <div v-if="loading" class="space-y-6">
@@ -796,14 +830,14 @@ const placeholder = computed(() => reports.value
       </UCard>
 
       <UEmpty
-        v-else-if="arcStart"
+        v-else-if="showSetup"
         :icon="view.icon" :title="view.empty"
-        :description="`All ${items.length} ARC protocols are disabled. You can still view the stored settings.`"
+        :description="resource.key === 'suites' ? 'An arm suite lets you arm several areas together. Select at least one area for each suite.' : `All ${items.length} ARC protocols are disabled. You can still view the stored settings.`"
         class="shrink-0"
       >
         <template #actions>
-          <UButton v-if="free" icon="i-lucide-plus" :label="`Set up ARC ${free.number}`" @click="selected = free" />
-          <UButton icon="i-lucide-eye" label="Show all ARCs" color="neutral" variant="outline" @click="showAllArcs" />
+          <UButton v-if="free" icon="i-lucide-plus" :label="resource.key === 'suites' ? view.add : `Set up ARC ${free.number}`" @click="selected = free" />
+          <UButton icon="i-lucide-eye" :label="resource.key === 'suites' ? 'Show all suites' : 'Show all ARCs'" color="neutral" variant="outline" @click="showAllSlots" />
         </template>
       </UEmpty>
       <UCard v-else :ui="listTableCardUI">
@@ -844,7 +878,7 @@ const placeholder = computed(() => reports.value
           ref="table"
           v-model:row-selection="rowSelection"
           v-model:sorting="sorting"
-          :global-filter="reports ? '' : search"
+          :global-filter="reports || exactNumber !== undefined ? '' : search.trim()"
           :column-visibility="tableVisibility"
           :expanded="grouped ? true : undefined"
           tabindex="0"
@@ -864,19 +898,30 @@ const placeholder = computed(() => reports.value
           :ui="{
             tr: 'group/row cursor-pointer data-[selected=true]:bg-elevated',
             tbody: ['[&>tr]:data-[selectable=true]:hover:bg-elevated', bankTableBody],
-            th: ['not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2', stackCodes && 'py-2 short:py-1.5'],
+            th: ['not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2', stacked && 'py-2 short:py-1.5'],
             td: [
               'empty:p-0 not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2 @max-[23rem]/table:last:px-1',
               '@max-md/table:max-w-44 @max-md/table:whitespace-normal @max-md/table:wrap-break-word',
               resource.names && !stackCodes && 'max-w-52 whitespace-normal',
               reports && 'align-top py-3 short:py-2',
-              stackCodes && 'whitespace-normal max-w-none',
+              stacked && 'whitespace-normal max-w-none py-3 short:py-2',
             ],
           }"
           :meta="{ class: { tr: (row: any) => row.getIsGrouped() ? 'cursor-default hover:bg-transparent' : '' } }"
           @scroll.passive="updatePinnedDivider"
           @select="open"
         >
+          <template v-if="stackSettings" #number-header>
+            <ReadingSort v-model="sorting" :items="settingSort" :label="`Sort ${noun} by`" />
+          </template>
+          <template v-if="stackSettings" #number-cell="{ row }">
+            <SettingSummary
+              :resource="resource" :number="row.original.number"
+              :columns="visibleFields" :values="effective(resource.key, row.original)"
+              :draft="find(resource.key, row.original.number)?.after" :target="targetKey"
+              :zone="resource.key === 'zones' ? state?.zones[String(row.original.number)] : undefined"
+            />
+          </template>
           <template v-if="stackCodes" #item-header>
             <ReadingSort v-model="sorting" :items="codeSort" label="Sort report codes by" />
           </template>

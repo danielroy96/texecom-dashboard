@@ -382,7 +382,7 @@ export const VIEWS: Record<string, ResourceView> = {
   zones: {
     group: 'Zones',
     icon: 'i-lucide-scan-eye',
-    description: 'Detectors and contacts: what each one is, which areas it guards, and how it behaves.',
+    description: 'Check live zone status and configure detectors, contacts and their areas.',
     columns: [
       ['name', 'Zone text'],
       ['type', 'Zone type'],
@@ -399,13 +399,13 @@ export const VIEWS: Record<string, ResourceView> = {
   areas: {
     group: 'Areas',
     icon: 'i-lucide-map',
-    description: 'The parts of the building that arm and disarm together: how they arm, and their delays and bells. Each area\'s Area options are on a tab of its own.',
+    description: 'Select an area to edit its arming mode, timers and area options.',
     columns: [
       ['name', 'Name'],
       ['arming_mode', 'Arming mode'],
       ['exit_time', 'Exit'],
-      ['entry_time', 'Entry'],
-      ['bell_duration', 'Bell'],
+      ['entry_time', 'Entry 1'],
+      ['bell_duration', 'Bell duration'],
     ],
     title: (n, v) => v.name
       ? `Area ${areaLetter(n)} · ${v.name}`
@@ -420,15 +420,16 @@ export const VIEWS: Record<string, ResourceView> = {
   suites: {
     group: 'Areas',
     icon: 'i-lucide-layers',
-    description: 'Groups of areas that arm together with one choice, such as everything but the bedrooms at night.',
+    description: 'Choose which areas arm together and how each suite arms.',
     columns: [
       ['name', 'Name'],
-      ['arming_mode', 'Arms by'],
+      ['areas', 'Areas'],
+      ['arming_mode', 'Arm mode'],
     ],
-    inUse: v => !!v.name,
-    inUseLabel: 'Named',
+    inUse: v => !!v.name || (Array.isArray(v.areas) && v.areas.length > 0),
+    inUseLabel: 'In use',
     add: 'Add a suite',
-    empty: 'No arm suites have names',
+    empty: 'No arm suites set up',
     title: named('Arm suite'),
   },
   users: {

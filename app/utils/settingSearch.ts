@@ -2,6 +2,29 @@ import type { ResourceView } from './format'
 import type { Field } from './types'
 import { fieldLabel, namesFirst } from './format'
 
+// Use the identifiers printed on the keypad. A single area letter must
+// not match every occurrence of that letter in a name or arming mode.
+export function settingNumber(key: string, input: string) {
+  const query = input.trim()
+  if (key === 'areas') {
+    const id = /^(?:area\s+)?([a-z]|\d+)$/i.exec(query)?.[1]?.toUpperCase()
+    if (id) {
+      return /^\d+$/.test(id)
+        ? Number(id)
+        : id.charCodeAt(0) - 'A'.charCodeAt(0) + 1
+    }
+  }
+  const pattern = key === 'zones'
+    ? /^(?:zone\s+|#)(\d+)$/i
+    : key === 'suites'
+      ? /^(?:(?:arm )?suite\s+|#)(\d+)$/i
+      : undefined
+  const number = pattern?.exec(query)?.[1]
+  return number
+    ? Number(number)
+    : undefined
+}
+
 // A field link temporarily brings its column alongside the pinned identifiers.
 // Some settings, such as Entry 2 delay, normally appear only inside the editor.
 export function settingColumns(columns: ResourceView['columns'], field?: Field): ResourceView['columns'] {

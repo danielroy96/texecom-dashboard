@@ -1,6 +1,23 @@
 import type { Field } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { settingColumns, settingResults } from '~/utils/settingSearch'
+import { settingColumns, settingNumber, settingResults } from '~/utils/settingSearch'
+
+describe('keypad identifiers', () => {
+  it('finds areas by letter, label or number, including larger panels', () => {
+    expect(settingNumber('areas', ' b ')).toBe(2)
+    expect(settingNumber('areas', 'Area D')).toBe(4)
+    expect(settingNumber('areas', 'Area 31')).toBe(31)
+    expect(settingNumber('areas', 'Basement')).toBeUndefined()
+  })
+
+  it('accepts a qualified number without mistaking zone types for zone numbers', () => {
+    expect(settingNumber('zones', 'Zone 009')).toBe(9)
+    expect(settingNumber('zones', 'Entry/Exit 1')).toBeUndefined()
+    expect(settingNumber('zones', '#12')).toBe(12)
+    expect(settingNumber('suites', 'Arm suite 3')).toBe(3)
+    expect(settingNumber('suites', 'Zone 3')).toBeUndefined()
+  })
+})
 
 describe('setting search results', () => {
   const type = {

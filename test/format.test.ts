@@ -141,6 +141,18 @@ describe('bitsOn', () => {
   })
 })
 
+describe('arm suite slots', () => {
+  it('keeps assignments visible and reserves named suites during setup', () => {
+    const inUse = VIEWS.suites!.inUse!
+    expect(inUse({
+      name: '',
+      areas: [2],
+    })).toBe(true)
+    expect(inUse({ name: 'Evening', areas: [] })).toBe(true)
+    expect(inUse({ name: '', areas: [], arming_mode: 2 })).toBe(false)
+  })
+})
+
 describe('areasInUse', () => {
   it('leaves out areas with no zones', () => {
     const state = {
