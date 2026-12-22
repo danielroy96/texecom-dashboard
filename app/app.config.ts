@@ -22,6 +22,12 @@ export default defineAppConfig({
     // Keep the action colour and spinner while a request is under way.
     button: {
       compoundVariants: [
+        // Keep white button labels legible on light surfaces during hover and press.
+        {
+          color: 'primary',
+          variant: 'solid',
+          class: { base: 'hover:bg-primary/90 active:bg-primary/90' },
+        },
         {
           variant: 'solid',
           loading: false,

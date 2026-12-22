@@ -18,6 +18,7 @@ const snapshots = ref<Snapshot[]>([])
 const chosenSnapshot = ref<number | undefined>()
 const file = ref<File | null>(null)
 const comparing = ref(false)
+const comparison = useTemplateRef('comparison')
 const error = ref<string | null>(null)
 const result = ref<BackupCompare | null>(null)
 const picked = ref(new Set<string>())
@@ -30,26 +31,41 @@ const stopped = ref<string | null>(null)
 const lastRestore = ref<{ group: string, count: number } | null>(null)
 const undoingRestore = ref(false)
 
-onMounted(async () => {
+const source = ref('snapshot')
+const sources = [
+  { label: 'Snapshot', icon: 'i-lucide-camera', value: 'snapshot' },
+  { label: 'Wintex file', icon: 'i-lucide-file-up', value: 'file' },
+]
+const loading = ref(true)
+const listError = ref<string | null>(null)
+const selected = computed(() => snapshots.value.find(s => s.id === chosenSnapshot.value))
+const when = (t: string) => formatTime(t, { seconds: true })
+
+async function loadSnapshots() {
+  loading.value = true
+  listError.value = null
   try {
     snapshots.value = (await api<{ snapshots: Snapshot[] | null }>('snapshots')).snapshots ?? []
   }
-  catch {
-    snapshots.value = []
+  catch (err) {
+    listError.value = explainError(err)
+    return
   }
-  const id = Number(route.query.snapshot)
-  if (id && snapshots.value.some(s => s.id === id)) {
-    chosenSnapshot.value = id
-    await compare({ snapshot: id })
+  finally {
+    loading.value = false
   }
-})
-
-const when = (t: string) => formatTime(t)
-
-const snapshotItems = computed(() => snapshots.value.map(s => ({
-  label: when(s.taken),
-  value: s.id,
-})))
+  if (route.query.snapshot && source.value === 'snapshot') {
+    const id = Number(route.query.snapshot)
+    if (snapshots.value.some(s => s.id === id)) {
+      chosenSnapshot.value = id
+      await compare({ snapshot: id })
+    }
+    else {
+      error.value = 'This snapshot is no longer available. Choose another snapshot.'
+    }
+  }
+}
+onMounted(loadSnapshots)
 
 /** Wintex's factory defaults for this panel: PE64_V6_ENG.def for an Elite 64 on V6 firmware. */
 const defaultsFile = computed(() => {
@@ -62,20 +78,14 @@ const defaultsFile = computed(() => {
 })
 
 async function compare(from: { snapshot: number } | { file: File }) {
-  if (restoring.value || comparing.value)
+  if (restoring.value || comparing.value || undoingRestore.value)
     return
-  if ('snapshot' in from)
-    file.value = null
+  resetComparison()
   comparing.value = true
-  error.value = null
-  stopped.value = null
-  result.value = null
   try {
     result.value = 'snapshot' in from
       ? await api<BackupCompare>(`backups/compare?snapshot=${from.snapshot}`, { method: 'POST' })
       : await api<BackupCompare>(`backups/compare?name=${encodeURIComponent(from.file.name)}`, { method: 'POST', body: from.file })
-    picked.value = new Set()
-    riskAccepted.value = false
   }
   catch (err) {
     error.value = explainError(err)
@@ -83,21 +93,44 @@ async function compare(from: { snapshot: number } | { file: File }) {
   finally {
     comparing.value = false
   }
+  await nextTick()
+  const heading = comparison.value
+  if (heading && !document.querySelector('[role="dialog"]')) {
+    heading.focus({ preventScroll: true })
+    if (heading.getBoundingClientRect().bottom > window.innerHeight - 150)
+      heading.scrollIntoView({ block: 'start' })
+  }
 }
 
-// Changing the source invalidates both the comparison and its approval.
-watch(chosenSnapshot, () => {
+function resetComparison() {
   result.value = null
-  file.value = null
-}, { flush: 'sync' })
+  error.value = null
+  stopped.value = null
+  picked.value = new Set()
+  confirming.value = false
+}
 
-// A file dropped or chosen is compared at once.
-watch(file, (f) => {
-  if (f)
-    void compare({ file: f })
-  else if (result.value?.file.kind !== 'snapshot')
-    result.value = null
+watch([chosenSnapshot, source], resetComparison, { flush: 'sync' })
+watch(source, () => {
+  file.value = null
 })
+
+function chooseFile(f?: File | null) {
+  resetComparison()
+  file.value = null
+  if (!f)
+    return
+  if (!/\.(?:tdf|def|zip)$/i.test(f.name)) {
+    error.value = 'Choose a Wintex settings file (.tdf), factory defaults (.def) or an account (.zip).'
+    return
+  }
+  if (!f.size || f.size > (1 << 20)) {
+    error.value = f.size ? 'Choose a file no larger than 1 MB.' : 'This file is empty. Choose another file.'
+    return
+  }
+  file.value = f
+  void compare({ file: f })
+}
 
 const fileTitle = computed(() => {
   const f = result.value?.file
@@ -107,7 +140,7 @@ const fileTitle = computed(() => {
     case 'def': return `Wintex's factory defaults (${f.name})`
     case 'account': return `Wintex account ${f.name ?? ''}`.trim()
     case 'tdf': return `Wintex settings file ${f.name ?? ''}`.trim()
-    case 'snapshot': return `The snapshot of ${when(snapshots.value.find(s => s.id === f.snapshot)?.taken ?? '')}`
+    case 'snapshot': return `Snapshot #${f.snapshot} · ${when(selected.value?.taken ?? '')}`
   }
   return f.name ?? ''
 })
@@ -246,27 +279,30 @@ async function restore() {
 // Where the restore is: what to compare with, what to put back, putting it back.
 const steps = [
   {
-    title: 'Compare',
-    description: 'With a snapshot or a Wintex file',
+    title: 'Source',
     icon: 'i-lucide-git-compare',
     value: 'compare',
   },
   {
-    title: 'Choose',
-    description: 'Choose items to restore',
+    title: 'Choose items',
     icon: 'i-lucide-list-checks',
     value: 'choose',
   },
   {
     title: 'Restore',
-    description: 'One item at a time, recorded',
     icon: 'i-lucide-archive-restore',
     value: 'restore',
   },
 ]
-const step = computed(() => restoring.value || lastRestore.value || stopped.value
-  ? 'restore'
-  : result.value ? 'choose' : 'compare')
+const step = computed(() => {
+  if (restoring.value || stopped.value)
+    return 'restore'
+  if (result.value)
+    return 'choose'
+  return !comparing.value && lastRestore.value && !error.value
+    ? 'restore'
+    : 'compare'
+})
 
 /** The plan as before-and-after boxes. */
 const planGroups = computed(() => (result.value?.plan ?? []).map(p => ({
@@ -327,67 +363,88 @@ async function undoRestore() {
     id="backups"
     title="Backup and restore"
     icon="i-lucide-archive-restore"
-    description="Compare the panel's settings with a snapshot, a Wintex account or Wintex's factory defaults, and put back what differs. Codes are never in a backup, and never put back."
+    requires="schema"
+    description="Compare settings before choosing what to restore. User codes are excluded."
   >
     <UAlert
       v-if="info?.history === false"
-      color="neutral"
-      variant="subtle"
-      icon="i-lucide-archive-x"
-      title="The alarm service keeps no snapshots"
-      description="Comparing needs a snapshot of the panel, and the alarm service isn't set up to keep them."
+      color="neutral" variant="subtle" icon="i-lucide-archive-x"
+      title="Snapshots are turned off"
+      description="The alarm service needs a panel snapshot to compare settings, including Wintex files."
     />
 
     <template v-else>
       <UStepper
-        :items="steps" :model-value="step" disabled size="sm" class="w-full"
-        :ui="{ description: 'hidden @md/panel:block', wrapper: 'px-1' }"
+        :items="steps" :model-value="step" disabled size="sm" class="mx-auto w-full max-w-3xl"
+        :ui="{ wrapper: 'px-0.5' }"
       />
 
-      <div class="grid gap-4 @min-[46rem]/panel:grid-cols-2" :inert="restoring || comparing">
-        <UCard>
-          <template #header>
-            <CardTitle icon="i-lucide-camera">
-              A snapshot
-            </CardTitle>
-          </template>
-          <p class="mb-3 text-sm text-muted">
-            One of the copies in Settings history, to undo what's changed since.
-          </p>
-          <div class="@container/backup flex flex-wrap gap-2">
-            <USelect v-model="chosenSnapshot" aria-label="Backup snapshot" :items="snapshotItems" placeholder="Choose a snapshot" class="min-w-0 flex-[1_1_13rem]" :ui="{ value: 'whitespace-normal text-start', itemLabel: 'whitespace-normal' }" />
-            <UButton
-              label="Compare"
-              class="w-full justify-center @min-[21rem]/backup:w-auto"
-              icon="i-lucide-git-compare"
-              :disabled="chosenSnapshot === undefined"
-              :loading="comparing && !file"
-              @click="chosenSnapshot !== undefined && compare({ snapshot: chosenSnapshot })"
-            />
-          </div>
-        </UCard>
-
-        <UCard>
-          <template #header>
-            <CardTitle icon="i-lucide-file-up">
-              A Wintex file
-            </CardTitle>
-          </template>
-          <UFileUpload
-            v-model="file"
-            accept=".tdf,.def,.zip"
-            icon="i-lucide-file-up"
-            label="Drop a Wintex file here, or choose one"
-            :description="`An account's .tdf from Wintex's Customers folder, a zip downloaded from Settings history, or the factory defaults from Wintex's Defaults folder${defaultsFile ? ` (for this panel, ${defaultsFile})` : ''}.`"
-            layout="list"
-            :disabled="comparing"
-            class="min-h-36 w-full"
+      <UCard :inert="restoring || comparing || undoingRestore" :ui="{ body: 'space-y-4' }">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <UTabs
+            v-model="source" :items="sources" :content="false" aria-label="Backup source"
+            class="w-full @md/panel:w-auto"
+            :ui="{ trigger: 'px-2 @max-xs/panel:text-xs' }"
           />
-        </UCard>
-      </div>
+          <UButton
+            to="/history" variant="link" color="neutral" size="sm" trailing-icon="i-lucide-arrow-right"
+            label="Settings history" class="-mx-2 @max-md/panel:hidden"
+          />
+        </div>
+        <USkeleton v-if="loading" class="h-10 w-full" />
+        <UAlert
+          v-else-if="listError && source === 'snapshot'"
+          title="Couldn’t load snapshots" :description="listError" color="error" variant="subtle" icon="i-lucide-circle-x"
+          :actions="[{ label: 'Retry', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', onClick: loadSnapshots }]"
+        />
+        <UEmpty
+          v-else-if="!listError && !snapshots.length"
+          title="No snapshots yet" icon="i-lucide-camera" variant="naked" size="sm"
+          description="The first comparison needs a snapshot. Open Settings history and choose Read again to take one."
+          :actions="[{ label: 'Settings history', to: '/history', trailingIcon: 'i-lucide-arrow-right' }]"
+        />
+        <div v-else-if="source === 'snapshot'" class="@container/backup flex flex-wrap items-start gap-2">
+          <div class="min-w-0 flex-[1_1_15rem] space-y-2">
+            <SnapshotPicker v-model="chosenSnapshot" :snapshots="snapshots" label="Backup snapshot" class="w-full" />
+            <p class="text-xs text-muted">
+              <template v-if="selected">
+                {{ snapshotOption(selected).description }} · {{ selected.panel }} {{ selected.firmware }}
+              </template>
+              <template v-else>
+                Compare the panel with a copy from Settings history.
+              </template>
+            </p>
+          </div>
+          <UButton
+            label="Compare" class="w-full justify-center @min-[23rem]/backup:w-auto"
+            icon="i-lucide-git-compare" :disabled="!selected" :loading="comparing"
+            @click="selected && compare({ snapshot: selected.id })"
+          />
+        </div>
+        <template v-else>
+          <UFileUpload
+            :model-value="file" accept=".tdf,.def,.zip" reset :file-image="false"
+            :icon="file ? false : 'i-lucide-file-up'"
+            :label="file ? 'Choose another file' : 'Choose or drop a Wintex file to compare'"
+            :description="file ? undefined : 'Settings (.tdf), factory defaults (.def) or an account (.zip) · Up to 1 MB'"
+            :ui="file ? { base: 'p-1', wrapper: 'p-1', label: 'mt-0' } : undefined"
+            layout="list" :disabled="comparing" class="w-full"
+            @update:model-value="chooseFile"
+            @reject="files => chooseFile(files[0] ?? null)"
+          />
+          <p v-if="!file" class="text-xs wrap-anywhere text-muted">
+            For an account, include the .cif and .tdf files in the same zip.
+            <template v-if="defaultsFile">
+              Factory defaults for this panel use {{ defaultsFile }}.
+            </template>
+          </p>
+          <UButton v-if="file" :loading="comparing" class="justify-center @max-md/panel:w-full" label="Compare again" icon="i-lucide-git-compare" @click="compare({ file })" />
+        </template>
+      </UCard>
+      <UProgress v-if="comparing" aria-label="Comparing settings" size="xs" />
     </template>
 
-    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't compare" :description="error" />
+    <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn’t compare" :description="error" />
     <UAlert v-if="stopped" color="error" variant="subtle" icon="i-lucide-circle-x" title="Restore stopped" :description="stopped" />
     <UAlert
       v-if="lastRestore"
@@ -401,13 +458,14 @@ async function undoRestore() {
 
     <UCard v-if="result">
       <template #header>
-        <CardTitle icon="i-lucide-git-compare">
-          {{ fileTitle }}
-        </CardTitle>
-        <p class="mt-1 text-sm text-muted">
-          Latest panel snapshot · {{ when(result.panel.taken) }}, updated with subsequent dashboard writes. The service rechecks each proposed change.
-          If something has changed since, take a new snapshot first (Settings history, Read again).
-        </p>
+        <div ref="comparison" class="jump-target" tabindex="-1" role="group" :aria-label="fileTitle">
+          <CardTitle icon="i-lucide-git-compare">
+            {{ fileTitle }}
+          </CardTitle>
+          <p class="mt-1 text-sm text-muted">
+            Compared with panel snapshot #{{ result.panel.id }} from {{ when(result.panel.taken) }} and any later changes sent from the dashboard.
+          </p>
+        </div>
       </template>
 
       <div class="space-y-4">
