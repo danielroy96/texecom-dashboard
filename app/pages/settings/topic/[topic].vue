@@ -10,6 +10,8 @@ const { schema } = usePanel()
 const { find } = useChanges()
 
 const topic = computed(() => TOPICS[String(route.params.topic)])
+const related = computed(() => schema.value?.resources.find(r => r.key === topic.value?.related))
+const clock = useTemplateRef('clock')
 const parts = computed(() => (topic.value?.parts ?? [])
   .map(p => ({
     ...p,
@@ -24,15 +26,17 @@ watch([filter, topic], () => {
 })
 const shownParts = computed(() => {
   const exact = filter.value && filter.value === route.query.find && route.query.field
-  return parts.value.filter(({ resource, sections }) => {
+  return parts.value.map(({ resource, sections }) => {
     const draft = find(resource.key, resource.first)
-    return resource.fields.some(f => sections.includes(f.section ?? '')
+    const total = resource.fields.filter(f => sections.includes(f.section ?? '')
       && (!onlyChanged.value || (draft && f.key in draft.after))
       && (exact
         ? f.key === exact && f.label === filter.value
-        : matches(f, filter.value)))
-  })
+        : matches(f, filter.value))).length
+    return { resource, sections, total }
+  }).filter(part => part.total)
 })
+const matchesCount = computed(() => shownParts.value.reduce((sum, part) => sum + part.total, 0))
 // Use the same reactive entries as the full lists. A failed fresh read
 // must not be replaced with a successful cached response, or hide the
 // other two lists. Subscribe once in setup, enabling only this topic's lists.
@@ -54,8 +58,16 @@ const cards = computed(() => shownParts.value.map((part) => {
     error: read.error.value,
   }
 }))
+const links = computed(() => filter.value || onlyChanged.value
+  ? []
+  : cards.value.flatMap(part => part.item
+      ? settingSections(part.resource, part.sections)
+      : []))
 async function readAgain() {
-  await Promise.all(active.value.map(r => r.readAgain()))
+  await Promise.all([
+    clock.value?.load(),
+    ...active.value.map(r => r.readAgain()),
+  ])
 }
 
 const panelBusy = usePanelBusy(readAgain)
@@ -75,9 +87,14 @@ watch(() => active.value.map(r => r.error.value).find(err => errorCode(err) === 
     :icon="topic?.icon"
     :description="topic?.description"
   >
+    <template v-if="topic && related && !filter && !onlyChanged" #description>
+      {{ topic.description }}
+      <ULink :to="`/settings/${related.key}`" class="inline-block text-primary underline underline-offset-2">
+        View {{ resourceLabel(related) }}
+      </ULink>
+    </template>
     <template v-if="topic && schema" #filters>
-      <FilterInput v-model="filter" label="Find a setting" />
-      <USwitch v-if="!filter" v-model="onlyChanged" label="Changed only" class="shrink-0 @max-[22rem]/panel:order-last @max-[22rem]/panel:basis-full" />
+      <SettingTools v-model:filter="filter" v-model:changed="onlyChanged" numbered :links="links" :matches="matchesCount" />
     </template>
     <template v-if="topic && schema" #actions>
       <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read these settings from the panel" :loading="loading" @click="readAgain" />
@@ -96,38 +113,43 @@ watch(() => active.value.map(r => r.error.value).find(err => errorCode(err) === 
         :actions="[{ label: 'Show every setting', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: () => { filter = ''; onlyChanged = false } }]"
       />
 
-      <UCard v-for="part in cards" :key="part.resource.key" class="max-w-3xl">
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle :icon="viewFor(part.resource.key).icon">
-              {{ resourceLabel(part.resource) }}
-            </CardTitle>
-            <UButton
-              :to="`/settings/${part.resource.key}`" size="sm" variant="ghost" color="neutral"
-              label="View all" :aria-label="`View all ${resourceLabel(part.resource)}`" trailing-icon="i-lucide-arrow-right"
+      <SettingLayout v-if="cards.length" :links="links">
+        <UCard v-if="route.params.topic === 'clock' && !filter && !onlyChanged" :ui="{ body: 'p-4 sm:p-4' }">
+          <PanelClock ref="clock" settings />
+        </UCard>
+        <UCard v-for="part in cards" :id="`list-${part.resource.key}`" :key="part.resource.key" tabindex="-1" class="jump-target">
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle :icon="viewFor(part.resource.key).icon">
+                {{ resourceLabel(part.resource) }}
+              </CardTitle>
+              <UButton
+                :to="`/settings/${part.resource.key}`" size="sm" variant="ghost" color="neutral"
+                label="View all" :aria-label="`View all ${resourceLabel(part.resource)}`" trailing-icon="i-lucide-arrow-right"
+              />
+            </div>
+          </template>
+          <UAlert
+            v-if="part.error && errorCode(part.error) !== 'udl_busy'" color="error" variant="subtle"
+            icon="i-lucide-circle-x" :class="{ 'mb-4': part.item }"
+            :title="`Couldn't read ${resourceLabel(part.resource)}${part.item ? ' · Showing the last read' : ''}`"
+            :description="explainError(part.error)"
+            :actions="[{ label: 'Try again', variant: 'outline', loading: part.loading, onClick: () => reads[part.resource.key]!.readAgain() }]"
+          />
+          <div v-if="!part.item && (!part.error || errorCode(part.error) === 'udl_busy')">
+            <div v-if="part.loading" class="space-y-6">
+              <USkeleton v-for="n in 3" :key="n" class="h-16" />
+            </div>
+            <UEmpty
+              v-else
+              :icon="panelBusy.busy.value ? 'i-lucide-hourglass' : 'i-lucide-circle-x'"
+              :description="panelBusy.busy.value ? 'Waiting for the panel…' : 'Nothing to show until the panel can be read.'"
+              variant="naked"
             />
           </div>
-        </template>
-        <UAlert
-          v-if="part.error && errorCode(part.error) !== 'udl_busy'" color="error" variant="subtle"
-          icon="i-lucide-circle-x" :class="{ 'mb-4': part.item }"
-          :title="`Couldn't read ${resourceLabel(part.resource)}${part.item ? ' · Showing the last read' : ''}`"
-          :description="explainError(part.error)"
-          :actions="[{ label: 'Try again', variant: 'outline', loading: part.loading, onClick: () => reads[part.resource.key]!.readAgain() }]"
-        />
-        <div v-if="!part.item && (!part.error || errorCode(part.error) === 'udl_busy')">
-          <div v-if="part.loading" class="space-y-6">
-            <USkeleton v-for="n in 3" :key="n" class="h-16" />
-          </div>
-          <UEmpty
-            v-else
-            :icon="panelBusy.busy.value ? 'i-lucide-hourglass' : 'i-lucide-circle-x'"
-            :description="panelBusy.busy.value ? 'Waiting for the panel…' : 'Nothing to show until the panel can be read.'"
-            variant="naked"
-          />
-        </div>
-        <ItemEditor v-if="part.item" :resource="part.resource" :item="part.item" :filter="filter" :only="part.sections" :only-changed="onlyChanged" :hide-section="route.params.topic === 'reporting' && part.sections.length === 1" />
-      </UCard>
+          <ItemEditor v-if="part.item" :resource="part.resource" :item="part.item" :filter="filter" :only="part.sections" :only-changed="onlyChanged" :hide-section="part.sections.length === 1" />
+        </UCard>
+      </SettingLayout>
     </template>
   </PagePanel>
 </template>

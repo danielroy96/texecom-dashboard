@@ -13,6 +13,7 @@ const props = defineProps<{
   onlyChanged?: boolean
   hideSection?: boolean
   assignment?: string
+  listOrder?: 'section' | 'keypad'
 }>()
 const emit = defineEmits<{ clear: [] }>()
 const route = useRoute()
@@ -91,7 +92,7 @@ const reportRisk = computed(() => sharedReportRisk(props.resource.key, shownFiel
 // they're what was searched for. A section whose settings share one manual reference (Zone setup
 // (5.1)) shows it once, by its heading, unless it only repeats the heading.
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-const groups = computed(() => sections(shownFields.value.filter(f => !f.detail || props.filter)).map((g) => {
+const groups = computed(() => sections(shownFields.value.filter(f => !f.detail || props.filter), props.listOrder === 'keypad').map((g) => {
   const refs = new Set(g.fields.filter(f => !isUserCode(f)).map(f => f.ref))
   const ref = refs.size === 1 && g.fields.length > 1
     ? g.fields.find(f => !isUserCode(f))?.ref
@@ -108,7 +109,7 @@ const details = computed(() => props.filter
   ? []
   : shownFields.value.filter(f => f.detail))
 
-const sectionID = (name: string) => `section-${props.resource.key}-${encodeURIComponent(name)}`
+const sectionID = (name: string) => settingSectionID(props.resource.key, name)
 const reason = computed(() => {
   const field = props.resource.fields.find(f => f.key === exact.value)
   if (field?.exclude_when)
@@ -154,9 +155,9 @@ const sectionLinks = computed(() => blocks.value.flatMap(({ group }) => {
 const showChangedOnly = computed(() => !props.only && props.resource.fields.length > 8)
 // A filtered topic or panel-wide list already has a clear button in the page toolbar.
 // An item drawer needs its own because the toolbar is behind the drawer.
-const showToolbar = computed(() => props.filter
-  ? !props.only && props.resource.count > 1
-  : showChangedOnly.value || sectionLinks.value.length > 2 || anyWritable.value)
+const showToolbar = computed(() => !props.listOrder && !props.only && (props.filter
+  ? props.resource.count > 1
+  : showChangedOnly.value || sectionLinks.value.length > 2 || anyWritable.value))
 function applyPreset(name: string | undefined) {
   const p = presets.value.find(x => x.name === name)
   if (!p)
@@ -261,7 +262,7 @@ function applyPreset(name: string | undefined) {
             :original="item.values[field.key]"
             :values="staged"
             :saved-summary="field.key === 'function' || (resource.key === 'users' && field.key === 'type')"
-            :show-status="mixed" :schedule-group="timer"
+            :show-status="mixed" :schedule-group="timer" :resource-key="resource.key"
             :hide-ref="!hideSection && !!block.group.ref && (groups.length > 1 || !!only)"
             :report-code="isReportList(resource.key)" :shared-risk="reportRisk"
             @change="v => stage(resource, item, title, field.key, v)"
@@ -307,8 +308,8 @@ function applyPreset(name: string | undefined) {
     </p>
     <UEmpty
       v-if="!groups.length && !details.length"
-      :icon="changedOnly ? 'i-lucide-list-filter' : 'i-lucide-search-x'"
-      :title="changedOnly ? 'No changes in this section' : exact ? `“${filter}” does not apply to this item` : 'No matching settings'"
+      :icon="changedOnly || onlyChanged ? 'i-lucide-list-filter' : 'i-lucide-search-x'"
+      :title="changedOnly || onlyChanged ? 'No changes in this section' : exact ? `“${filter}” does not apply to this item` : 'No matching settings'"
       :description="exact ? reason : undefined"
       variant="naked"
     />

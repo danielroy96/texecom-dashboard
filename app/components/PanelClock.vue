@@ -6,6 +6,7 @@ import type { Clock } from '~/utils/types'
 // service sets the clock to its own time (never the browser's), and only while every area is
 // disarmed.
 
+defineProps<{ settings?: boolean }>()
 const { api } = useApi()
 const toast = useToast()
 const clock = ref<Clock | null>(null)
@@ -43,6 +44,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => clearInterval(timer))
 
+defineExpose({ load })
 const off = computed(() => !!clock.value && Math.abs(clock.value.drift_seconds) > 60)
 
 const live = useLivePanel()
@@ -80,7 +82,8 @@ async function setNow() {
 <template>
   <div class="space-y-2">
     <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
-      <span class="text-muted">Clock</span>
+      <span v-if="settings" class="inline-flex items-center gap-2 font-medium text-highlighted"><UIcon name="i-lucide-clock" class="size-4" />Panel clock</span>
+      <span v-else class="text-muted">Clock</span>
       <div v-if="clock" class="ms-auto flex flex-wrap items-center justify-end gap-1 tabular-nums">
         <UPopover v-model:open="showingDetails" :content="{ align: 'end', collisionPadding: 12 }">
           <UButton
@@ -89,7 +92,7 @@ async function setNow() {
             :ui="{ trailingIcon: 'size-3 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none' }"
           >
             <span class="sr-only">Panel clock details</span>
-            {{ clock.panel_time.slice(11, 16) }}
+            {{ settings ? formatTime(clock.panel_time, { date: true }) : clock.panel_time.slice(11, 16) }}
             <span :class="off ? 'text-warning' : 'text-muted'">· {{ formatDrift(clock.drift_seconds) }}</span>
           </UButton>
           <template #content>

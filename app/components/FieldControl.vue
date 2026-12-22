@@ -24,6 +24,7 @@ const props = defineProps<{
   reportCode?: boolean
   /** The period heading and day selection instructions are shared. */
   scheduleGroup?: boolean
+  resourceKey?: string
   /** Shown once above all the report codes in this editor. */
   sharedRisk?: string
 }>()
@@ -59,6 +60,11 @@ const optionUI = {
   value: 'whitespace-normal text-start wrap-anywhere',
   itemLabel: 'whitespace-normal wrap-anywhere',
 }
+// Both choices fit on a System config screen. If the stored value
+// isn't recognised, retain the select's fallback and recovery path.
+const paired = computed(() => props.resourceKey === 'system_config' && !props.mixed && options.value.length === 2
+  && options.value.some(o => o.value === props.value))
+const longChoices = computed(() => options.value.some(o => o.label.length > 17))
 // Long lists (zone types, output types) get a search.
 const searchable = computed(() => options.value.length > 8)
 // A stored type number can be outside the new output group's list.
@@ -136,7 +142,7 @@ const helpShown = computed(() => helpParts(shortHelp.value && !showAllHelp.value
 // Common times, one click each, for timers. They follow the panel's value, not the edit, so they
 // stay put while someone tries them.
 const chips = computed(() => commonTimes(props.field, props.timesNear ?? props.original))
-const volumeLevels = computed(() => props.field.key === 'volume' && props.field.min === 1 && props.field.max === 8
+const volumeLevels = computed(() => ['volume', 'advisory_volume', 'chime_volume'].includes(props.field.key) && props.field.min === 1 && props.field.max === 8
   ? Array.from({ length: 8 }, (_, i) => ({
       label: String(i + 1),
       value: i + 1,
@@ -239,6 +245,16 @@ const hint = computed(() => {
       class="w-full font-mono"
       @update:model-value="v => emit('change', String(v))"
     />
+    <URadioGroup
+      v-else-if="paired" :aria-label="fieldLabel(field)"
+      :model-value="value as number" :items="options" variant="card" orientation="horizontal"
+      :ui="{
+        fieldset: longChoices ? 'grid grid-cols-1 gap-1.5 @min-[26rem]/editor:grid-cols-2' : 'grid grid-cols-2 gap-1.5',
+        item: 'px-2 py-2 @min-[26rem]/editor:px-3',
+        wrapper: 'min-w-0 ms-2 wrap-anywhere',
+      }"
+      @update:model-value="v => emit('change', v as number)"
+    />
     <template v-else-if="field.kind === 'enum'">
       <USelectMenu
         v-if="searchable"
@@ -319,6 +335,7 @@ const hint = computed(() => {
     />
     <BitmaskOptions
       v-else-if="field.kind === 'bitmask'"
+      :area-options="resourceKey === 'area_options'"
       :field="field"
       :value="value"
       @change="v => emit('change', v)"

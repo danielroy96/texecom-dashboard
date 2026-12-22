@@ -6,6 +6,7 @@ import type { Field, FieldValue } from '~/utils/types'
 const props = defineProps<{
   field: Field
   value?: FieldValue
+  areaOptions?: boolean
   flag?: (bit: number) => boolean | 'indeterminate'
 }>()
 const emit = defineEmits<{
@@ -23,6 +24,16 @@ const selected = computed(() => Array.isArray(props.value)
   ? props.value.map(String)
   : [])
 const explained = computed(() => items.value.some(o => o.description))
+// On Area options the same positions represent the same areas in every row.
+// Keep the whole card clickable and make room for names assigned on the panel.
+const namedAreas = computed(() => items.value.some(o => o.label.length > 2))
+const areaLayout = computed(() => {
+  if (namedAreas.value)
+    return 'grid grid-cols-2 @min-[34rem]/editor:grid-cols-4 gap-2'
+  return items.value.length <= 4
+    ? 'grid max-w-sm grid-cols-4 gap-1.5'
+    : 'grid grid-cols-4 @min-[34rem]/editor:grid-cols-8 gap-1.5'
+})
 // Keep area letters together. Longer choices need a consistent reading order
 // even when the names of individual areas or keypads take more than one line.
 const layout = computed(() => {
@@ -35,12 +46,29 @@ const layout = computed(() => {
   return 'grid grid-cols-1 @min-[20rem]/editor:grid-cols-2 gap-x-3 gap-y-2'
 })
 
-const cardLayout = computed(() => ['udl_options', 'digi_options', 'options'].includes(props.field.key)
+const cardLayout = computed(() => [
+  'udl_options',
+  'digi_options',
+  'options',
+  'monitor_hardware',
+].includes(props.field.key)
   ? props.field.key === 'options'
     ? 'grid grid-cols-1 @min-[30rem]/editor:grid-cols-2 gap-2'
     : 'grid grid-cols-1 @min-[34rem]/editor:grid-cols-2 gap-2'
   : 'flex flex-col gap-y-2')
 const optionUI = { wrapper: 'min-w-0 wrap-anywhere', description: 'mt-0.5 text-xs leading-relaxed' }
+const groupUI = computed(() => {
+  if (props.areaOptions) {
+    return {
+      fieldset: areaLayout.value,
+      item: namedAreas.value ? 'px-2 py-2' : 'justify-center px-1 py-2',
+      wrapper: namedAreas.value ? optionUI.wrapper : 'w-auto ms-1.5',
+    }
+  }
+  return explained.value
+    ? { ...optionUI, item: 'px-3 py-2', fieldset: cardLayout.value }
+    : { ...optionUI, fieldset: layout.value }
+})
 </script>
 
 <template>
@@ -62,9 +90,9 @@ const optionUI = { wrapper: 'min-w-0 wrap-anywhere', description: 'mt-0.5 text-x
     :aria-label="fieldLabel(field)"
     :model-value="selected"
     :items="items"
-    :variant="explained ? 'card' : 'list'"
+    :variant="explained || areaOptions ? 'card' : 'list'"
     :orientation="explained ? 'vertical' : 'horizontal'"
-    :ui="explained ? { ...optionUI, item: 'px-3 py-2', fieldset: cardLayout } : { ...optionUI, fieldset: layout }"
+    :ui="groupUI"
     @update:model-value="v => emit('change', (v as string[]).map(Number))"
   />
 </template>

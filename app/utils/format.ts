@@ -243,6 +243,7 @@ export interface Topic {
   group: NavGroup
   icon: string
   description: string
+  related?: string
   parts: Array<{ resource: string, sections: string[] }>
 }
 
@@ -251,7 +252,8 @@ export const TOPICS: Record<string, Topic> = {
     label: 'Bells and sounders',
     group: 'Bells and sounds',
     icon: 'i-lucide-bell',
-    description: 'How long the bell rings and when, the panel\'s speaker and volumes, and how many alarms before a zone stops sounding. Each area\'s own bell delay and duration are on its page under Areas.',
+    description: 'Set bell delays, alarm confirmation, speaker tones and volume. Individual areas can have their own bell times.',
+    related: 'areas',
     parts: [
       {
         resource: 'system_timers',
@@ -271,7 +273,8 @@ export const TOPICS: Record<string, Topic> = {
     label: 'Zone behaviour',
     group: 'Detection and arming',
     icon: 'i-lucide-radar',
-    description: 'Panel-wide rules for zones: double knock and beam pair windows, soak test, response times, and what counts as a fault.',
+    description: 'Set zone response times, double knock and beam pair timing, soak tests and fault behaviour.',
+    related: 'zones',
     parts: [
       {
         resource: 'system_timers',
@@ -287,7 +290,8 @@ export const TOPICS: Record<string, Topic> = {
     label: 'Arming and omitting',
     group: 'Detection and arming',
     icon: 'i-lucide-shield-check',
-    description: 'How arming finishes, what can be omitted, and the code and lockout rules.',
+    description: 'Set exit and automatic arming delays, omission rules, code tampers and engineer access.',
+    related: 'area_options',
     parts: [
       {
         resource: 'system_timers',
@@ -303,7 +307,7 @@ export const TOPICS: Record<string, Topic> = {
     label: 'Clock',
     group: 'Schedules',
     icon: 'i-lucide-clock',
-    description: 'Summer time and the clock\'s adjustment.',
+    description: 'Check panel time and configure the clock format, summer time and daily correction.',
     parts: [
       {
         resource: 'system_config',
@@ -339,7 +343,8 @@ export const TOPICS: Record<string, Topic> = {
     label: 'Device timers',
     group: 'Devices',
     icon: 'i-lucide-timer',
-    description: 'Panel-wide timings for outputs and wireless devices.',
+    description: 'Set output pulse lengths, wireless supervision and keyfob behaviour.',
+    related: 'outputs',
     parts: [
       {
         resource: 'system_timers',
@@ -355,7 +360,8 @@ export const TOPICS: Record<string, Topic> = {
     label: 'Keypads and power',
     group: 'Panel',
     icon: 'i-lucide-plug-zap',
-    description: 'Panel-wide keypad behaviour, mains and battery, the service reminder and the rest.',
+    description: 'Set keypad timeouts, power and battery checks, service reminders and hardware monitoring.',
+    related: 'keypads',
     parts: [
       {
         resource: 'system_timers',
@@ -414,7 +420,7 @@ export const VIEWS: Record<string, ResourceView> = {
   },
   area_options: {
     icon: 'i-lucide-sliders-horizontal',
-    description: 'Which areas each option applies to, all in one list as on the keypad\'s Area options menu. Each area\'s options are also on a tab of its page under Areas.',
+    description: 'Select the areas each option applies to. For one area, open its Area options tab under Areas.',
     columns: [],
     title: () => 'Area options',
   },
@@ -507,19 +513,19 @@ export const VIEWS: Record<string, ResourceView> = {
   },
   system_timers: {
     icon: 'i-lucide-timer',
-    description: 'Every delay and duration for the whole panel in one list, numbered as on the keypad\'s System timers menu. The same settings are also grouped by topic in the sidebar.',
+    description: 'Set panel-wide delays and durations. The numbers match the System timers menu on the keypad.',
     columns: [],
     title: () => 'System timers',
   },
   system_config: {
     icon: 'i-lucide-toggle-right',
-    description: 'Every two-way choice for how the whole panel behaves in one list, numbered as on the keypad\'s System config menu. The same settings are also grouped by topic in the sidebar.',
+    description: 'Configure panel behaviour by section or follow the System config numbers on the keypad.',
     columns: [],
     title: () => 'System config',
   },
   system_options: {
     icon: 'i-lucide-settings-2',
-    description: 'Volumes, alarm limits, the clock and the panel\'s speaker in one list, numbered as on the keypad\'s System options menu. The same settings are also grouped by topic in the sidebar.',
+    description: 'Adjust speaker volume, alarm limits, the clock and modem level. Speaker tones and hardware monitoring have their own keypad menus.',
     columns: [],
     title: () => 'System options',
   },
@@ -656,8 +662,53 @@ export function matchingZones<T extends { name: string, number: number }>(query:
   return matches.sort((a, b) => Number(b.name.toLowerCase() === q) - Number(a.name.toLowerCase() === q)).slice(0, 6)
 }
 
-/** Fields in their sections, in order of first appearance. */
-export function sections(fields: Field[]) {
+// The numbered lists overlap. A qualified keypad reference must not
+// return other menus or a help sentence that happens to mention it.
+function menuReference(text: string) {
+  const match = /^(?:system )?(timers?|config|options?|area options?)(?: option)?\s*#?(\d{1,2})$/i.exec(text)
+  return match
+    ? {
+        menu: match[1]!.toLowerCase().replace(/s$/, ''),
+        number: Number(match[2]),
+      }
+    : undefined
+}
+
+/** Keep sections in first-appearance order, or group a keypad menu in tens. */
+export function sections(fields: Field[], keypadOrder = false): Array<{ name: string, fields: Field[] }> {
+  if (keypadOrder) {
+    // Include separate Global Options entries (e.g. Monitor hardware)
+    // after the numbered menu. Never invent a keypad number for them.
+    const numbered = fields.flatMap((field) => {
+      const ref = menuReference(field.ref ?? '')
+      return ref
+        ? [
+            { number: ref.number, field },
+          ]
+        : []
+    }).sort((a, b) => a.number - b.number)
+    const ranges = new Map<number, Field[]>()
+    for (const { number, field } of numbered) {
+      const start = number - number % 10
+      if (!ranges.has(start))
+        ranges.set(start, [])
+      ranges.get(start)!.push(field)
+    }
+    const groups = Array.from(ranges.values(), (items) => {
+      const first = items[0]!.ref!
+      const last = items.at(-1)!.ref!
+      return {
+        name: first === last
+          ? first
+          : `${first}–${last.split(' ').at(-1)}`,
+        fields: items,
+      }
+    })
+    return [
+      ...groups,
+      ...sections(fields.filter(f => !menuReference(f.ref ?? ''))),
+    ]
+  }
   const out: Array<{ name: string, fields: Field[] }> = []
   for (const f of fields) {
     const name = timerPeriod(f) ?? f.section ?? ''
@@ -676,6 +727,14 @@ export function matches(field: Field, query: string) {
   const q = query.trim().toLowerCase()
   if (!q)
     return true
+  const ref = menuReference(field.ref ?? '')
+  if (ref) {
+    const queryRef = menuReference(q)
+    if (queryRef)
+      return ref.menu === queryRef.menu && ref.number === queryRef.number
+    if (/^(?:\d{2}|#\d{1,2})$/.test(q))
+      return ref.number === Number(q.replace('#', ''))
+  }
   return [
     field.label,
     field.ref,

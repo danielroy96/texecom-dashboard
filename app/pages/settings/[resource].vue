@@ -82,6 +82,28 @@ const drafts = computed(() => {
 // on a one-item page), which narrows the editor to that setting.
 const search = ref('')
 const findSetting = useSettingFilter()
+const fullList = computed(() => single.value && resource.value?.key !== 'comms')
+const numberedList = computed(() => [
+  'system_timers',
+  'system_config',
+  'system_options',
+  'area_options',
+].includes(resource.value?.key ?? ''))
+const changedOnly = ref(false)
+const listOrder = ref<'section' | 'keypad'>('section')
+const listLinks = computed(() => fullList.value && resource.value && items.value.length && !findSetting.value && !changedOnly.value
+  ? settingSections(resource.value, undefined, listOrder.value === 'keypad')
+  : [])
+const matchesCount = computed(() => {
+  const list = resource.value
+  if (!fullList.value || !list || !findSetting.value)
+    return undefined
+  const exact = route.query.find === findSetting.value && route.query.field
+  return list.fields.filter(f => exact
+    ? f.key === exact
+    : matches(f, findSetting.value)).length
+})
+watch(findSetting, () => changedOnly.value = false)
 const exactNumber = computed(() => settingNumber(resource.value?.key ?? '', search.value))
 const targetField = computed(() => findSetting.value && !single.value && findSetting.value === route.query.find
   ? resource.value?.fields.find(field => field.key === route.query.field)
@@ -291,6 +313,8 @@ watch(items, (list) => {
 })
 watch(() => resource.value?.key, () => {
   selected.value = null
+  listOrder.value = 'section'
+  changedOnly.value = false
   rowSelection.value = {}
   search.value = ''
   onlyInUse.value = !timers.value && !(setupSlot.value && targetKey.value)
@@ -874,7 +898,8 @@ const placeholder = computed(() => reports.value
       </ULink>
     </template>
     <template v-if="resource && !showSetup" #filters>
-      <FilterInput v-if="single" v-model="findSetting" label="Find a setting" />
+      <SettingTools v-if="fullList" v-model:filter="findSetting" v-model:changed="changedOnly" :links="listLinks" :matches="matchesCount" :numbered="numberedList" />
+      <FilterInput v-else-if="single" v-model="findSetting" label="Find a setting" />
       <template v-else>
         <FilterInput v-model="search" :label="searchLabel" :placeholder="placeholder" :class="reports ? 'basis-44' : 'basis-28'" />
         <UBadge
@@ -892,7 +917,7 @@ const placeholder = computed(() => reports.value
       </template>
     </template>
     <template v-if="resource" #actions>
-      <span v-if="readNote && !ticked.length" class="hidden text-xs text-muted whitespace-nowrap @lg/panel:inline" role="status">{{ readNote }}</span>
+      <span v-if="readNote && !ticked.length" class="hidden text-xs text-muted whitespace-nowrap" :class="fullList ? '@min-[44rem]/panel:inline' : '@lg/panel:inline'" role="status">{{ readNote }}</span>
       <template v-if="ticked.length">
         <UButton v-if="ticked.length > 1" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
         <UButton color="neutral" variant="ghost" icon="i-lucide-x" label="Clear" @click="rowSelection = {}" />
@@ -950,21 +975,34 @@ const placeholder = computed(() => reports.value
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :title="items.length ? 'Couldn\'t read the panel again: showing the last read' : 'Couldn\'t read the panel'" :description="error" />
 
       <CommunicationsLinks v-if="(resource.key === 'comms' || (resource.key === 'arcs' && (showSetup || !compact))) && !findSetting" />
-      <UCard v-if="single" class="max-w-3xl">
-        <div v-if="!items[0]">
-          <div v-if="loading" class="space-y-6">
-            <USkeleton v-for="n in 4" :key="n" class="h-16" />
+      <SettingLayout v-if="single" :links="listLinks">
+        <UCard>
+          <div v-if="!items[0]">
+            <div v-if="loading" class="space-y-6">
+              <USkeleton v-for="n in 4" :key="n" class="h-16" />
+            </div>
+            <UEmpty
+              v-else
+              :icon="panelBusy.busy.value ? 'i-lucide-hourglass' : 'i-lucide-circle-x'"
+              :description="panelBusy.busy.value ? 'Waiting for the panel…' : 'Nothing to show until the panel can be read.'"
+              variant="naked"
+            />
           </div>
-          <UEmpty
-            v-else
-            :icon="panelBusy.busy.value ? 'i-lucide-hourglass' : 'i-lucide-circle-x'"
-            :description="panelBusy.busy.value ? 'Waiting for the panel…' : 'Nothing to show until the panel can be read.'"
-            variant="naked"
-          />
-        </div>
-        <CommunicationsEditor v-else-if="resource.key === 'comms'" :resource="resource" :item="items[0]" :filter="findSetting" />
-        <ItemEditor v-else :resource="resource" :item="items[0]" :filter="findSetting" @clear="clearFind" />
-      </UCard>
+          <CommunicationsEditor v-else-if="resource.key === 'comms'" :resource="resource" :item="items[0]" :filter="findSetting" />
+          <template v-else>
+            <URadioGroup
+              v-if="numberedList && !findSetting && !changedOnly"
+              v-model="listOrder" aria-label="List order" orientation="horizontal" variant="table" indicator="hidden" size="sm"
+              :items="[{ label: 'By section', value: 'section' }, { label: 'Keypad order', value: 'keypad' }]"
+              class="mb-5" :ui="{ item: 'px-3 py-2' }"
+            />
+            <ItemEditor
+              :resource="resource" :item="items[0]" :filter="findSetting" :only-changed="changedOnly"
+              :list-order="listOrder" @clear="clearFind"
+            />
+          </template>
+        </UCard>
+      </SettingLayout>
 
       <UEmpty
         v-else-if="showSetup"
