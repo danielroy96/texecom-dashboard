@@ -42,7 +42,7 @@ async function changePage(n: number) {
 
 <template>
   <section ref="list" :aria-label="label" tabindex="-1" class="jump-target space-y-3">
-    <div v-if="groups.length > 1" class="flex flex-wrap items-center justify-between gap-2">
+    <div v-if="groups.length > 4 || (picked && groups.length > 1)" class="flex flex-wrap items-center justify-between gap-2">
       <FilterInput v-if="groups.length > 4" v-model="search" :label="`Search ${label.toLowerCase()}`" placeholder="Find an item or setting" />
       <div v-if="picked" class="flex flex-wrap items-center gap-1">
         <UButton
@@ -78,8 +78,16 @@ async function changePage(n: number) {
           @update:model-value="v => select([group], v === true)"
         />
       </template>
+      <template v-if="settings" #setting="{ row }">
+        <ULink v-if="row.to" :to="row.to" class="text-primary underline">
+          {{ row.label }}
+        </ULink>
+        <template v-else>
+          {{ row.label }}
+        </template>
+      </template>
       <template v-if="settings" #actions="{ group }">
-        <UButton :to="group.to" size="xs" color="neutral" variant="ghost" trailing-icon="i-lucide-arrow-right" label="Settings" :aria-label="`Settings for ${group.title}`" />
+        <UButton v-if="group.to" :to="group.to" size="xs" color="neutral" variant="ghost" trailing-icon="i-lucide-arrow-right" label="Settings" :aria-label="`Settings for ${group.title}`" />
       </template>
     </DiffList>
     <UPagination

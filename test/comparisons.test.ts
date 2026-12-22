@@ -60,13 +60,13 @@ describe('snapshot and restore comparisons', () => {
     expect(groups.map(g => g.key)).toEqual(['zones/9', 'expanders/9'])
     expect(groups[0]).toMatchObject({
       title: 'Zone 9 · Kitchen',
-      to: {
-        path: '/settings/zones',
-        query: { item: '9' },
-      },
       rows: [
         {
           label: 'Zone text',
+          to: {
+            path: '/settings/zones',
+            query: { item: '9', field: 'name' },
+          },
           ref: 'Zone setup (5.1)',
           before: '(blank)',
           after: 'Kitchen',
@@ -78,6 +78,18 @@ describe('snapshot and restore comparisons', () => {
           risk: 'Check coverage',
         },
       ],
+    })
+  })
+
+  it('opens the changed field directly without opening a second editor for a one-item resource', () => {
+    const single = {
+      ...schema,
+      resources: schema.resources.map(r => ({ ...r, count: 1 })),
+    }
+    const [group] = comparisonGroups(planChanges(plan).slice(0, 1), single)
+    expect(group?.to).toEqual({
+      path: '/settings/zones',
+      query: { field: 'name', find: 'Zone text' },
     })
   })
 

@@ -1,7 +1,7 @@
 import type { Field, FieldValue, PlanItem, Schema, SnapshotDiff, Values } from './types'
 import type { DiffGroup, DiffRow } from '~/components/DiffList.vue'
 import { ApiError } from './errors'
-import { fieldLabel, formatValue, itemTitle, viewFor } from './format'
+import { fieldLabel, formatValue, itemTitle, settingPlace, viewFor } from './format'
 
 const reasons: Record<string, string> = {
   'read-only': 'Set by the panel. Read-only in the dashboard.',
@@ -55,12 +55,6 @@ export function comparisonGroups(changes: Change[], schema: Schema | null): Diff
         title: resource
           ? itemTitle(resource, c.number, values)
           : viewFor(c.resource).title(c.number, values),
-        to: {
-          path: `/settings/${c.resource}`,
-          query: {
-            item: String(c.number),
-          },
-        },
         rows: [],
       }
       groups.set(key, group)
@@ -68,11 +62,22 @@ export function comparisonGroups(changes: Change[], schema: Schema | null): Diff
     const row: DiffRow = c.reason === 'secret'
       ? { label: field?.label ?? c.field, before: '—', after: '—' }
       : comparisonRow(field, c.field, c.old, c.new)
+    if (field && resource)
+      row.to = settingPlace(resource, field, c.number).to
     if (c.reason)
       row.note = reasons[c.reason] ?? 'Not verified for this panel. Check the setting at the keypad.'
     if (c.risk)
       row.risk = c.risk
     group.rows.push(row)
+  }
+  // A single setting gets a Settings action. For multiple changes each
+  // label opens its own field, which can belong to a different topic.
+  for (const group of groups.values()) {
+    const [first] = group.rows
+    if (first && group.rows.length === 1) {
+      group.to = first.to
+      first.to = undefined
+    }
   }
   return [
     ...groups.values(),

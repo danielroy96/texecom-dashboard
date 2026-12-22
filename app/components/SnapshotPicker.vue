@@ -5,7 +5,12 @@ const props = defineProps<{ snapshots: Snapshot[], label: string }>()
 const selected = defineModel<number>()
 const search = { 'placeholder': 'Date, number or reason', 'aria-label': 'Search snapshots' }
 const items = computed(() => props.snapshots.map(snapshotOption))
-const selectedLabel = computed(() => items.value.find(i => i.value === selected.value)?.label ?? 'Choose a snapshot')
+const selectedLabel = computed(() => {
+  const option = items.value.find(i => i.value === selected.value)
+  return option
+    ? `#${option.value} · ${option.label}`
+    : 'Choose a snapshot'
+})
 </script>
 
 <template>
@@ -14,7 +19,7 @@ const selectedLabel = computed(() => items.value.find(i => i.value === selected.
     placeholder="Choose a snapshot" :filter-fields="['label', 'description']"
     :search-input="snapshots.length > 5 ? search : false"
     class="min-w-0 tabular-nums"
-    :ui="{ value: 'whitespace-normal text-start', itemLabel: 'whitespace-normal', itemDescription: 'whitespace-normal wrap-anywhere' }"
+    :ui="{ value: 'whitespace-normal text-start @max-[23rem]/panel:text-xs/5', itemLabel: 'whitespace-normal', itemDescription: 'whitespace-normal wrap-anywhere' }"
   >
     <template #empty>
       No matching snapshots

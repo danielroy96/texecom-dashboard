@@ -4,7 +4,7 @@ import { formatTime } from './format'
 const reasons: Record<string, string> = {
   'service started': 'Service started',
   'daily': 'Daily check',
-  'site data changed': 'Settings changed at the keypad',
+  'site data changed': 'Site data changed',
   'engineer left programming': 'Engineer left programming',
   'taken by hand': 'Manual snapshot',
 }

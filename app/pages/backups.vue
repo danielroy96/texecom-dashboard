@@ -26,7 +26,7 @@ const riskAccepted = ref(false)
 const confirming = ref(false)
 const restoring = ref(false)
 const progress = ref({ done: 0, of: 0 })
-const stopped = ref<{ title: string, message: string } | null>(null)
+const stopped = ref<{ action: 'Restore' | 'Undo', message: string } | null>(null)
 const completed = ref(false)
 const outcome = useTemplateRef('outcome')
 // The last restore's journal group, while it can be undone as a whole.
@@ -208,14 +208,14 @@ async function restore() {
     const why = err instanceof ApiError && err.status === 423
       ? 'All areas must be disarmed. Check the area status, then compare again.'
       : err instanceof ApiError && err.status === 409
-        ? 'Settings changed after the comparison. In Settings history, choose Read again to take a snapshot, then compare again.'
+        ? 'Settings changed after the comparison. In Settings history, choose Take snapshot, then compare again.'
         : explainError(err)
     const item = review.value[progress.value.done]
     const where = item && err instanceof ApiError && typeof err.data.stopped_at === 'number'
       ? ` Stopped at ${item.title}.`
       : ''
     stopped.value = {
-      title: 'Restore interrupted',
+      action: 'Restore',
       message: `${progress.value.done} of ${progress.value.of} confirmed restored.${where} ${why}`,
     }
   }
@@ -288,7 +288,7 @@ async function undoRestore() {
     const done = undoneCount(err)
     resetComparison()
     stopped.value = {
-      title: 'Undo interrupted',
+      action: 'Undo',
       message: `${done} ${done === 1
         ? 'change'
         : 'changes'} confirmed undone. ${explainError(err)} Check the remaining changes in Settings history.`,
@@ -356,7 +356,7 @@ function showOutcome() {
         <UEmpty
           v-else-if="!listError && !snapshots.length"
           title="No snapshots yet" icon="i-lucide-camera" variant="naked" size="sm"
-          description="The first comparison needs a snapshot. Open Settings history and choose Read again to take one."
+          description="The first comparison needs a snapshot. Open Settings history and choose Take snapshot."
           :actions="[{ label: 'Settings history', to: '/history', trailingIcon: 'i-lucide-arrow-right' }]"
         />
         <div v-else-if="source === 'snapshot'" class="@container/backup flex flex-wrap items-start gap-2">
@@ -405,7 +405,7 @@ function showOutcome() {
       <UAlert
         :color="stopped ? 'error' : 'success'" variant="subtle"
         :icon="stopped ? 'i-lucide-circle-x' : 'i-lucide-check'"
-        :title="stopped?.title ?? (progress.done === 1 ? '1 item restored' : `${progress.done} items restored`)"
+        :title="stopped ? `${stopped.action} interrupted` : (progress.done === 1 ? '1 item restored' : `${progress.done} items restored`)"
         :description="stopped?.message ?? 'Each change is recorded in Settings history, where you can also undo it.'"
       >
         <template #actions>
@@ -414,7 +414,7 @@ function showOutcome() {
             :disabled="!live || !info?.writes || comparing" :loading="undoingRestore" @click="reviewUndo = true"
           />
           <UButton
-            label="Settings history" to="/history" trailing-icon="i-lucide-arrow-right" color="neutral" variant="outline" size="sm"
+            label="Settings history" :to="completed || stopped?.action === 'Undo' ? '/history?tab=changes' : '/history'" trailing-icon="i-lucide-arrow-right" color="neutral" variant="outline" size="sm"
           />
         </template>
       </UAlert>
