@@ -370,12 +370,12 @@ async function sendAll() {
           {{ lock }}
         </p>
         <UButton
-          v-if="blocked" size="sm" variant="soft" color="warning" icon="i-lucide-triangle-alert" trailing-icon="i-lucide-arrow-up-right"
+          v-if="blocked" size="sm" variant="soft" color="primary" icon="i-lucide-triangle-alert" trailing-icon="i-lucide-arrow-up-right"
           :label="`Review ${issues.size} ${issues.size === 1 ? 'item' : 'items'} needing attention`" :ui="{ label: 'whitespace-normal text-start' }"
           @click="focusSection(`review-${issues.keys().next().value}`)"
         />
         <UButton
-          v-else-if="needsRisk && !writesOff && !riskVisible" size="sm" variant="soft" color="warning" icon="i-lucide-triangle-alert" trailing-icon="i-lucide-arrow-down"
+          v-else-if="needsRisk && !writesOff && !riskVisible" size="sm" variant="soft" color="primary" icon="i-lucide-triangle-alert" trailing-icon="i-lucide-arrow-down"
           label="Review risks before sending" aria-controls="review-risk" @click="focusSection('review-risk', 'center')"
         />
         <div class="flex flex-wrap items-center justify-between gap-2">

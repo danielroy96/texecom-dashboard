@@ -80,6 +80,7 @@ Use the simulated Elite 64 and a disposable service with control and Chime enabl
 | Check | Expected result |
 |---|---|
 | Toggle simulated detector activity with `-activity 6s`. | Areas follows the panel’s readiness flag as the detector opens and clears. Status updates do not add duplicate entries to Live events. |
+| Watch Living Room open and clear at 320 px wide. Follow its shortcut from Areas. | The name, zone number and status fit above the controls, the keypad stays still and focus moves to Zone 10. |
 | Press Chime on the virtual keypad, then restore it from the Areas switch. | Each action results in one command and a fresh reading of the switch. |
 | Leave Overview and return with delayed clock, alert and Chime reads. Fail the reads and retry. | The previous readings stay visible. Controls wait for current data and the affected cards provide a retry. |
 | Save a wired keypad selection, reload and fail the keypad list read. | The keys remain disabled. Retry restores the saved read-only selection. |
