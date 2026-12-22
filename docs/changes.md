@@ -5,9 +5,11 @@
 Settings edits stay in this browser tab until you send them. The number on **Review** counts changed settings. Reloading the tab keeps your draft. Signing out discards it.
 
 1. Select **Review** and check each item, its original values and the proposed changes. Use **Edit** or select a setting name to return to it. **Discard item** removes every change to that item.
-2. Resolve any settings that no longer apply. For example, switching an output from Area to System can leave a pending Area type. Discard that field or switch the group back.
+2. Correct any unsupported text. The panel accepts printable ASCII characters. **Edit** takes you to the affected field. Resolve any settings that no longer apply. For example, switching an output from Area to System can leave a pending Area type. Discard that field or switch the group back.
 3. Read any warnings and confirm the risks for this selection. Changing the draft or reopening review requires fresh confirmation.
 4. Select **Send to panel** and keep the tab open. The service checks the expected values and sends each item separately. Submitted writes cannot be cancelled. Successful items leave the queue. Failed items stay in review with the reason.
+
+For a holiday date the dashboard checks the day, month and year together. A change to any part of the date needs review, even if you only edited a different part.
 
 If another operator changed a value, compare **When editing began**, **Now on panel** and **Your change**. **Use panel value** drops that edit. **Review my change against the new value** keeps your proposal and updates the expected value. The service checks again when you send. A change made at the keypad or by someone else while you edit is also caught when the page reads the panel again, before you send: the item is marked for review the same way.
 

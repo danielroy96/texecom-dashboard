@@ -102,6 +102,7 @@ const groups = computed(() => sections(shownFields.value.filter(f => !f.detail |
     : undefined
   return {
     ...g,
+    repeatsLabel: props.listOrder && g.fields.length === 1 && sameText(g.name, g.fields[0]!.label),
     ref,
     shownRef: ref && !sameText(ref, g.name)
       ? ref
@@ -250,7 +251,7 @@ function applyPreset(name: string | undefined) {
         />
       </section>
       <section v-else :id="sectionID(block.group.name)" tabindex="-1" class="jump-target" :class="timer ? 'grid gap-x-4 gap-y-4 @min-[28rem]/editor:grid-cols-[8rem_1fr]' : 'space-y-5'">
-        <h3 v-if="!hideSection && block.group.name && (groups.length > 1 || only)" class="col-span-full flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
+        <h3 v-if="!hideSection && block.group.name && !block.group.repeatsLabel && (groups.length > 1 || only)" class="col-span-full flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
           <slot name="section-title" :section="block.group.name">
             {{ block.group.name }}
           </slot>

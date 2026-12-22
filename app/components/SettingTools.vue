@@ -18,7 +18,7 @@ const changed = defineModel<boolean>('changed', { required: true })
     <JumpMenu v-if="links.length > 1 && !changed" :links="links" :search="links.length > 6 ? 'Find a section' : undefined">
       <UButton
         icon="i-lucide-list" label="Sections" aria-label="Sections" title="Jump to a section"
-        color="neutral" variant="outline" class="@min-[64rem]/panel:hidden @max-[35rem]/panel:px-1.5"
+        color="neutral" variant="outline" class="@min-[60rem]/panel:hidden @max-[35rem]/panel:px-1.5"
         :ui="{ label: 'hidden @min-[35rem]/panel:inline' }"
       />
     </JumpMenu>

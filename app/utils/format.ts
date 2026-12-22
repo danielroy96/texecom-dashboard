@@ -252,7 +252,7 @@ export const TOPICS: Record<string, Topic> = {
     label: 'Bells and sounders',
     group: 'Bells and sounds',
     icon: 'i-lucide-bell',
-    description: 'Set bell delays, alarm confirmation, speaker tones and volume. Individual areas can have their own bell times.',
+    description: 'Set bell delays, alarm confirmation and speaker volume. Areas can have their own bell times.',
     related: 'areas',
     parts: [
       {

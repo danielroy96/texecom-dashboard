@@ -50,3 +50,25 @@ Run the following checks against the simulated Premier Elite 64 with its example
 Additional browser checks used modified responses to cover cases the simulator does not normally produce. With two receivers, check that each lists its own zones and the panel’s jamming history appears once. A present but unconfirmed keypad and a lost expander must remain visible. A simultaneous tamper must still show. Fail the second diagnostic read, check that old healthy readings are labelled and old warnings remain visible, then retry. A hidden tab should defer scheduled reads and catch up once on return.
 
 The follow-up covered 33 routes in Chromium and 15 in WebKit. Both engines were used for the focused checks in light and dark modes. The temporary browser harness used a simulated clipboard. The permanent tests cover [sidebar updates and interrupted reads](../test/fitted.test.ts), [diagnostic refreshes](../test/diagnosticRefresh.test.ts), [readings and warnings](../test/diagnostics.test.ts) and [route layout](../test/wirelessMap.test.ts).
+
+## Devices, schedules and panel settings
+
+Use the simulated Premier Elite 64 and a disposable data directory. Check the original settings before each write, review the proposed change, read the setting back, then restore the original value and read it back again.
+
+| Check | Expected result |
+| --- | --- |
+| Open Keypads and Expanders, search for Hall or Present and select Network diagnostics. | The settings and diagnostic views agree on the device number and status. An unavailable device read shows Unknown. It still leaves the settings accessible. |
+| Set Keypad 1’s first input to Front Door on the simulator. | The picker identifies Zone 9. The link opens that zone and a warning asks you to check the mapping. The zone name is searchable after saving. |
+| Change an expander’s location text and move the volume choice one step with the arrow keys. | The draft shows both changes. The original and new values appear together in Review. |
+| For control timer 4 select Holidays on A · On, then Mon–Fri. Set the time to midnight. | The entry shows 00:00 and Mon–Fri + holidays. The other three times keep their own selections. Searching for 00:00 excludes unused midnight slots. |
+| Set two holiday dates out of order. Search by date or weekday, sort and try the same date in two slots. | Sorting follows the calendar. The duplicate warning identifies the other slot. Selecting a whole date counts as one edit. |
+| Edit a holiday in two tabs. In the second tab change the month and send. In the first tab read the panel again. | Review shows the original date, the saved date and the draft. Try each conflict resolution in separate runs. Keeping the draft replaces the expected values for the whole date. |
+| Compare By section and Keypad order, then search for System config 05. Open a topic with several menus. | Every setting remains available. The search finds the setting itself. On this page and Sections move focus to the chosen section, including where two menus share a heading. |
+| In Device timers stage Two steps for Keyfob arming, then undo. | The second step’s availability note follows the draft. No arming operation takes place. |
+| In Clock use Read again and open the clock details. | Both the current panel time and the related settings refresh. Reading the time does not set the clock. |
+| In Keypad text find the service message by its saved content. Paste two lines on line 1, then use Preview. Enter a character outside printable ASCII. | The editor asks before replacing both lines. Leading spaces are preserved. Review identifies the line and character and blocks sending until the text is corrected or discarded. |
+| Resize the settings tables with the sidebar both open and closed. Include long zone text and several attributes. | The default columns fit. At the left edge there is no vertical divider. If extra columns require scrolling, a separator appears only while columns are moving under pinned cells. |
+
+The follow-up browser checks covered 33 routes in Chromium and WebKit. The extra cases used local responses with long names, several zone attributes and unavailable diagnostic readings. The panel writes used the simulator’s original schema and data. The browser checks included keyboard navigation, clipped controls and automated accessibility scans. They did not include physical keypad testing.
+
+See the regression tests for [device readings](../test/diagnostics.test.ts), [schedules](../test/schedules.test.ts), [menu references](../test/settingLists.test.ts), [panel text](../test/panelText.test.ts) and [staged edits](../test/editing.test.ts).
