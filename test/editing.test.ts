@@ -29,6 +29,7 @@ vi.stubGlobal('ref', ref)
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('useApi', () => ({ api }))
 const { textIssues, useChanges } = await import('~/composables/useChanges')
+const { useBulkEdit } = await import('~/composables/useBulkEdit')
 const drafts = useChanges()
 beforeEach(() => {
   drafts.discard()
@@ -134,6 +135,59 @@ describe('staged changes', () => {
       expect(drafts.current('zones', items[0]!, 'flags')).toEqual([3])
       expect(drafts.current('zones', items[1]!, 'flags')).toEqual([1])
     }
+  })
+  it('undoes just the edited setting by item number after the panel replaces and reorders rows', () => {
+    const rows = ref<Item[]>([
+      {
+        number: 9,
+        values: { name: 'Door', flags: [], chime: 0 },
+      },
+      {
+        number: 10,
+        values: {
+          name: 'Room',
+          flags: [1],
+          chime: 2,
+        },
+      },
+    ])
+    drafts.stage(resource, rows.value[0]!, 'Door', 'chime', 1)
+    const bulk = useBulkEdit(resource, () => rows.value)
+    bulk.set('flags', current => toggleFlag(current, 1, true))
+    expect(bulk.affected.value.get('flags')?.map(i => i.number)).toEqual([9])
+    bulk.set('chime', () => 0)
+    expect(bulk.affected.value.get('chime')).toHaveLength(2)
+    rows.value = [
+      {
+        number: 10,
+        values: {
+          name: 'Living',
+          flags: [1, 4],
+          chime: 2,
+        },
+      },
+      {
+        number: 9,
+        values: { name: 'Hall', flags: [], chime: 3 },
+      },
+    ]
+    bulk.undo('chime')
+    expect(drafts.find('zones', 9)).toMatchObject({
+      before: { chime: 0 },
+      after: {
+        chime: 1,
+        flags: [1],
+      },
+      observed: { chime: 3 },
+    })
+    expect(drafts.blocked.value).toBe(true)
+    expect(bulk.affected.value.has('chime')).toBe(false)
+    expect(drafts.find('zones', 10)).toBeUndefined()
+    bulk.undo()
+    expect(bulk.affected.value.size).toBe(0)
+    expect(drafts.find('zones', 9)?.after).toEqual({ chime: 1 })
+    expect(bulk.records.value[0]).toEqual(rows.value[0]!.values)
+    expect(bulk.records.value[1]?.name).toBe('Hall')
   })
   it('keeps the reviewed queue stable and retries only failures', async () => {
     let finish!: () => void

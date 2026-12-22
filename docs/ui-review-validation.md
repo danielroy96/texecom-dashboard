@@ -88,3 +88,12 @@ Use the simulated Elite 64 and a disposable service with control and Chime enabl
 | On a fresh simulator, arm, reload during exit, then disarm. Repeat for Part arm. | The exit delay stays visible. Reloading mid-exit does not restart the countdown. Sending changes waits until every area is disarmed. |
 
 See the tests for [panel connections](../test/panelConnection.test.ts) and [cached readings](../test/panelRead.test.ts). Mixed area states and delayed or failed replies were exercised with local browser fixtures. All commands used the simulator.
+
+## Bulk editing
+
+| Check | Expected result |
+|---|---|
+| Select Front Door, search for room, then tick Living Room. Toggle the header checkbox twice. | The header shows a dash, then a tick, then an empty box. Front Door stays selected outside the filter. Deselect hidden removes only the hidden selection. |
+| Choose Front Door and Living Room and find Omittable in Edit together. Turn it on and open Changed on 1 of 2. | Only Front Door is listed. Edit Remote test as well. Changed only shows both settings. Undo Zone attributes 1 leaves the two Remote test changes in Review. |
+| Stage an individual edit before opening Edit together. Undo a bulk edit after a read reorders the rows. | Earlier edits and the original expected values stay with their item numbers. Fresh panel readings of other fields stay intact. See the [editing tests](../test/editing.test.ts). |
+| Show all outputs and select all 102. Open Selected, then toggle User test and open the list of affected outputs. Undo without sending. | Both long lists support keyboard scrolling. Review all counts the staged settings across the dashboard. |

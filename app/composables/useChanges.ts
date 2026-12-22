@@ -127,13 +127,33 @@ export function useChanges() {
     return changes.value.find(c => keyOf(c.resource.key, c.number) === keyOf(resource, number))
   }
 
-  /** Stage a field's new value; staging the original value again drops it. */
-  function stage(resource: Resource, item: Item, title: string, field: string, value: FieldValue) {
+  function discardField(change: Change, field: string) {
+    if (sending.value)
+      return
+    if (wholeHoliday(change)) {
+      discard(change)
+      return
+    }
+    delete change.after[field]
+    delete change.before[field]
+    if (change.observed)
+      delete change.observed[field]
+    if (!conflicts(change).length)
+      change.failure = undefined
+    if (!Object.keys(change.after).length)
+      discard(change)
+  }
+
+  /** Undoing a bulk edit can restore a prior draft with its original expectation. */
+  function stage(resource: Resource, item: Item, title: string, field: string, value: FieldValue, prior?: FieldValue) {
     if (sending.value)
       return
     let change = find(resource.key, item.number)
-    if (!change && sameValue(item.values[field], value))
+    if (sameValue(prior ?? item.values[field], value)) {
+      if (change)
+        discardField(change, field)
       return
+    }
     if (!change) {
       change = {
         resource,
@@ -153,16 +173,13 @@ export function useChanges() {
         : []
     }))
     change.failure = undefined
-    if (sameValue(item.values[field], value)) {
-      delete change.after[field]
-      delete change.before[field]
+    if (prior !== undefined) {
+      change.before[field] = prior
+      if (!sameValue(prior, item.values[field]))
+        change.observed = { ...change.observed, [field]: item.values[field]! }
     }
-    else {
-      change.before[field] ??= item.values[field]!
-      change.after[field] = value
-    }
-    if (!Object.keys(change.after).length)
-      changes.value = changes.value.filter(c => c !== change)
+    change.before[field] ??= item.values[field]!
+    change.after[field] = value
   }
 
   // A holiday is a single packed value. Compare all three parts on send,
@@ -325,6 +342,7 @@ export function useChanges() {
     stageHoliday,
     current,
     discard,
+    discardField,
     clearOnSignOut: () => { changes.value = [] },
     send,
     find,
