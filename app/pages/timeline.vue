@@ -44,14 +44,22 @@ const picked = computed({
   get: () => parseDate(day.value) as DateValue,
   set: (d: DateValue | undefined) => d && go(d.toString()),
 })
-const title = computed(() => new Intl.DateTimeFormat('en-GB', {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC',
-})
-  .format(parseDate(day.value).toDate('UTC')))
+function dayTitle(length: 'long' | 'short') {
+  const date = new Intl.DateTimeFormat('en-GB', {
+    weekday: isToday.value && length === 'short'
+      ? undefined
+      : length,
+    day: 'numeric',
+    month: length,
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(parseDate(day.value).toDate('UTC'))
+  return isToday.value
+    ? `Today · ${date}`
+    : date
+}
+const title = computed(() => dayTitle('long'))
+const shortTitle = computed(() => dayTitle('short'))
 
 const bounds = computed(() => dayBounds(day.value, zone.value))
 const marks = computed(() => hourMarks(day.value, zone.value))
@@ -278,8 +286,11 @@ function eventText(e: LogEntry) {
         </CalendarPopover>
         <UButton icon="i-lucide-chevron-right" color="neutral" variant="outline" aria-label="Day after" title="Day after" :disabled="isToday" @click="move(1)" />
       </UFieldGroup>
-      <h2 class="text-sm font-semibold text-highlighted">
-        {{ isToday ? 'Today · ' : '' }}{{ title }}
+      <h2 class="min-w-0 flex-1 text-sm font-semibold text-highlighted @max-[22rem]/panel:text-xs" :aria-label="title">
+        <time :datetime="day">
+          <span class="hidden @xl/panel:inline">{{ title }}</span>
+          <span class="@xl/panel:hidden">{{ shortTitle }}</span>
+        </time>
       </h2>
     </template>
     <template #actions>

@@ -4,7 +4,7 @@
 
 **Start with Users.** The most valuable unanswered question is which users have a particular action enabled for each area. Installations with multiple alarm receiving centres would benefit from comparing their reporting settings next. The quickest improvement is a set of small comparison bars beside the activation counts in Diagnostics.
 
-The review covered 34 routes, including the seven topic pages and the three underlying system settings pages, plus editing, Review and send, and restore previews. The simulator exposed 299 fields across 19 resources. The counts below describe this test panel. Use the connected model’s schema, including its area names and the fields it supports.
+The review covered 34 routes, including the seven topic pages and the three underlying system settings pages, plus editing, Review and send, and restore previews. The simulator exposed 301 fields across 19 resources on service `32761b5`, including the two newly masked password fields in Communications. The counts below describe this test panel. Use the connected model’s schema, including its area names and the fields it supports.
 
 ## What changed in the existing views
 
@@ -44,7 +44,7 @@ Offer **Compare reports** beside the ARC list when there are relevant destinatio
 | Fast Format (1) | A separate channel view for Reporting and Restoring, channels 1–8 and 9–16. Open/close on uses only channels 1–8. |
 | Disabled, unknown or incomplete | Distinguish disabled, not applicable and unknown. Keep the original settings reachable. |
 
-Use the schema’s `used_when` conditions and [the editor’s applicability rules](../app/utils/format.ts). Stored values can survive a change of protocol. Flag zero dialling attempts where applicable. Omit phone numbers, accounts and client IDs. Keep zone and event report codes in their searchable tables. Each of the 22 zone report rows represents a zone type. A detector’s number cannot identify its report code.
+Use the schema’s `used_when` conditions and [the editor’s applicability rules](../app/utils/format.ts). Stored values can survive a change of protocol. Flag zero dialling attempts where applicable. Omit phone numbers, accounts, client IDs and passwords. Keep zone and event report codes in their searchable tables. Each of the 22 zone report rows represents a zone type. A detector’s number cannot identify its report code.
 
 **Acceptance check** — Changing a draft ARC from Contact ID to Fast Format must remove its old report flags from the active comparison without losing them. A selected report group is a setting, never evidence of delivery.
 

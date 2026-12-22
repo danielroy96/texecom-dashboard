@@ -138,3 +138,6 @@ The simulator supplied live state, panel logs, settings, real test writes and in
 The [visualisation review](visualisation-review.md) covers the other settings and diagnostic data, including proposals for Users, alarm receiving centres and Zone activity.
 
 The production build was also run on loopback against the simulator with a local Home Assistant WebSocket fixture. Both browsers opened 34 routes, including System config, System options and System timers. The sweep checked for page overflow, clipped controls, empty pages and browser errors. Separate interaction checks exercised the part-arm comparison, sequence details, output map, voltage and current selection, Day timeline and grouped settings changes.
+
+- Check **Day timeline** with today’s date and Wednesday, 30 September 2026 at widths from 320 to 1,344 pixels. The day controls, date and **Read again** stay on one row. The heading retains the full date when the visible month is abbreviated. Check Yesterday and Day after, then select an event by touch.
+- With the service’s masked fields enabled, open Users and Communications. In Settings history, supply a test value in 28 simulated code changes, including one failure. The chart’s accessible names and descriptions omit the value. Searching for it in the group picker and Changes finds nothing. Searching by change number still works.
