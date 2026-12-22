@@ -34,3 +34,43 @@ export function alarmEntities(entries: RegistryEntry[]): Record<string, string> 
 
 /** The entity a zone's open and closed go to. */
 export const zoneEntity = (zone: number) => `zone_${String(zone).padStart(3, '0')}`
+
+// Use the service's discovery IDs. A user can rename a sensor in Home Assistant
+// or disable just one of the pair. Never infer a sensor from its display name.
+const MEASUREMENTS = [
+  {
+    value: 'voltage',
+    label: 'Voltage',
+    unit: 'V',
+    digits: 2,
+    channels: [
+      { key: 'panel_voltage', label: 'Panel supply', tone: 1 },
+      { key: 'battery_voltage', label: 'Battery', tone: 2 },
+    ],
+  },
+  {
+    value: 'current',
+    label: 'Current',
+    unit: 'mA',
+    digits: 0,
+    channels: [
+      { key: 'panel_current_ma', label: 'Panel current', tone: 1 },
+      { key: 'battery_current_ma', label: 'Battery charging', tone: 2 },
+    ],
+  },
+] as const
+export type PowerMeasurement = typeof MEASUREMENTS[number]['value']
+
+export function powerMeasurements(entities: Record<string, string> = {}) {
+  return MEASUREMENTS.map(({ channels, ...measurement }) => ({
+    ...measurement,
+    channels: channels.flatMap((channel) => {
+      const id = entities[channel.key]
+      return id
+        ? [
+            { ...channel, id },
+          ]
+        : []
+    }),
+  })).filter(m => m.channels.length)
+}

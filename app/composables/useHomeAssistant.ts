@@ -1,5 +1,5 @@
 import type { Connection } from 'home-assistant-js-websocket'
-import type { HistoryState, Statistic } from '~/utils/homeAssistant'
+import type { HistoryState, PowerMeasurement, Statistic } from '~/utils/homeAssistant'
 import { useQuery } from '@pinia/colada'
 import { createConnection, ERR_CANNOT_CONNECT, ERR_INVALID_AUTH } from 'home-assistant-js-websocket'
 import { homeAssistantAuth } from './useAuth'
@@ -83,12 +83,16 @@ export function useHomeAssistant() {
       no_attributes: true,
     }),
     /** The averages, lows and highs Home Assistant keeps long after the detail has gone. */
-    statistics: (entities: string[], from: number, to: number, period: '5minute' | 'hour' | 'day') => ask<Record<string, Statistic[]>>({
+    statistics: (entities: string[], from: number, to: number, period: '5minute' | 'hour' | 'day', measurement: PowerMeasurement) => ask<Record<string, Statistic[]>>({
       type: 'recorder/statistics_during_period',
       start_time: new Date(from).toISOString(),
       end_time: new Date(to).toISOString(),
       statistic_ids: entities,
       period,
+      // Match the live diagnostics even if Home Assistant displays a different unit.
+      units: measurement === 'current'
+        ? { electric_current: 'mA' }
+        : { voltage: 'V' },
       types: ['mean', 'min', 'max'],
     }),
   }

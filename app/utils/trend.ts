@@ -258,7 +258,7 @@ export function wirelessPoints(data: { samples: TrendSample[], from: number, to:
 }
 
 /** Keep partially overlapping Home Assistant intervals inside the plot. */
-export function voltagePoints(stats: Statistic[], from: number, to: number): TrendPoint[] {
+export function powerPoints(stats: Statistic[], from: number, to: number): TrendPoint[] {
   const points: TrendPoint[] = []
   for (const { start, end, mean, min, max } of stats) {
     if (mean == null || !Number.isFinite(mean) || !(start < end && start < to && end > from))

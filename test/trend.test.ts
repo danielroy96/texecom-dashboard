@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { nearest, runs, thin, timeMarks, trendMarks, valueMarks, valueRange, voltagePoints, WIRELESS_GAP, wirelessPoints } from '~/utils/trend'
+import { alarmEntities, powerMeasurements } from '~/utils/homeAssistant'
+import { nearest, powerPoints, runs, thin, timeMarks, trendMarks, valueMarks, valueRange, WIRELESS_GAP, wirelessPoints } from '~/utils/trend'
 
 const HOUR = 3_600_000
 
@@ -161,9 +162,60 @@ describe('wireless history', () => {
   })
 })
 
-describe('voltage statistics', () => {
+describe('power sensors', () => {
+  it('offers only measurements there are enabled MQTT entities for', () => {
+    const entry = {
+      platform: 'mqtt',
+      entity_id: 'sensor.renamed',
+      unique_id: 'texecom_battery_current_ma',
+      disabled_by: null,
+    }
+    const sensors = alarmEntities([
+      entry,
+      { ...entry, unique_id: 'texecom_panel_current_ma', disabled_by: 'user' },
+      { ...entry, unique_id: 'texecom_panel_voltage', platform: 'template' },
+      { ...entry, unique_id: 'another_battery_voltage' },
+    ])
+    const available = powerMeasurements(sensors)
+    expect(available).toHaveLength(1)
+    expect(available[0]).toMatchObject({
+      value: 'current',
+      unit: 'mA',
+      digits: 0,
+      channels: [
+        { key: 'battery_current_ma', id: 'sensor.renamed', tone: 2 },
+      ],
+    })
+  })
+
+  it('keeps voltage first and each pair in the same order as the live readings', () => {
+    const sensors = {
+      battery_current_ma: 'sensor.charging',
+      panel_current_ma: 'sensor.load',
+      battery_voltage: 'sensor.battery',
+      panel_voltage: 'sensor.supply',
+    }
+    expect(powerMeasurements(sensors).map(m => [
+      m.unit,
+      ...m.channels.map(c => c.id),
+    ])).toEqual([
+      ['V', 'sensor.supply', 'sensor.battery'],
+      ['mA', 'sensor.load', 'sensor.charging'],
+    ])
+  })
+
+  it('keeps voltage-only installations working and offers no ranges without sensors', () => {
+    expect(powerMeasurements({ panel_voltage: 'sensor.main' })).toMatchObject([
+      { value: 'voltage', unit: 'V', digits: 2 },
+    ])
+    expect(powerMeasurements({ zone_001: 'binary_sensor.hall' })).toEqual([])
+    expect(powerMeasurements()).toEqual([])
+  })
+})
+
+describe('power statistics', () => {
   it('draws overlapping intervals inside the chart and drops missing means and future data', () => {
-    const points = voltagePoints([
+    const points = powerPoints([
       {
         start: 300,
         end: 400,
@@ -184,7 +236,7 @@ describe('voltage statistics', () => {
   })
 
   it('joins consecutive daily intervals across clock changes', () => {
-    const series = voltagePoints([
+    const series = powerPoints([
       { start: 0, end: 24 * HOUR, mean: 13 },
       { start: 24 * HOUR, end: 49 * HOUR, mean: 12 },
     ], 0, 49 * HOUR)

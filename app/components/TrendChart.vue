@@ -178,17 +178,25 @@ const caption = useId()
 </script>
 
 <template>
-  <figure class="min-w-0 space-y-1.5">
+  <figure class="@container/trend min-w-0 space-y-1.5">
     <figcaption :id="caption" class="space-y-1" :aria-live="pin === null ? 'off' : 'polite'">
-      <ul class="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-        <li v-for="r in readings" :key="r.key" class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+      <!-- Stack a pair at a fixed breakpoint. A missing range must not lift
+           the plot out from under the pointer as the reading changes. -->
+      <ul
+        class="grid gap-y-1 text-xs @min-[18rem]/trend:text-sm"
+        :class="series.length > 1 && 'grid-cols-[auto_auto_1fr] gap-x-1.5 @min-[37rem]/trend:max-w-xl @min-[37rem]/trend:grid-cols-2 @min-[37rem]/trend:gap-x-5'"
+      >
+        <li
+          v-for="r in readings" :key="r.key" class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
+          :class="series.length > 1 && '@max-[37rem]/trend:col-span-3 @max-[37rem]/trend:grid @max-[37rem]/trend:grid-cols-subgrid'"
+        >
           <span class="inline-flex items-center gap-1.5 text-muted">
             <svg v-if="series.length > 1" width="18" height="4" aria-hidden="true">
               <path d="M0,2h18" stroke-width="2.5" :stroke-dasharray="dash(r)" :class="LINE[r.tone]" />
             </svg>
             {{ r.label }}{{ series.length === 1 && r.point?.start !== undefined ? ' (avg)' : '' }}
           </span>
-          <span class="font-medium whitespace-nowrap text-highlighted tabular-nums">
+          <span class="text-end font-medium whitespace-nowrap text-highlighted tabular-nums">
             <span v-if="series.length > 1 && r.point?.start !== undefined" class="sr-only">Average </span>
             {{ r.point ? say(r.point.v) : 'No reading' }}
           </span>
