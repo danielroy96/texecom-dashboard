@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nearest, runs, thin, timeMarks, valueMarks, valueRange } from '~/utils/trend'
+import { nearest, runs, thin, timeMarks, trendMarks, valueMarks, valueRange, voltagePoints, WIRELESS_GAP, wirelessPoints } from '~/utils/trend'
 
 const HOUR = 3_600_000
 
@@ -24,6 +24,18 @@ describe('the scales', () => {
     expect(valueRange(series, 1).map(v => Number(v.toFixed(3)))).toEqual([13, 14])
     expect(valueRange(series, 0.1, [10])[0]).toBe(10)
     expect(valueRange([], 1)).toEqual([0, 1])
+  })
+
+  it('anchors a week and a month to both edges on a phone', () => {
+    const from = new Date(2026, 10, 22, 14).getTime()
+    for (const days of [7, 30]) {
+      const to = from + days * 24 * HOUR
+      const marks = trendMarks(from, to, 208)
+      expect(marks).toHaveLength(3)
+      expect(marks[0]!.at).toBe(from)
+      expect(marks.at(-1)!.at).toBe(to)
+      expect(new Set(marks.map(m => m.label)).size).toBe(3)
+    }
   })
 
   it('marks round times, as many as fit', () => {
@@ -86,5 +98,96 @@ describe('the lines', () => {
       p(0),
       p(10),
     ], 5, 2)).toBeNull()
+  })
+})
+
+describe('wireless history', () => {
+  function samples(values: (number | undefined)[]) {
+    return {
+      from: 0,
+      to: values.length * HOUR,
+      samples: values.map((v, i) => ({
+        t: i * HOUR,
+        zones: {
+          9: { signal: v, temperature_c: i - 3 },
+        },
+      })),
+    }
+  }
+
+  it('keeps the latest sample and the time it was recorded, even at a year scale', () => {
+    const data = samples(Array.from({ length: 365 * 24 }).fill(80))
+    data.samples.at(-2)!.zones[9].signal = 1
+    data.samples.at(-1)!.zones[9].signal = 56
+    const points = wirelessPoints(data, 9, 'signal', 80)
+    expect(points.length).toBeLessThanOrEqual(81)
+    expect(points.at(-1)).toEqual({ t: data.to - HOUR, v: 56 })
+    expect(points.at(-2)).toMatchObject({ high: 80, low: 1 })
+    expect(runs(points, WIRELESS_GAP)).toHaveLength(1)
+  })
+
+  it('keeps gaps in one reading without hiding other readings, including zero', () => {
+    const data = samples([10, 0, undefined, 30, 40, 31])
+    const signal = wirelessPoints(data, 9, 'signal', 1)
+    expect(signal[0]).toMatchObject({ v: 5, low: 0, start: 0, end: HOUR })
+    expect(runs(signal, WIRELESS_GAP).map(r => r.map(p => p.v))).toEqual([
+      [5],
+      [35, 31],
+    ])
+    const temperatures = wirelessPoints(data, 9, 'temperature_c', 20)
+    expect(temperatures.map(p => p.v)).toEqual([-3, -2, -1, 0, 1, 2])
+    expect(runs(temperatures, WIRELESS_GAP)).toHaveLength(1)
+    expect(wirelessPoints(data, 10, 'signal', 2)).toEqual([])
+  })
+
+  it('doesn’t average across a break in recording even within one time slice', () => {
+    const data = samples([9, 10, 11, 12, 13])
+    for (const s of data.samples.slice(2))
+      s.t += 20 * HOUR
+    data.to += 20 * HOUR
+    const points = wirelessPoints(data, 9, 'signal', 1)
+    expect(runs(points, WIRELESS_GAP).map(r => r.map(p => p.v))).toEqual([
+      [9.5],
+      [11.5, 13],
+    ])
+  })
+
+  it('ignores invalid and out-of-range samples', () => {
+    const data = samples([0, 1, 2, 3, 4, 5])
+    data.samples[2]!.t = Number.NaN
+    data.from = HOUR
+    data.to = 4 * HOUR
+    expect(wirelessPoints(data, 9, 'signal', 10).map(p => p.v)).toEqual([1, 3, 4])
+  })
+})
+
+describe('voltage statistics', () => {
+  it('draws overlapping intervals inside the chart and drops missing means and future data', () => {
+    const points = voltagePoints([
+      {
+        start: 300,
+        end: 400,
+        mean: 13,
+        min: 11,
+        max: 14,
+      },
+      { start: 400, end: 500, mean: 15 },
+      { start: 200, end: 300, mean: null },
+      { start: 100, end: 200, mean: 12 },
+      { start: 0, end: 100, mean: 12.5 },
+    ], 150, 350)
+    expect(points.map(p => p.t)).toEqual([175, 325])
+    expect(points[1]).toMatchObject({ low: 11, high: 14, v: 13, end: 350 })
+    expect(runs(points, 50)).toHaveLength(2)
+    expect(nearest(points, 325, 0)?.v).toBe(13)
+    expect(nearest(points, 330, 0)).toBeNull()
+  })
+
+  it('joins consecutive daily intervals across clock changes', () => {
+    const series = voltagePoints([
+      { start: 0, end: 24 * HOUR, mean: 13 },
+      { start: 24 * HOUR, end: 49 * HOUR, mean: 12 },
+    ], 0, 49 * HOUR)
+    expect(runs(series, 12 * HOUR)).toHaveLength(1)
   })
 })

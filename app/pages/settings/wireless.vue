@@ -3,6 +3,7 @@ import type { TableColumn } from '@nuxt/ui'
 import type { SortingState } from '@tanstack/vue-table'
 import type { WirelessRow as Row } from '~/composables/useWireless'
 import type { WirelessReceiver } from '~/utils/types'
+import { useQueryCache } from '@pinia/colada'
 
 // Everything about the wireless devices in one place: a table of their health, a map of how each
 // receiver hears its own, and for the one you pick, its readings in full and its zone's settings.
@@ -96,6 +97,7 @@ const emptyTitle = computed(() => {
     : 'No wireless devices need attention'
 })
 
+const queryCache = useQueryCache()
 const reading = ref(false)
 async function readAgain() {
   reading.value = true
@@ -104,6 +106,9 @@ async function readAgain() {
       zones.readAgain(),
       devices.readAgain(),
       timers.readAgain(),
+      queryCache.invalidateQueries({
+        key: [CONFIG_KEY, 'wireless-history'],
+      }),
     ])
     await refetch()
   }
@@ -134,7 +139,7 @@ const sections = computed(() => {
   const links: { label: string, target: string, icon: string, description?: string }[] = []
   if (rows.value.length || !notice.value)
     links.push({ label: 'Device readings', target: 'Device-readings', icon: viewFor('wireless').icon })
-  if (rows.value.length)
+  if (shown.value.length)
     links.push({ label: 'Signal and temperature', target: 'Trends', icon: 'i-lucide-chart-line' })
   for (const r of wireless.value?.receivers ?? []) {
     links.push({
@@ -432,7 +437,7 @@ watch(hasTemperature, (show) => {
       </template>
     </UCard>
 
-    <WirelessTrends v-if="rows.length" id="Trends" v-model:days="trendDays" tabindex="-1" class="jump-target" :devices="rows" @select="selected = $event" />
+    <WirelessTrends v-if="shown.length" id="Trends" v-model:days="trendDays" tabindex="-1" class="jump-target" :devices="shown" @select="selected = $event" />
 
     <UCard v-for="r in wireless?.receivers" :id="`Receiver-${r.expander}`" :key="r.expander" tabindex="-1" class="jump-target" :aria-label="receiverTitle(r)">
       <template #header>
@@ -582,10 +587,13 @@ watch(hasTemperature, (show) => {
               </section>
 
               <section class="space-y-3">
-                <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
-                  Over time
-                </h3>
-                <WirelessTrend :zone="picked.zone" :days="trendDays" />
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-default pb-1">
+                  <h3 class="text-sm font-semibold text-highlighted">
+                    Over time
+                  </h3>
+                  <USelect v-model="trendDays" :items="WIRELESS_RANGES" size="sm" aria-label="Time to show" class="w-24" />
+                </div>
+                <WirelessHistoryCharts :devices="[picked]" :days="trendDays" />
               </section>
 
               <section v-if="picked.reported && (picked.radio?.sensors?.length ?? 0) > 1" class="space-y-3">

@@ -2,9 +2,8 @@
 import type { TrendSeries } from '~/utils/trend'
 import { useQuery } from '@pinia/colada'
 
-// The panel's supply and battery voltage over time, from Home Assistant: how a power cut ran the
-// battery down, how it recharged, and whether it holds less than it did. A slow fall over months
-// is the sign of a battery to replace, which one reading can't show.
+// Home Assistant keeps short-term and long-term voltage statistics in
+// different intervals. Leave a gap whenever a whole interval is missing.
 
 const HOUR = 3_600_000
 const RANGES = {
@@ -12,25 +11,25 @@ const RANGES = {
     label: '24 hours',
     hours: 24,
     period: '5minute',
-    gap: HOUR / 2,
+    gap: HOUR / 24,
   },
   week: {
     label: '7 days',
     hours: 7 * 24,
     period: 'hour',
-    gap: 3 * HOUR,
+    gap: HOUR / 2,
   },
   month: {
     label: '30 days',
     hours: 30 * 24,
     period: 'hour',
-    gap: 3 * HOUR,
+    gap: HOUR / 2,
   },
   year: {
     label: '1 year',
     hours: 365 * 24,
     period: 'day',
-    gap: 3 * 24 * HOUR,
+    gap: 12 * HOUR,
   },
 } as const
 type Range = keyof typeof RANGES
@@ -67,16 +66,9 @@ const query = useQuery(() => {
       const to = Date.now()
       const from = to - RANGES[chosen].hours * HOUR
       const found = await statistics([supply, battery].filter(id => id !== undefined), from, to, RANGES[chosen].period)
-      const points = (id?: string) => ((id && found[id]) || []).flatMap(s => typeof s.mean === 'number'
-        ? [
-            {
-              t: (s.start + s.end) / 2,
-              v: s.mean,
-              low: s.min ?? undefined,
-              high: s.max ?? undefined,
-            },
-          ]
-        : [])
+      const points = (id?: string) => voltagePoints(id
+        ? found[id] ?? []
+        : [], from, to)
       const series: TrendSeries[] = [
         {
           key: 'supply',
@@ -100,7 +92,6 @@ const query = useQuery(() => {
     },
     staleTime: 5 * 60_000,
     enabled: known.value,
-    placeholderData: (last?: Trend) => last,
   }
 })
 const shown = computed(() => query.data.value)
@@ -133,7 +124,7 @@ defineExpose({ refetch })
       description="Sign in with Home Assistant to see recorded panel supply and battery voltages."
     />
     <UEmpty
-      v-else-if="error && !shown" icon="i-lucide-chart-line" variant="naked" size="sm" title="No history to show" :description="error.message"
+      v-else-if="error && (!shown || empty)" icon="i-lucide-chart-line" variant="naked" size="sm" title="No history to show" :description="error.message"
       :actions="[{ label: 'Retry', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loading, onClick: refetch }]"
     />
     <UEmpty
@@ -141,18 +132,16 @@ defineExpose({ refetch })
       description="Home Assistant doesn’t have the panel’s voltage sensors."
     />
     <UEmpty
-      v-else-if="empty" icon="i-lucide-chart-line" variant="naked" size="sm" title="No readings yet"
-      description="Home Assistant has kept nothing for this time."
+      v-else-if="empty" icon="i-lucide-chart-line" variant="naked" size="sm" title="No voltage readings for this period"
+      description="Try a different time range or check the panel’s sensors in Home Assistant."
     />
     <USkeleton v-else-if="!shown" class="h-52" />
-    <div v-else class="space-y-2 transition-opacity" :class="{ 'opacity-60': query.asyncStatus.value === 'loading' && query.isPlaceholderData.value }">
+    <div v-else class="space-y-2">
       <TrendChart label="Panel supply and battery voltage" unit="V" :digits="2" :least="1" :height="200" v-bind="shown" />
       <p class="text-xs text-muted">
-        The shading is the lowest and highest around each average.
+        Lines show averages. Shading shows the lowest and highest voltages. Select a time or use the arrow keys to inspect a reading.
       </p>
-      <p v-if="error" class="text-xs text-warning">
-        Couldn’t refresh. Showing the last readings.
-      </p>
+      <UAlert v-if="error" icon="i-lucide-triangle-alert" color="warning" variant="subtle" title="Couldn’t refresh voltage history" description="Showing the last readings for this period." />
     </div>
   </UCard>
 </template>

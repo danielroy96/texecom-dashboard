@@ -1,3 +1,6 @@
+import type { Statistic } from './homeAssistant'
+import type { WirelessHistory } from './types'
+
 // The sums behind TrendChart: scales, marks on the axes, and lines that break where there was
 // nothing to read.
 
@@ -5,6 +8,11 @@ export interface TrendPoint {
   /** When (ms). */
   t: number
   v: number
+  /** The interval represented by an average. A single reading has just t. */
+  start?: number
+  end?: number
+  /** The recorder sampled other devices but had no reading for this one. */
+  breakBefore?: boolean
   /** The lowest and highest around then, when `v` is an average. */
   low?: number
   high?: number
@@ -79,7 +87,7 @@ export function timeMarks(from: number, to: number, most: number): { at: number,
     }
   }
   else if (span > 120 * DAY) {
-    const step = [1, 2, 3, 6].find(n => span / (30.4 * DAY * n) <= most) ?? 12
+    const step = [1, 2, 3, 4, 6].find(n => span / (30.5 * DAY * n) <= most) ?? 12
     at.setHours(0, 0, 0, 0)
     at.setDate(1)
     while (at.getMonth() % step || at.getTime() < from)
@@ -94,7 +102,7 @@ export function timeMarks(from: number, to: number, most: number): { at: number,
     }
   }
   else if (span > 2.5 * DAY) {
-    const step = [1, 2, 3, 7, 14, 28].find(n => span / (DAY * n) <= most) ?? 60
+    const step = [1, 2, 3, 5, 7, 10, 14, 28].find(n => span / (DAY * n) <= most) ?? 60
     at.setHours(24, 0, 0, 0)
     for (; at.getTime() <= to; at.setDate(at.getDate() + step)) {
       marks.push({
@@ -120,12 +128,33 @@ export function timeMarks(from: number, to: number, most: number): { at: number,
   return marks
 }
 
+/**
+ * Anchor week and month charts at both ends. Keep whole local dates
+ * readable on narrow plots, where the first and last labels face inwards.
+ */
+export function trendMarks(from: number, to: number, width: number) {
+  const span = to - from
+  const days = span / DAY
+  if (days !== 7 && days !== 30)
+    return timeMarks(from, to, Math.max(3, Math.floor(width / 56)))
+  const intervals = Math.min(days, Math.max(1, Math.floor((width - 52) / 60)))
+  const marks: { at: number, label: string }[] = []
+  for (let i = 0; i <= intervals; i++) {
+    const at = from + Math.round(days * i / intervals) * DAY
+    const label = day.format(at)
+    // A 25-hour day can contain two points exactly 24 hours apart.
+    if (marks.at(-1)?.label !== label)
+      marks.push({ at, label })
+  }
+  return marks
+}
+
 /** The points as runs with no gap longer than `gap` ms: a line shouldn't cross time with no readings. */
 export function runs(points: TrendPoint[], gap: number): TrendPoint[][] {
   const out: TrendPoint[][] = []
   for (const p of points) {
     const last = out.at(-1)?.at(-1)
-    if (last && p.t - last.t <= gap)
+    if (last && !p.breakBefore && (p.start ?? p.t) - (last.end ?? last.t) <= gap)
       out.at(-1)!.push(p)
     else
       out.push([p])
@@ -133,38 +162,115 @@ export function runs(points: TrendPoint[], gap: number): TrendPoint[][] {
   return out
 }
 
-/** The point nearest a time, if one is within `reach` ms. */
+/** Nearest in chronological data, preferring the later point on a tie. */
 export function nearest(points: TrendPoint[], t: number, reach = Infinity): TrendPoint | null {
-  let best: TrendPoint | null = null
-  for (const p of points) {
-    if (Math.abs(p.t - t) <= Math.min(reach, best
-      ? Math.abs(best.t - t)
-      : Infinity)) {
-      best = p
-    }
+  let lo = 0
+  let hi = points.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (points[mid]!.t < t)
+      lo = mid + 1
+    else
+      hi = mid
   }
-  return best
+  const before = points[lo - 1]
+  const after = points[lo]
+  const best = before && (!after || t - before.t < after.t - t)
+    ? before
+    : after
+  return best && Math.abs(best.t - t) <= reach
+    ? best
+    : null
 }
 
 /**
- * Fewer points for a small chart: more than `most` are averaged into that many equal slices of the
- * time, each keeping its lowest and highest so a short dip still shows.
+ * Group a long run into time slices. Keep the low and high so a brief dip
+ * survives averaging. Never put readings from either side of a gap together.
  */
-export function thin(points: TrendPoint[], from: number, to: number, most: number): TrendPoint[] {
+export function thin(points: TrendPoint[], from: number, to: number, most: number, gap = Infinity): TrendPoint[] {
   if (points.length <= most)
     return points
-  const slices = new Map<number, TrendPoint[]>()
-  for (const p of points) {
-    const slice = Math.min(most - 1, Math.floor((p.t - from) / (to - from) * most))
-    slices.set(slice, [
-      ...slices.get(slice) ?? [],
-      p,
-    ])
+  const slice = (t: number) => Math.min(most - 1, Math.floor((t - from) / (to - from) * most))
+  const out: TrendPoint[] = []
+  for (let i = 0; i < points.length;) {
+    const first = points[i]!
+    const bucket = slice(first.t)
+    let low = first.low ?? first.v
+    let high = first.high ?? first.v
+    let sum = first.v
+    let j = i + 1
+    while (j < points.length) {
+      const p = points[j]!
+      if (p.breakBefore || p.t - points[j - 1]!.t > gap || slice(p.t) !== bucket)
+        break
+      low = Math.min(low, p.low ?? p.v)
+      high = Math.max(high, p.high ?? p.v)
+      sum += p.v
+      j++
+    }
+    const last = points[j - 1]!
+    out.push(first === last
+      ? first
+      : {
+          ...first,
+          start: first.t,
+          end: last.t,
+          t: (first.t + last.t) / 2,
+          v: sum / (j - i),
+          low,
+          high,
+        })
+    i = j
   }
-  return [...slices].sort(([a], [b]) => a - b).map(([, inside]) => ({
-    t: inside.reduce((sum, p) => sum + p.t, 0) / inside.length,
-    v: inside.reduce((sum, p) => sum + p.v, 0) / inside.length,
-    low: Math.min(...inside.map(p => p.low ?? p.v)),
-    high: Math.max(...inside.map(p => p.high ?? p.v)),
-  }))
+  return out
+}
+
+export type WirelessKind = 'signal' | 'temperature_c'
+export interface TrendSample { t: number, zones: WirelessHistory['samples'][number]['zones'] }
+// Samples are hourly with the dashboard open and up to six hours apart otherwise.
+export const WIRELESS_GAP = 13 * HOUR
+
+/** Keep the newest reading separate so “Latest” always matches the archive. */
+export function wirelessPoints(data: { samples: TrendSample[], from: number, to: number }, zone: number, kind: WirelessKind, most: number): TrendPoint[] {
+  const points: TrendPoint[] = []
+  let missing = false
+  for (const { zones, t } of data.samples) {
+    const v = zones?.[zone]?.[kind]
+    if (!Number.isFinite(t) || t < data.from || t > data.to)
+      continue
+    if (v === undefined || !Number.isFinite(v)) {
+      missing = true
+      continue
+    }
+    const p: TrendPoint = { t, v }
+    if (missing)
+      p.breakBefore = true
+    points.push(p)
+    missing = false
+  }
+  if (points.length <= most)
+    return points
+  const latest = points.pop()!
+  return [
+    ...thin(points, data.from, data.to, most, WIRELESS_GAP),
+    latest,
+  ]
+}
+
+/** Keep partially overlapping Home Assistant intervals inside the plot. */
+export function voltagePoints(stats: Statistic[], from: number, to: number): TrendPoint[] {
+  const points: TrendPoint[] = []
+  for (const { start, end, mean, min, max } of stats) {
+    if (mean == null || !Number.isFinite(mean) || !(start < end && start < to && end > from))
+      continue
+    points.push({
+      t: (Math.max(from, start) + Math.min(to, end)) / 2,
+      start,
+      end: Math.min(end, to),
+      v: mean,
+      low: min ?? undefined,
+      high: max ?? undefined,
+    })
+  }
+  return points.sort((a, b) => a.t - b.t)
 }

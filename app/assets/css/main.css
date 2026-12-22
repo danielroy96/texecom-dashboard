@@ -35,9 +35,9 @@
 }
 :root {
   --chart-1: #257de0;
-  --chart-2: #f47230;
-  --chart-3: #00b894;
-  --chart-4: #f2a600;
+  --chart-2: #d65a19;
+  --chart-3: #00896e;
+  --chart-4: #b47b00;
 }
 :root.dark {
   --chart-1: #338ced;
