@@ -120,9 +120,36 @@ describe('a control timer’s week', () => {
     })).toBe(true)
   })
 
+  it('keeps off-only holiday switches and the last minute of a day inspectable', () => {
+    const days = timerWeek([
+      {
+        number: 2,
+        values: {
+          ...none,
+          a_on: 2359,
+          a_on_days: [2],
+          a_off: 0,
+          a_off_days: [3, 8],
+        },
+      },
+    ])
+    expect(days[0]!.timers[0]!.spans).toEqual([
+      { from: 1439, to: 1440 },
+    ])
+    expect(days.at(-1)!.timers[0]).toMatchObject({
+      spans: [],
+      switches: [
+        { at: 0, on: false },
+      ],
+    })
+  })
+
   it('reads the panel’s clock numbers', () => {
     expect(clockMinutes(1830)).toBe(1110)
     expect(clockMinutes(0)).toBe(0)
+    expect(clockMinutes(null)).toBeNull()
+    expect(clockMinutes('')).toBeNull()
+    expect(clockMinutes(false)).toBeNull()
     expect(clockMinutes(2460)).toBeNull()
     expect(clockMinutes(65535)).toBeNull()
     expect(minuteClock(65)).toBe('01:05')

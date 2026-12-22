@@ -8,11 +8,15 @@ export interface OnSpan {
   from: number
   to: number
 }
+interface TimerSwitch {
+  at: number
+  on: boolean
+}
 export interface TimerDay {
   key: number
   label: string
   /** Each timer's times on, in the order given. */
-  timers: { number: number, spans: OnSpan[] }[]
+  timers: { number: number, spans: OnSpan[], switches: TimerSwitch[] }[]
 }
 
 const TIMES = [
@@ -37,7 +41,9 @@ const DAYS = [
 
 /** The panel's 24-hour clock number (1830) as minutes. */
 export function clockMinutes(hhmm: unknown): number | null {
-  const n = Number(hhmm)
+  if (typeof hhmm !== 'number')
+    return null
+  const n = hhmm
   const [h, m] = [
     Math.floor(n / 100),
     n % 100,
@@ -50,20 +56,20 @@ export function minuteClock(minutes: number) {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 }
 
-function events(values: Values, day: number) {
+function events(values: Values, day: number): TimerSwitch[] {
   return TIMES.flatMap(({ time, on }) => {
     const at = clockMinutes(values[time])
     const days = values[`${time}_days`]
-    return at !== null && Array.isArray(days) && days.includes(day as never)
+    return at !== null && Array.isArray(days) && days.includes(day)
       ? [
           { at, on },
         ]
       : []
-  })
+  }).sort((a, b) => a.at - b.at || Number(a.on) - Number(b.on))
 }
 
 /** On spans from switching moments in order, over `length` minutes, starting `on` or off. */
-function spans(moments: { at: number, on: boolean }[], length: number, on: boolean): OnSpan[] {
+function spans(moments: TimerSwitch[], length: number, on: boolean): OnSpan[] {
   const out: OnSpan[] = []
   let since = on
     ? 0
@@ -94,11 +100,12 @@ export function timerRuns(values: Values) {
 /** The week, a day to a row, with a row for holiday dates when any timer runs on them. */
 export function timerWeek(timers: Item[]): TimerDay[] {
   const week = timers.map((t) => {
-    const moments = DAYS.flatMap((d, i) => events(t.values, d.key).map(e => ({ at: i * DAY + e.at, on: e.on })))
-      .sort((a, b) => a.at - b.at || Number(a.on) - Number(b.on))
+    const byDay = DAYS.map(d => events(t.values, d.key))
+    const moments = byDay.flatMap((day, i) => day.map(e => ({ at: i * DAY + e.at, on: e.on })))
     // The week goes round: it starts as the last switch of the one before left it.
     return {
       number: t.number,
+      byDay,
       on: spans(moments, WEEK, moments.at(-1)?.on ?? false),
     }
   })
@@ -106,6 +113,7 @@ export function timerWeek(timers: Item[]): TimerDay[] {
     ...d,
     timers: week.map(t => ({
       number: t.number,
+      switches: t.byDay[i]!,
       spans: t.on
         .map(s => ({
           from: Math.max(0, s.from - i * DAY),
@@ -118,12 +126,16 @@ export function timerWeek(timers: Item[]): TimerDay[] {
   const holidays: TimerDay = {
     key: HOLIDAYS,
     label: 'Holidays',
-    timers: timers.map(t => ({
-      number: t.number,
-      spans: spans(events(t.values, HOLIDAYS).sort((a, b) => a.at - b.at || Number(a.on) - Number(b.on)), DAY, false),
-    })),
+    timers: timers.map((t) => {
+      const switches = events(t.values, HOLIDAYS)
+      return {
+        number: t.number,
+        spans: spans(switches, DAY, false),
+        switches,
+      }
+    }),
   }
-  return timers.some(t => events(t.values, HOLIDAYS).length)
+  return holidays.timers.some(t => t.switches.length)
     ? [...days, holidays]
     : days
 }

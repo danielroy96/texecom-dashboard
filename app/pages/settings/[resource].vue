@@ -776,7 +776,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
     ...fieldColumns,
     {
       id: 'open',
-      header: '',
+      header: () => h('span', { class: 'sr-only' }, 'Open settings'),
       enableSorting: false,
       enableHiding: false,
       cell: ({ row }) => {

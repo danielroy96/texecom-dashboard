@@ -14,6 +14,20 @@ export function holidayDate({ year, month, day }: Values) {
     : undefined
 }
 
+/** Use actual programmed years, independent of the order of slots on the panel. */
+export function holidayYear(dates: CalendarDate[], now: CalendarDate, picked?: number) {
+  const years = [
+    ...new Set(dates.map(d => d.year)),
+  ].sort((a, b) => a - b)
+  const next = dates.filter(d => d.compare(now) >= 0).sort((a, b) => a.compare(b))[0]
+  return {
+    years,
+    year: picked && years.includes(picked)
+      ? picked
+      : next?.year ?? years.at(-1) ?? now.year,
+  }
+}
+
 export function hasHoliday(v: Values) {
   return !!(v.day || v.month || v.year)
 }

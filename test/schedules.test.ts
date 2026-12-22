@@ -1,8 +1,31 @@
 import type { Field } from '~/utils/types'
+import { CalendarDate } from '@internationalized/date'
 import { describe, expect, it } from 'vitest'
 import { formatSchedule, viewFor } from '~/utils/format'
-import { changedReading, hasHoliday, hasTimerDays, holidayDate, holidayReading, readingKey, timerDays, weekChoices, withWeek } from '~/utils/schedules'
+import { changedReading, hasHoliday, hasTimerDays, holidayDate, holidayReading, holidayYear, readingKey, timerDays, weekChoices, withWeek } from '~/utils/schedules'
 import { settingNumber } from '~/utils/settingSearch'
+
+describe('holiday year selection', () => {
+  const now = new CalendarDate(2026, 12, 22)
+  const past = new CalendarDate(2025, 1, 1)
+  const next = new CalendarDate(2027, 1, 1)
+  const leap = new CalendarDate(2028, 2, 29)
+  it('opens the next date regardless of slot order or duplicates', () => {
+    expect(holidayYear([leap, past, next, next], now)).toEqual({
+      years: [2025, 2027, 2028],
+      year: 2027,
+    })
+    expect(holidayYear([leap, past, next], now, 2025).year).toBe(2025)
+    expect(holidayYear([next, now], now).year).toBe(2026)
+  })
+  it('falls back when a draft removes the selected year or only past dates remain', () => {
+    expect(holidayYear([leap, past], now, 2027).year).toBe(2028)
+    expect(holidayYear([
+      past,
+      past.subtract({ years: 1 }),
+    ], now).year).toBe(2025)
+  })
+})
 
 describe('control timer periods', () => {
   const field = {
