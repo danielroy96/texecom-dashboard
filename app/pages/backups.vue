@@ -9,6 +9,7 @@ import { ApiError } from '~/utils/errors'
 // latest snapshot says the panel holds. Codes are never in a backup and never put back.
 
 const { api } = useApi()
+const { readWrites, undoWrites } = useWriteHistory()
 const { info, schema } = usePanel()
 const { savedAt } = useChanges()
 const toast = useToast()
@@ -26,11 +27,14 @@ const riskAccepted = ref(false)
 const confirming = ref(false)
 const restoring = ref(false)
 const progress = ref({ done: 0, of: 0 })
-const stopped = ref<{ action: 'Restore' | 'Undo', message: string } | null>(null)
+const stopped = ref<{ action: 'Restore' | 'Undo', message: string, checkWrites: boolean } | null>(null)
 const completed = ref(false)
 const outcome = useTemplateRef('outcome')
 // The last restore's journal group, while it can be undone as a whole.
-const lastRestore = ref<{ group: string, source: string, changes: DiffGroup[] } | null>(null)
+const lastRestore = ref<{ group: string, source: string } | null>(null)
+const undoChanges = shallowRef<DiffGroup[]>([])
+const readingUndo = ref(false)
+const undoReadError = ref<string | null>(null)
 const reviewUndo = ref(false)
 const undoingRestore = ref(false)
 
@@ -81,7 +85,7 @@ const defaultsFile = computed(() => {
 })
 
 async function compare(from: { snapshot: number } | { file: File }) {
-  if (restoring.value || comparing.value || undoingRestore.value)
+  if (restoring.value || comparing.value || undoingRestore.value || readingUndo.value)
     return
   resetComparison()
   comparing.value = true
@@ -111,6 +115,8 @@ function resetComparison() {
   stopped.value = null
   completed.value = false
   lastRestore.value = null
+  undoReadError.value = null
+  undoChanges.value = []
   picked.value = new Set()
   confirming.value = false
 }
@@ -205,17 +211,24 @@ async function restore() {
     completed.value = true
   }
   catch (err) {
-    const why = err instanceof ApiError && err.status === 423
-      ? 'All areas must be disarmed. Check the area status, then compare again.'
-      : err instanceof ApiError && err.status === 409
-        ? 'Settings changed after the comparison. In Settings history, choose Take snapshot, then compare again.'
-        : explainError(err)
+    const partial = err instanceof ApiError && Array.isArray(err.data.written) && err.data.written.length > 0
+    const lost = err instanceof ApiError && (!err.status || err.status === 504)
+    let why = explainError(err)
+    if (partial)
+      why = 'Some fields in this item were written. Check Changes in Settings history for the exact settings.'
+    else if (lost)
+      why = 'No reply from the alarm service. More settings may have changed. Check Changes in Settings history before comparing again.'
+    else if (err instanceof ApiError && err.status === 423)
+      why = 'All areas must be disarmed. Check the area status, then compare again.'
+    else if (err instanceof ApiError && err.status === 409 && !errorCode(err))
+      why = 'Settings changed after the comparison. In Settings history, choose Take snapshot, then compare again.'
     const item = review.value[progress.value.done]
     const where = item && err instanceof ApiError && typeof err.data.stopped_at === 'number'
       ? ` Stopped at ${item.title}.`
       : ''
     stopped.value = {
       action: 'Restore',
+      checkWrites: partial || lost,
       message: `${progress.value.done} of ${progress.value.of} confirmed restored.${where} ${why}`,
     }
   }
@@ -224,13 +237,8 @@ async function restore() {
     // when the final reply was lost so a retry always needs a fresh comparison.
     confirming.value = false
     restoring.value = false
-    if (confirmed && group && progress.value.done) {
-      lastRestore.value = {
-        group,
-        source: fileTitle.value,
-        changes: review.value.slice(0, progress.value.done).reverse(),
-      }
-    }
+    if (confirmed && group)
+      lastRestore.value = { group, source: fileTitle.value }
     result.value = null
     picked.value = new Set()
     savedAt.value = Date.now()
@@ -263,22 +271,44 @@ const step = computed(() => {
   return 'compare'
 })
 
+// Preview the journal, not the plan. There can be multiple writes per
+// item, including a field the service saved before another field failed.
+async function reviewLastRestore() {
+  const last = lastRestore.value
+  if (!last || readingUndo.value || undoingRestore.value || comparing.value)
+    return
+  readingUndo.value = true
+  undoReadError.value = null
+  try {
+    const journal = journalItems(await readWrites(), schema.value)
+    const remaining = pendingRestores(journal).get(last.group)
+    if (!remaining?.length) {
+      undoReadError.value = 'No changes remain to undo for this restore. Check Settings history.'
+      return
+    }
+    undoChanges.value = remaining.map(row => row.change)
+    reviewUndo.value = true
+  }
+  catch (err) {
+    undoReadError.value = `Couldn’t load the changes to undo. ${explainError(err)}`
+  }
+  finally {
+    readingUndo.value = false
+  }
+}
+
 /** Puts back what the panel held before the last restore, newest change first. */
 async function undoRestore() {
   if (!reviewUndo.value || !lastRestore.value || !live.value || !info.value?.writes || restoring.value || undoingRestore.value || comparing.value)
     return
   undoingRestore.value = true
   try {
-    const res = await api<{ undone: unknown[] }>('writes/undo-group', {
-      method: 'POST',
-      body: { group: lastRestore.value.group },
-    })
-    const n = res.undone.length
+    const n = await undoWrites(lastRestore.value.group)
     toast.add({
       title: 'Restore undone',
       description: n === 1
-        ? '1 item put back.'
-        : `${n} items put back.`,
+        ? '1 change undone.'
+        : `${n} changes undone.`,
       color: 'success',
       icon: 'i-lucide-undo-2',
     })
@@ -289,6 +319,7 @@ async function undoRestore() {
     resetComparison()
     stopped.value = {
       action: 'Undo',
+      checkWrites: true,
       message: `${done} ${done === 1
         ? 'change'
         : 'changes'} confirmed undone. ${explainError(err)} Check the remaining changes in Settings history.`,
@@ -335,7 +366,7 @@ function showOutcome() {
         :ui="{ wrapper: 'px-0.5' }"
       />
 
-      <UCard :inert="restoring || comparing || undoingRestore" :ui="{ body: 'space-y-4' }">
+      <UCard :inert="restoring || comparing || undoingRestore || readingUndo" :ui="{ body: 'space-y-4' }">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <UTabs
             v-model="source" variant="link" :items="sources" :content="false" aria-label="Backup source"
@@ -411,16 +442,20 @@ function showOutcome() {
         <template #actions>
           <UButton
             v-if="lastRestore" label="Undo this restore" icon="i-lucide-undo-2" color="neutral" variant="outline" size="sm"
-            :disabled="!live || !info?.writes || comparing" :loading="undoingRestore" @click="reviewUndo = true"
+            :disabled="!live || !info?.writes || comparing" :loading="readingUndo || undoingRestore" @click="reviewLastRestore"
           />
           <UButton
-            label="Settings history" :to="completed || stopped?.action === 'Undo' ? '/history?tab=changes' : '/history'" trailing-icon="i-lucide-arrow-right" color="neutral" variant="outline" size="sm"
+            label="Settings history" :to="completed || stopped?.checkWrites ? '/history?tab=changes' : '/history'" trailing-icon="i-lucide-arrow-right" color="neutral" variant="outline" size="sm"
           />
         </template>
       </UAlert>
     </div>
+    <UAlert
+      v-if="undoReadError" color="error" variant="subtle" icon="i-lucide-circle-x"
+      title="Undo unavailable" :description="undoReadError"
+    />
     <UndoReview
-      v-if="lastRestore" v-model:open="reviewUndo" :changes="lastRestore.changes" :description="lastRestore.source"
+      v-if="lastRestore" v-model:open="reviewUndo" :changes="undoChanges" :description="lastRestore.source"
       restore :busy="undoingRestore" @confirm="undoRestore"
     />
     <UCard v-if="result">
@@ -518,7 +553,7 @@ function showOutcome() {
           </p>
           <UProgress :model-value="progress.done" :max="progress.of" aria-label="Restore progress" />
         </div>
-        <div v-else class="space-y-4">
+        <div v-else tabindex="0" role="region" aria-label="Restore details" class="jump-target space-y-4">
           <p class="text-sm">
             All areas must be disarmed. Restoring stops if a value has changed.
             Completed changes are recorded in Settings history.

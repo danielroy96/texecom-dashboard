@@ -11,7 +11,15 @@ Settings edits stay in this browser tab until you send them. The number on **Rev
 
 If another operator changed a value, compare **When editing began**, **Now on panel** and **Your change**. **Use panel value** drops that edit. **Review my change against the new value** keeps your proposal and updates the expected value. The service checks again when you send. A change made at the keypad or by someone else while you edit is also caught when the page reads the panel again, before you send: the item is marked for review the same way.
 
-With history enabled, **Settings history** records writes. **Undo** restores the previous value only while the panel still holds the value written. For a snapshot, choose **Compare and restore…**, check the source and time, then select the items to restore. If the panel has changed, use **Take snapshot** in Settings history, then compare again. **Refresh** only reloads the saved history. Open **Changes** to review or undo a write.
+## Settings history and restore
+
+**Snapshots** shows each saved copy beside the differences from the previous one. **Refresh** reloads the saved history. **Take snapshot** reads the panel and saves a new copy if the settings have changed.
+
+Choose **Compare and restore…** to compare a snapshot with the latest panel settings known to the service. Check the source and time. Selecting an item includes every listed change to that item. Search keeps selections from other pages and searches. **Review restore** shows the full selection before anything is sent.
+
+**Changes** shows dashboard writes, newest first. Find a setting, person, value or change number such as `#42`. **Undo** reviews the old and written values. **Undo restore** includes all remaining changes in that restore, even outside the current filter. The panel must still hold the written values.
+
+One item can take several writes. If a restore stops, check **Changes** for completed fields. Take a fresh snapshot and compare again before retrying.
 
 ## Editing several items
 

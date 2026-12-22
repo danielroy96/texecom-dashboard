@@ -58,6 +58,8 @@ export function errorCode(err: unknown): string | undefined {
 /** An error in words: the screen's own for its code, else the usual one, else what came back. */
 export function explainError(err: unknown, own: Record<string, string> = {}): string {
   const code = errorCode(err)
+  if (!code && err instanceof ApiError && !err.status)
+    return 'No reply from the alarm service. Check the connection.'
   let message = (code && (own[code] ?? ERROR_MESSAGES[code])) || (err as Error)?.message || String(err)
   const busyWith = err instanceof ApiError
     ? err.data.busy_with

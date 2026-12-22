@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { ApiError, ERROR_MESSAGES, errorCode, explainError } from '~/utils/errors'
 
 describe('explainError', () => {
+  it('keeps request details out of a connection failure', () => {
+    const message = explainError(new ApiError(0, '[POST] <no response>'))
+    expect(message).toContain('No reply')
+    expect(message).not.toContain('POST')
+  })
+
   it('uses the screen\'s own words, then the usual ones, then what came back', () => {
     const busy = new ApiError(503, 'raw', { code: 'udl_busy' })
     expect(explainError(busy, { udl_busy: 'mine' })).toBe('mine')

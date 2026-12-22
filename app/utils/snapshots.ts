@@ -7,6 +7,8 @@ const reasons: Record<string, string> = {
   'site data changed': 'Site data changed',
   'engineer left programming': 'Engineer left programming',
   'taken by hand': 'Manual snapshot',
+  'restored': 'Backup restored',
+  'restore stopped partway': 'Restore interrupted',
 }
 
 export function snapshotOption(s: Snapshot) {

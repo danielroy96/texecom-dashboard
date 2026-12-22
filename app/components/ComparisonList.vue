@@ -68,7 +68,9 @@ async function changePage(n: number) {
       </template>
     </p>
     <UEmpty v-if="!matches.length" icon="i-lucide-search-x" title="No matching items" size="sm" variant="naked">
-      <UButton label="Clear search" icon="i-lucide-x" variant="outline" color="neutral" @click="search = ''" />
+      <template #actions>
+        <UButton label="Reset search" icon="i-lucide-x" variant="outline" color="neutral" @click="search = ''" />
+      </template>
     </UEmpty>
     <DiffList v-else :groups="shown" :before-label="beforeLabel" :after-label="afterLabel">
       <template v-if="picked" #title="{ group }">

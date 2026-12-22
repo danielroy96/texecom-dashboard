@@ -55,11 +55,18 @@ function expanded(rows: DiffRow[]): Record<string, boolean> {
 }
 
 const ui = {
-  base: 'table-fixed',
+  // Below 22rem keep the setting and its reference above two labelled
+  // values. A third narrow column would split ordinary names across lines.
+  base: 'table-fixed @max-[22rem]/diff:block',
+  thead: '@max-[22rem]/diff:sr-only',
+  tr: '@max-[22rem]/diff:grid @max-[22rem]/diff:grid-cols-2',
   // A note's row sits with the row it belongs to: no line or gap between them.
-  tbody: '[&>tr[data-expanded=true]]:border-b-0 [&>tr[data-expanded=true]+tr>td]:pt-0',
+  tbody: '@max-[22rem]/diff:block [&>tr[data-expanded=true]]:border-b-0 [&>tr[data-expanded=true]+tr>td]:pt-0',
   th: 'whitespace-normal px-2 @sm/diff:px-4 pt-2 pb-1 text-xs font-normal text-dimmed',
-  td: 'px-2 @sm/diff:px-4 py-2 @max-xs/diff:text-xs align-top whitespace-normal wrap-anywhere',
+  td: [
+    'px-2 @sm/diff:px-4 py-2 @max-xs/diff:text-xs align-top whitespace-normal wrap-anywhere',
+    '@max-[22rem]/diff:first:col-span-2 @max-[22rem]/diff:not-first:pt-0 @max-[22rem]/diff:first:not-only:pb-1',
+  ],
 }
 </script>
 
@@ -82,15 +89,19 @@ const ui = {
       </div>
       <UTable :data="g.rows" :columns="columns" :expanded="expanded(g.rows)" :ui="ui">
         <template #label-cell="{ row: { original: r } }">
-          <slot name="setting" :row="r">
-            {{ r.label }}
-          </slot>
-          <span v-if="r.ref" class="block text-xs text-dimmed">{{ r.ref }}</span>
+          <span class="@max-[22rem]/diff:font-medium @max-[22rem]/diff:text-highlighted">
+            <slot name="setting" :row="r">
+              {{ r.label }}
+            </slot>
+          </span>
+          <span v-if="r.ref" class="block text-xs text-dimmed @max-[22rem]/diff:ms-1.5 @max-[22rem]/diff:inline">{{ r.ref }}</span>
         </template>
         <template #before-cell="{ row: { original: r } }">
+          <span aria-hidden="true" class="hidden text-xs text-dimmed @max-[22rem]/diff:block">{{ beforeLabel ?? 'Was' }}</span>
           <span class="line-through">{{ r.before }}</span>
         </template>
         <template #after-cell="{ row: { original: r } }">
+          <span aria-hidden="true" class="hidden text-xs text-dimmed @max-[22rem]/diff:block">{{ afterLabel ?? 'Now' }}</span>
           <span class="font-medium text-highlighted">{{ r.after }}</span>
         </template>
         <template #expanded="{ row: { original: r } }">

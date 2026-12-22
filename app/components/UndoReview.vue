@@ -29,7 +29,7 @@ const ready = computed(() => live.value && info.value?.writes && !props.busy && 
     :ui="{ content: 'sm:max-w-2xl' }"
   >
     <template #body>
-      <div class="space-y-4">
+      <div tabindex="0" role="region" aria-label="Undo details" class="jump-target space-y-4">
         <p class="text-sm">
           All areas must be disarmed. Undo checks that the panel still holds the written values.
           <template v-if="changes.length > 1">
