@@ -10,9 +10,10 @@ import type { LogEntry } from '~/utils/types'
 const { api } = useApi()
 const { state, recent } = usePanel()
 const toast = useToast()
-// `checked` is false while these are from an earlier visit: no reset until they're read again.
-const { data: alerts, error: readError, checked, refetch } = usePanelRead('alerts')
-const error = computed(() => readError.value?.message ?? null)
+const { data: alerts, error: readError, current, loading, refetch } = usePanelRead('alerts')
+const error = computed(() => readError.value
+  ? explainError(readError.value)
+  : null)
 const load = () => refetch()
 
 let timer: ReturnType<typeof setInterval> | undefined
@@ -83,8 +84,8 @@ const resetting = ref(false)
 const resetError = ref<string | null>(null)
 
 const live = useLivePanel()
-const canReset = computed(() => live.value && checked.value && !error.value && !resetting.value
-  && alerts.value?.reset && inAlarm.value.some(a => a.area === confirming.value && a.resettable))
+const resetAvailable = computed(() => live.value && current.value && !resetting.value && alerts.value?.reset)
+const canReset = computed(() => resetAvailable.value && inAlarm.value.some(a => a.area === confirming.value && a.resettable))
 
 watch(inAlarm, (areas) => {
   if (!areas.some(a => a.area === confirming.value && a.resettable))
@@ -122,7 +123,7 @@ async function reset() {
           System alerts
         </h2>
         <UTooltip text="Read system alerts again">
-          <UButton color="neutral" variant="ghost" size="sm" square loading-auto icon="i-lucide-refresh-cw" aria-label="Read system alerts again" @click="load" />
+          <UButton color="neutral" variant="ghost" size="sm" square :loading="loading" icon="i-lucide-refresh-cw" aria-label="Read system alerts again" @click="load" />
         </UTooltip>
       </div>
     </template>
@@ -139,11 +140,13 @@ async function reset() {
         variant="subtle"
         icon="i-lucide-siren"
         :title="`${areaName(a.area)} is in alarm`"
-        :description="a.resettable && alerts?.reset
-          ? 'Find what set it off, then reset it here or with a code at a keypad.'
-          : 'Disarm it with a code to silence the bells. Then find what set it off before resetting.'"
+        :description="!a.resettable
+          ? 'Disarm with a code to silence the bells. Check what caused the alarm before resetting.'
+          : alerts?.reset
+            ? 'Check what caused the alarm, then reset it here or with a code at a keypad.'
+            : 'Check what caused the alarm, then reset it with a code at a keypad.'"
         :actions="a.resettable && alerts?.reset
-          ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'neutral', variant: 'outline', disabled: !live || !checked || !!error, onClick: () => { confirming = a.area; resetError = null } }]
+          ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'neutral', variant: 'outline', disabled: !resetAvailable, onClick: () => { confirming = a.area; resetError = null } }]
           : undefined"
       />
 
@@ -220,21 +223,25 @@ async function reset() {
     </div>
 
     <UModal
-      :open="confirming !== null"
+      :open="confirming !== null" :dismissible="!resetting" :close="!resetting"
       :title="`Reset ${confirming ? areaName(confirming) : ''}?`"
       description="This clears the alarm memory, as a reset at the keypad would, so the area can be armed again."
-      @update:open="v => { if (!v) confirming = null }"
+      @update:open="v => { if (!v && !resetting) confirming = null }"
     >
       <template #body>
         <div class="space-y-3 text-sm">
           <p>Check what caused the alarm in System alerts or the event log before resetting.</p>
-          <UAlert v-if="error" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Check system alerts again before resetting" :description="error" />
-          <UAlert v-if="resetError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="resetError" />
+          <UAlert v-if="!live" color="warning" variant="subtle" icon="i-lucide-unplug" title="Waiting for current panel status" />
+          <UAlert
+            v-else-if="error" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Check system alerts again before resetting" :description="error"
+            :actions="[{ label: 'Read again', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loading, onClick: load }]"
+          />
+          <UAlert v-else-if="resetError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="resetError" />
         </div>
       </template>
       <template #footer>
         <div class="flex w-full justify-end gap-2">
-          <UButton color="neutral" variant="ghost" label="Cancel" @click="confirming = null" />
+          <UButton color="neutral" variant="ghost" label="Cancel" :disabled="resetting" @click="confirming = null" />
           <UButton color="primary" icon="i-lucide-rotate-ccw" label="Reset" :disabled="!canReset" :loading="resetting" @click="reset" />
         </div>
       </template>

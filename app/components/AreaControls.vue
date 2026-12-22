@@ -323,11 +323,15 @@ async function omitAndArm() {
 
 // ------------------------------------------------------------------ chime
 
-// A failed read leaves it as it was, or unknown: the panel may be busy.
-const { data: chime, checked: chimeChecked, refetch: loadChime } = usePanelRead('chime')
+// A switch can still show an earlier reading. Wait for a confirmed value before using it.
+const { data: chime, current: chimeCurrent, error: chimeError, loading: checkingChime, refetch: loadChime } = usePanelRead('chime')
 const chimeBusy = ref<number | null>(null)
+function canSetChime(area: number) {
+  return live.value && chimeCurrent.value && !!chime.value?.chime && chimeBusy.value === null
+    && chime.value.areas?.[area] !== undefined && state.value?.areas[area]?.state === 'disarmed'
+}
 async function setChime(area: number, on: boolean) {
-  if (!live.value)
+  if (!canSetChime(area))
     return
   chimeBusy.value = area
   try {
@@ -345,8 +349,8 @@ async function setChime(area: number, on: boolean) {
     })
   }
   finally {
-    chimeBusy.value = null
     await loadChime()
+    chimeBusy.value = null
   }
 }
 
@@ -402,7 +406,12 @@ async function disarm(code: string) {
         <slot />
       </div>
     </template>
-    <div class="@container/areas space-y-2">
+    <UEmpty
+      v-if="!areas.length" variant="naked" size="sm" :icon="viewFor('areas').icon"
+      :title="live ? 'No areas in use' : 'Waiting for area status'"
+      :description="live ? 'Areas appear here when they have zones assigned.' : undefined"
+    />
+    <div v-else class="@container/areas space-y-2">
       <div v-for="a in areas" :key="a.n" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
         <div class="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
           <!-- A named area gets its own line, so Not ready can appear without moving the keypad. -->
@@ -419,10 +428,10 @@ async function disarm(code: string) {
               </p>
             </template>
           </UPopover>
-          <span v-if="a.state === 'arming' && exitText(a.n)" class="text-sm text-warning tabular-nums">
+          <span v-if="live && a.state === 'arming' && exitText(a.n)" class="text-sm wrap-anywhere text-warning tabular-nums">
             {{ exitText(a.n) }}
           </span>
-          <span v-else-if="a.state === 'arming' && exitWait(a.n)" class="text-sm text-warning">
+          <span v-else-if="live && a.state === 'arming' && exitWait(a.n)" class="text-sm text-warning">
             {{ exitWait(a.n) }}
           </span>
         </div>
@@ -435,8 +444,8 @@ async function disarm(code: string) {
             :model-value="chime.areas[a.n]"
             label="Chime" :aria-label="`Chime · ${areaName(a.n)}`"
             size="sm"
-            :disabled="!live || !chimeChecked || !chime.chime || a.state !== 'disarmed' || chimeBusy !== null"
-            :loading="chimeBusy === a.n"
+            :disabled="!canSetChime(a.n)"
+            :loading="chimeBusy === a.n || (checkingChime && chimeBusy === null)"
             @update:model-value="v => setChime(a.n, !!v)"
           />
           <div v-if="hasAreaControls(a.state)" class="flex gap-1">
@@ -464,7 +473,13 @@ async function disarm(code: string) {
     <p v-if="info && !control" class="mt-3 text-xs text-muted">
       The alarm service has disabled arming and disarming in the dashboard. Use a keypad or Home Assistant.
     </p>
-    <p v-if="info?.controls?.chime && chime && !chime.mapped" class="mt-3 text-xs text-muted">
+    <UAlert
+      v-if="chimeError && areas.length" color="warning" variant="subtle" icon="i-lucide-circle-x" class="mt-3"
+      :title="chime ? 'Couldn’t refresh Chime' : 'Couldn’t read Chime'"
+      :description="chime ? `${explainError(chimeError)} Showing the last reading.` : explainError(chimeError)"
+      :actions="[{ label: 'Read chime again', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loading: checkingChime, onClick: loadChime }]"
+    />
+    <p v-else-if="info?.controls?.chime && chime && !chime.mapped" class="mt-3 text-xs text-muted">
       Chime can't be shown or switched here yet: where the panel keeps it isn't mapped. The keypad's Chime key turns it on and off.
     </p>
 

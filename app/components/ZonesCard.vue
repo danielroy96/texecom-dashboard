@@ -5,7 +5,7 @@
 
 const { info, state, schema } = usePanel()
 const settings = computed(() => schema.value?.resources.find(r => r.key === 'zones'))
-const { omittable, error, isLoading, readAgain, setOmitted, explain } = useOmit()
+const { omittable, error, isLoading, stale, checking, readAgain, setOmitted, explain } = useOmit()
 const toast = useToast()
 
 const live = useLivePanel()
@@ -33,6 +33,8 @@ const unavailable = computed(() => {
   const t = target.value
   if (!t)
     return undefined
+  if (error.value || isLoading.value || stale.value || checking.value)
+    return 'Waiting for current zone settings. Check which zones can be omitted before trying again.'
   const zone = zones.value.find(z => z.n === t.n)
   if (!zone || !canOmit(zone) || !!zone.bypassed === t.omit)
     return 'Zone status or permissions have changed. Check the zone again.'
@@ -71,7 +73,11 @@ async function submit(code: string) {
         <UButton v-if="settings" to="/settings/zones" class="-me-2" color="neutral" variant="ghost" size="sm" trailing-icon="i-lucide-arrow-right" label="Settings" />
       </div>
     </template>
-    <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
+    <UEmpty
+      v-if="!zones.length" variant="naked" size="sm" :icon="viewFor('zones').icon"
+      :title="live ? 'No zones in use' : 'Waiting for zone status'"
+    />
+    <div v-else class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2">
       <div v-for="z in zones" :id="`zone-${z.n}`" :key="z.n" tabindex="-1" class="jump-target flex scroll-mx-4 scroll-mb-4 items-center justify-between gap-2 rounded-md bg-elevated/50 px-3 py-2">
         <div class="min-w-0 flex-1">
           <ULink
@@ -107,13 +113,16 @@ async function submit(code: string) {
     </div>
 
     <UAlert
-      v-if="control && error" class="mt-3" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
-      title="Couldn’t refresh which zones can be omitted" :description="explainError(error)"
+      v-if="control && (error || (stale && !checking))" class="mt-3" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+      title="Couldn’t confirm which zones can be omitted" :description="error ? explainError(error) : 'The last zone settings may be out of date.'"
     >
       <template #actions>
         <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-refresh-cw" label="Read again" :loading="isLoading" @click="readAgain" />
       </template>
     </UAlert>
+    <p v-else-if="control && checking" role="status" class="mt-3 text-xs text-muted">
+      Checking which zones can be omitted…
+    </p>
     <CodePrompt
       :open="target !== null"
       :title="target ? `${target.omit ? 'Omit' : 'Reinstate'} ${target.name}` : ''"

@@ -24,7 +24,8 @@ const APP: KeypadScreen = {
   keys: true,
 }
 // The last list shows at once, so coming back needn't look them up first.
-const { data: keypads, error: readError, refetch: loadScreens } = usePanelRead('display/screens')
+const { data: keypads, error: readError, current: listCurrent, refetch: loadScreens } = usePanelRead('display/screens')
+const readChime = useSharedRead('chime')
 const screens = computed(() => keypads.value?.screens?.length
   ? keypads.value.screens
   : [APP])
@@ -53,7 +54,7 @@ const screensError = computed(() => readError.value
   ? explainError(readError.value)
   : null)
 // Don't briefly show or enable This app while looking up a saved wired keypad.
-const pending = computed(() => !screensError.value && current.value.id !== selected.value)
+const pending = computed(() => current.value.id !== selected.value)
 const screen = computed(() => pending.value ? null : display.value)
 // Only a new list can say a keypad has gone. A failed read keeps the saved selection, so a retry
 // can restore it.
@@ -146,7 +147,7 @@ function indicatorLabel(hint: string) {
 const busyError = computed(() => errorCode.value === 'udl_busy')
 const panelLive = useLivePanel()
 const live = computed(() => panelLive.value && !!screen.value && connected.value && !error.value && !paused.value)
-const acceptsKeys = computed(() => current.value.keys && !!info.value?.controls?.keypad)
+const acceptsKeys = computed(() => listCurrent.value && !pending.value && current.value.keys && !!info.value?.controls?.keypad)
 const canPress = computed(() => live.value && acceptsKeys.value)
 function keyTitle(name: string) {
   if (!acceptsKeys.value)
@@ -184,6 +185,9 @@ function press(key: string) {
     }
     finally {
       pressing.value = null
+      // A keypad press can change the switch in Areas, even when the reply was lost.
+      if (key === 'chime')
+        void readChime().catch(() => {}) // the Areas card shows the failed read and retry
     }
   })
 }
@@ -219,6 +223,10 @@ const status = computed(() => {
     return { text: 'Last known', detail: 'Waiting for fresh panel status', colour: 'neutral' as const }
   if (paused.value)
     return { text: 'Paused', detail: 'Not reading the panel while this tab is in the background.', colour: 'neutral' as const }
+  if (screensError.value)
+    return { text: 'Unavailable', detail: 'Read the keypad list again to confirm the selected keypad.', colour: 'neutral' as const }
+  if (!listCurrent.value)
+    return { text: 'Checking', detail: 'Checking which keypads are available.', colour: 'neutral' as const }
   if (busyError.value)
     return { text: 'Waiting', detail: 'The panel pauses keypad reads for about a minute after a keypress and while an engineer uses the menu. Updates resume automatically.', colour: 'warning' as const }
   if (error.value)
@@ -571,7 +579,7 @@ const ledUnlit: Record<string, Record<string, string>> = {
         color="warning"
         variant="soft"
         icon="i-lucide-triangle-alert"
-        title="Showing this app’s keypad"
+        title="Couldn’t check which keypads are available"
         :description="screensError"
         class="wrap-anywhere"
       >

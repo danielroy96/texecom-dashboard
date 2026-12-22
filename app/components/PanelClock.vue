@@ -9,8 +9,10 @@ import type { Clock } from '~/utils/types'
 defineProps<{ settings?: boolean }>()
 const { api } = useApi()
 const toast = useToast()
-const { data: clock, error: readError, refetch, put } = usePanelRead('clock')
-const error = computed(() => readError.value?.message ?? null)
+const { data: clock, error: readError, current, loading, refetch, put } = usePanelRead('clock')
+const error = computed(() => readError.value
+  ? explainError(readError.value)
+  : null)
 const confirming = ref(false)
 const setting = ref(false)
 const showingDetails = ref(false)
@@ -35,8 +37,10 @@ defineExpose({ load })
 const off = computed(() => !!clock.value && Math.abs(clock.value.drift_seconds) > 60)
 
 const live = useLivePanel()
-const canSet = computed(() => clock.value?.settable && live.value && !setting.value && !error.value)
+const canSet = computed(() => clock.value?.settable && live.value && current.value && !setting.value)
 function confirmSet() {
+  if (!canSet.value)
+    return
   setError.value = null
   confirming.value = true
 }
@@ -57,7 +61,7 @@ async function setNow() {
     })
   }
   catch (err) {
-    setError.value = (err as Error).message
+    setError.value = explainError(err)
   }
   finally {
     setting.value = false
@@ -78,6 +82,7 @@ async function setNow() {
             :ui="{ trailingIcon: 'size-3 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none' }"
           >
             <span class="sr-only">Panel clock details</span>
+            <UIcon v-if="loading" name="i-lucide-refresh-cw" class="size-3 motion-safe:animate-spin" aria-label="Checking the clock" />
             {{ settings ? formatTime(clock.panel_time, { date: true }) : clock.panel_time.slice(11, 16) }}
             <span :class="off ? 'text-warning' : 'text-muted'">· {{ formatDrift(clock.drift_seconds) }}</span>
           </UButton>
@@ -100,7 +105,7 @@ async function setNow() {
                   <dd>{{ formatTime(clock.server_time, { seconds: true }) }}</dd>
                 </div>
               </dl>
-              <UButton v-if="!error" loading-auto size="sm" variant="outline" color="neutral" icon="i-lucide-refresh-cw" label="Read clock again" @click="load" />
+              <UButton v-if="!error" :loading="loading" size="sm" variant="outline" color="neutral" icon="i-lucide-refresh-cw" label="Read clock again" @click="load" />
             </div>
           </template>
         </UPopover>
@@ -118,7 +123,7 @@ async function setNow() {
       v-if="error" color="warning" variant="subtle" icon="i-lucide-clock-alert"
       :title="clock ? 'Couldn\'t refresh the panel clock' : 'Couldn\'t read the panel clock'"
       :description="clock ? `${error} Showing the last reading.` : error"
-      :actions="[{ label: 'Read clock again', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loadingAuto: true, onClick: load }]"
+      :actions="[{ label: 'Read clock again', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loading, onClick: load }]"
     />
     <UAlert
       v-else-if="clock && off"
@@ -137,7 +142,7 @@ async function setNow() {
       <template #body>
         <div class="space-y-3 text-sm">
           <p>It can only be set while every area is disarmed. The panel notes the change in its event log.</p>
-          <UAlert v-if="!live || error" color="warning" variant="subtle" :icon="live ? 'i-lucide-triangle-alert' : 'i-lucide-unplug'" title="Waiting for a current panel reading" :description="error ?? undefined" />
+          <UAlert v-if="!live || !current" color="warning" variant="subtle" :icon="live ? 'i-lucide-hourglass' : 'i-lucide-unplug'" title="Waiting for a current panel reading" :description="error ?? undefined" />
           <UAlert v-else-if="setError" color="error" variant="subtle" icon="i-lucide-circle-x" :description="setError" />
         </div>
       </template>

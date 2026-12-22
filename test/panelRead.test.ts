@@ -67,10 +67,39 @@ describe('answers kept between pages', () => {
     const again = open(() => usePanelRead('tests'))
     expect(again.data.value).toEqual({ running: 'bell' })
     expect(again.checked.value).toBe(false)
+    expect(again.current.value).toBe(false)
     expect(api).toHaveBeenCalledTimes(2)
     await answer({ running: null })
     expect(again.data.value).toEqual({ running: null })
     expect(again.checked.value).toBe(true)
+    expect(again.current.value).toBe(true)
+  })
+
+  it('keeps the last chime reading visible but unavailable for changes until a retry succeeds', async () => {
+    const old = {
+      areas: { 1: false },
+      mapped: true,
+      chime: true,
+    }
+    api.mockResolvedValueOnce(old)
+    const page = open(() => usePanelRead('chime'))
+    await settle()
+    expect(page.current.value).toBe(true)
+    const pending = Promise.withResolvers<unknown>()
+    api.mockReturnValueOnce(pending.promise)
+    const reading = page.refetch()
+    expect(page.current.value).toBe(false)
+    pending.reject(new Error('No reply'))
+    await reading
+    expect(page.data.value).toEqual(old)
+    expect(page.current.value).toBe(false)
+    api.mockResolvedValueOnce({
+      ...old,
+      areas: { 1: true },
+    })
+    await page.refetch()
+    expect(page.current.value).toBe(true)
+    expect(page.data.value?.areas?.[1]).toBe(true)
   })
 
   it('keeps the last answer when a read fails, with the error', async () => {

@@ -7,8 +7,11 @@ export function useOmit() {
   const { api } = useApi()
   const { info } = usePanel()
   // Both cards follow the same settings read, including changes made while the app is open.
-  const { items, error, isLoading, readAgain } = useConfigItems(() => info.value?.controls?.control ? 'zones' : undefined)
-  const omittable = computed(() => new Set(items.value
+  const { items, error, isLoading, stale, checking, readAgain } = useConfigItems(() => info.value?.controls?.control ? 'zones' : undefined)
+  const available = computed(() => !isLoading.value && !error.value && !stale.value && !checking.value)
+  const omittable = computed(() => new Set((available.value
+    ? items.value
+    : [])
     .filter(i => Array.isArray(i.values.attributes_1) && i.values.attributes_1.includes(1))
     .map(i => i.number)))
 
@@ -32,6 +35,8 @@ export function useOmit() {
     omittable,
     error,
     isLoading,
+    stale,
+    checking,
     readAgain,
     setOmitted,
     explain,

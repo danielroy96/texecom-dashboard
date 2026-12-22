@@ -60,12 +60,15 @@ export function usePanelRead<K extends keyof Reads>(name: K) {
     queryCache.setQueryData(filter.key, data as never)
   }
 
+  const loading = computed(() => query.isLoading.value || query.isPending.value)
   return {
     data: query.data,
     error: query.error,
     /** A read is under way, or none has finished yet. */
-    loading: computed(() => query.isLoading.value || query.isPending.value),
+    loading,
     checked,
+    /** A control that relies on this reading must wait for the latest request to succeed. */
+    current: computed(() => checked.value && !loading.value && !query.error.value),
     put,
     /** Ask again now, dropping a read under way. Never rejects: a failure shows in `error`. */
     refetch: () => query.refetch(),
