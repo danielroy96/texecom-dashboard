@@ -1045,7 +1045,7 @@ const placeholder = computed(() => reports.value
             />
             <ItemEditor
               :resource="resource" :item="items[0]" :filter="findSetting" :only-changed="changedOnly"
-              :list-order="listOrder" @clear="clearFind"
+              :list-order="listOrder" section-heading="h2" @clear="clearFind"
             />
           </template>
         </UCard>

@@ -28,7 +28,7 @@ const allOpen = computed(() => groups.value.every(g => expanded.value.includes(g
 </script>
 
 <template>
-  <ItemEditor v-if="filter" :resource="resource" :item="item" :filter="filter" />
+  <ItemEditor v-if="filter" :resource="resource" :item="item" :filter="filter" section-heading="h2" />
   <div v-else class="space-y-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <USwitch v-model="onlyChanged" label="Changed only" size="sm" />
@@ -46,7 +46,7 @@ const allOpen = computed(() => groups.value.every(g => expanded.value.includes(g
     </UEmpty>
     <ItemEditor
       v-else-if="onlyChanged" :resource="resource" :item="item"
-      :only="groups.map(g => g.value)" only-changed
+      :only="groups.map(g => g.value)" only-changed section-heading="h2"
     />
     <UAccordion
       v-else v-model="expanded" type="multiple" :items="groups"
