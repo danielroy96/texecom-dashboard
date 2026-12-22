@@ -66,6 +66,47 @@ describe('what happens if nobody disarms', () => {
     expect(alarmSequence({ area: {}, timers, config }, 'entry', false)).toBeNull()
   })
 
+  it('keeps an indefinite sounder visible without inventing a stop time', () => {
+    const s = alarmSequence({
+      area,
+      timers: {
+        ...timers,
+        abort: 0,
+        confirmation: 0,
+        global_bell_duration: 0,
+      },
+      config,
+    }, 'entry', false)!
+    const sounder = lane(s, 'sounders').spans[0]!
+    expect(sounder.open).toBe(true)
+    expect(sounder.to).toBeGreaterThan(sounder.from)
+    expect(s.steps.at(-1)!.at).toBe(75)
+    expect(s.marks).toHaveLength(4)
+    expect(lane(s, 'bell').spans).toEqual([])
+  })
+
+  it('groups simultaneous events, and never guesses a missing trigger or timer', () => {
+    const s = alarmSequence({
+      area,
+      timers,
+      config: { ...config, bell_timers: 0 },
+    }, 'entry', false)!
+    expect(s.steps.filter(e => e.at === 75)).toEqual([
+      { at: 75, text: 'The full intruder alarm starts. The external bell rings for 10 minutes.' },
+    ])
+    expect(alarmSequence({ area, timers, config: {} }, 'entry', false)).toBeNull()
+    expect(alarmSequence({
+      area,
+      timers: { ...timers, abort: 65535 },
+      config,
+    }, 'entry', false)).toBeNull()
+    expect(alarmSequence({
+      area,
+      timers: { ...timers, global_bell_duration: 65535 },
+      config: { ...config, bell_trigger: 1 },
+    }, 'entry', false)).toBeTruthy()
+  })
+
   it('copes with every time at 0', () => {
     const none = Object.fromEntries(Object.keys(area).map(k => [k, 0]))
     const s = alarmSequence({

@@ -25,13 +25,13 @@ const choices = computed(() => areasInUse(state.value).map(a => ({
   value: a.n,
   label: areaName(a.n),
 })))
-const number = computed(() => props.area ?? picked.value ?? choices.value[0]?.value ?? 1)
+const number = computed(() => props.area ?? choices.value.find(a => a.value === picked.value)?.value ?? choices.value[0]?.value ?? 1)
 
 const start = ref<SequenceStart>('entry')
 const starts = [
-  { value: 'entry' as const, label: 'Entry door opens' },
-  { value: 'entry2' as const, label: 'Second entry door opens' },
-  { value: 'other' as const, label: 'Any other zone' },
+  { value: 'entry' as const, label: 'Entry/Exit 1 opens' },
+  { value: 'entry2' as const, label: 'Entry/Exit 2 opens' },
+  { value: 'other' as const, label: 'Immediate alarm' },
 ]
 const armed = ref<'full' | 'part'>('full')
 const ways = [
@@ -55,7 +55,13 @@ const sequence = computed(() => settings.value
   ? alarmSequence(settings.value, start.value, armed.value === 'part')
   : null)
 const at = computed(() => sequenceScale(sequence.value?.marks ?? []))
-const loading = computed(() => [areas, timers, config].some(r => r.isPending.value))
+const reads = [areas, timers, config]
+const loading = computed(() => reads.some(r => r.isLoading.value || r.checking.value))
+const failed = computed(() => reads.some(r => r.error.value || (r.stale.value && !r.checking.value)))
+function refresh() {
+  for (const read of reads)
+    void read.readAgain()
+}
 
 // Only the settings drawn here: a staged name shouldn't say the drawing has changed.
 const DRAWN: Record<string, string[]> = {
@@ -97,95 +103,118 @@ function place(span: SequenceSpan) {
     width: percent(at.value(span.to) - from),
   }
 }
-function duration(span: SequenceSpan) {
-  return span.open
-    ? 'until disarmed'
-    : spell(span.to - span.from)
-}
-const tip = (span: SequenceSpan) => `${span.label} · ${duration(span)}, from ${elapsed(span.from)}`
+const axis = useTemplateRef('axis')
+const ticks = computed(() => sequence.value?.steps.map(step => ({
+  x: at.value(step.at),
+  label: elapsed(step.at),
+})) ?? [])
 
-/** What fits in a bar: its name and time, or just the time when it's short. */
+// Always leave room for the open-ended fade. The popover and list give exact
+// timings even where a short interval is too narrow for a caption.
 function caption(span: SequenceSpan) {
-  if (span.open)
-    return span.label
-  const wide = at.value(span.to) - at.value(span.from) > (props.compact
-    ? 0.4
-    : 0.28)
-  return wide
-    ? `${span.label} · ${duration(span)}`
-    : brief(span.to - span.from)
+  const width = (at.value(span.to) - at.value(span.from)) * (axis.value?.width ?? 0)
+  const time = brief(span.to - span.from)
+  const candidates = span.open
+    ? [span.label]
+    : [
+        `${span.label} · ${time}`,
+        time,
+        time.replaceAll(' ', ''),
+      ]
+  return candidates.find(text => text.length * 7 + 4 <= width * (span.open ? 0.7 : 1)) ?? ''
 }
 
-// The time labels sit on the marks, but not where two would overlap.
-const labels = computed(() => {
-  const marks = sequence.value?.marks ?? []
-  const shown: Array<{ mark: number, x: number }> = []
-  for (const mark of marks) {
-    const x = at.value(mark)
-    if (!shown.length || x - shown.at(-1)!.x > 0.09)
-      shown.push({ mark, x })
-  }
-  return shown
-})
+const popover = (label: string) => ({ 'collisionPadding': 12, 'aria-label': label })
+
+function barName(span: SequenceSpan) {
+  const label = caption(span)
+  if (label.startsWith(span.label))
+    return label
+  return label
+    ? `${span.label} · ${label}`
+    : span.label
+}
+
+function timing(span: SequenceSpan) {
+  return span.open
+    ? `From ${elapsed(span.from)} until disarmed`
+    : `${elapsed(span.from)}–${elapsed(span.to)} · ${spell(span.to - span.from)}`
+}
 </script>
 
 <template>
   <section class="@container/sequence space-y-4" aria-label="If nobody disarms">
     <div class="flex flex-wrap items-center gap-2">
-      <USelect v-if="area === undefined && choices.length > 1" :model-value="number" :items="choices" aria-label="Area" size="sm" class="min-w-32" @update:model-value="v => { picked = v as number }" />
-      <USelect v-model="start" :items="starts" aria-label="What sets it off" size="sm" class="min-w-48" />
-      <USelect v-model="armed" :items="ways" aria-label="How it’s armed" size="sm" class="min-w-28" />
-      <UBadge v-if="changed" color="warning" variant="subtle" label="Shows changes not sent yet" />
+      <template v-if="area === undefined">
+        <USelect v-if="choices.length > 1" :model-value="number" :items="choices" aria-label="Area" size="sm" class="w-full @min-[30rem]/sequence:w-44" @update:model-value="v => { picked = v as number }" />
+        <span v-else class="w-full text-sm font-medium wrap-anywhere @min-[30rem]/sequence:w-auto">{{ areaName(number) }}</span>
+      </template>
+      <USelect v-model="start" :items="starts" aria-label="Alarm trigger" size="sm" class="w-full @min-[20rem]/sequence:w-44" />
+      <USelect v-model="armed" :items="ways" aria-label="Arming mode" size="sm" class="w-full @min-[20rem]/sequence:w-28" />
+      <UBadge v-if="changed" color="warning" variant="subtle" label="Includes unsent changes" />
     </div>
 
     <USkeleton v-if="!settings && loading" class="h-44" />
-    <UEmpty
-      v-else-if="!sequence" icon="i-lucide-circle-help" variant="naked" size="sm"
-      title="Can’t draw this yet" description="Some of the delays it needs couldn’t be read from the panel."
+    <UAlert
+      v-else-if="!sequence || failed" color="warning" variant="subtle" icon="i-lucide-circle-alert"
+      title="Alarm sequence unavailable" description="Check the area delays, system timers and bell settings."
+      :actions="[{ label: 'Read again', variant: 'outline', color: 'neutral', loading, onClick: refresh }]"
     />
     <template v-else>
-      <figure aria-hidden="true" class="grid grid-cols-1 gap-y-2 @min-[34rem]/sequence:grid-cols-[7.5rem_minmax(0,1fr)] @min-[34rem]/sequence:gap-x-3">
+      <p v-if="reads.some(r => r.stale.value)" role="status" class="text-sm text-muted">
+        Checking the last settings read from the panel…
+      </p>
+      <figure class="grid grid-cols-1 gap-y-2 @min-[34rem]/sequence:grid-cols-[7.5rem_minmax(0,1fr)] @min-[34rem]/sequence:gap-x-3" aria-label="Time from the alarm trigger">
         <template v-for="lane in sequence.lanes" :key="lane.key">
-          <span class="self-center text-xs text-muted @max-[34rem]/sequence:-mb-1">{{ lane.label }}</span>
-          <div class="relative h-7">
+          <span class="self-center text-xs font-medium text-toned @max-[34rem]/sequence:-mb-1">{{ lane.label }}</span>
+          <div v-if="lane.note" class="flex min-h-8 items-center rounded-sm bg-muted px-2 text-xs text-muted">
+            {{ lane.note }}
+          </div>
+          <div v-else class="relative h-8">
             <span
-              v-for="{ mark, x } in labels" :key="mark" class="absolute inset-y-0 -my-1 border-s border-default"
-              :style="{ left: percent(x) }"
+              v-for="tick in ticks" :key="tick.x" class="absolute inset-y-0 border-s border-default @min-[34rem]/sequence:-my-1"
+              :style="{ left: percent(tick.x) }" aria-hidden="true"
             />
-            <span v-if="lane.note" class="absolute inset-y-0 flex items-center rounded-sm bg-default pe-2 text-xs text-muted" :style="{ left: percent(lane.key === 'delay' ? 0 : at(sequence.alarmAt)) }">
-              {{ lane.note }}
-            </span>
-            <UTooltip v-for="span in lane.spans" :key="span.label" :text="tip(span)">
-              <span
-                class="absolute inset-y-0 flex items-center overflow-hidden rounded-sm px-1.5 text-xs whitespace-nowrap ring ring-inset"
+            <UPopover v-for="span in lane.spans" :key="span.label" :content="popover(lane.label)">
+              <button
+                type="button" class="absolute inset-y-0 flex cursor-pointer items-center justify-center rounded-sm text-xs whitespace-nowrap tabular-nums ring ring-inset hover:brightness-95 focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 :class="[TONES[span.tone], { 'rounded-e-none mask-r-from-70%': span.open }]" :style="place(span)"
+                :aria-label="`${lane.label}. ${barName(span)}. ${timing(span)}`"
               >
-                <span class="truncate">{{ caption(span) }}</span>
-              </span>
-            </UTooltip>
+                {{ caption(span) }}
+              </button>
+              <template #content>
+                <div class="max-w-60 space-y-1 p-3 text-sm">
+                  <p class="font-medium">
+                    {{ span.label }}
+                  </p>
+                  <p class="text-toned tabular-nums">
+                    {{ timing(span) }}
+                  </p>
+                </div>
+              </template>
+            </UPopover>
           </div>
         </template>
-        <div class="relative col-start-1 h-4 text-xs text-muted tabular-nums @min-[34rem]/sequence:col-start-2">
-          <span
-            v-for="{ mark, x } in labels" :key="mark" class="absolute" :class="x > 0.95 ? '-translate-x-full' : x > 0.02 && '-translate-x-1/2'"
-            :style="{ left: percent(x) }"
-          >{{ elapsed(mark) }}</span>
-        </div>
+        <ChartTimeAxis ref="axis" :marks="ticks" class="col-start-1 @min-[34rem]/sequence:col-start-2" />
       </figure>
-      <component :is="compact ? 'details' : 'div'" class="text-sm">
-        <summary v-if="compact" class="cursor-pointer text-muted">
-          Step by step
-        </summary>
-        <ol class="space-y-1" :class="{ 'mt-2': compact }">
-          <li v-for="(step, i) in sequence.steps" :key="i" class="grid grid-cols-[4rem_1fr] gap-2">
-            <span class="text-muted tabular-nums">{{ elapsed(step.at) }}</span>
-            <span>{{ step.text }}</span>
-          </li>
-        </ol>
-      </component>
-      <p class="text-xs text-muted">
-        Longer waits are drawn longer, but not to scale. Disarming at any point stops the sequence.
+      <p v-if="sequence.lanes.some(l => l.spans.length)" class="text-xs text-muted">
+        Elapsed time from the trigger. Long intervals are compressed. Select a bar for exact times.
       </p>
+      <UCollapsible :default-open="!compact" :ui="{ content: 'motion-reduce:animate-none' }">
+        <UButton
+          color="neutral" size="sm" variant="ghost" label="Step by step" trailing-icon="i-lucide-chevron-down"
+          class="group -ms-2" :ui="{ trailingIcon: 'group-data-[state=open]:rotate-180' }"
+        />
+        <template #content>
+          <ol class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
+            <li v-for="step in sequence.steps" :key="step.at" class="col-span-full grid grid-cols-subgrid">
+              <span class="text-end text-muted tabular-nums">{{ elapsed(step.at) }}</span>
+              <span>{{ step.text }}</span>
+            </li>
+          </ol>
+        </template>
+      </UCollapsible>
     </template>
   </section>
 </template>

@@ -66,31 +66,43 @@ export function alarmSequence({ area, timers, config }: SequenceSettings, start:
   const second = start === 'other'
     ? 0
     : time(area, 'second_entry_time')
+  const firstOrConfirmed = (v: unknown) => v === 0 || v === 1
+  if (!firstOrConfirmed(config.sounder_trigger) || !firstOrConfirmed(config.bell_trigger)
+    || (config.bell_trigger === 0 && !firstOrConfirmed(config.bell_timers))) {
+    return null
+  }
+
   const global = config.bell_timers === 1
-  const bellDelay = partArmed
-    ? time(area, 'part_bell_delay')
+  const bellWaits = config.bell_trigger === 1
+  const bellTime = bellWaits
+    ? 0
     : global
-      ? time(timers, 'global_bell_delay', 60)
-      : time(area, 'bell_delay', 60)
-  const bellTime = global
-    ? time(timers, 'global_bell_duration', 60)
-    : time(area, 'bell_duration', 60)
+      ? time(timers, 'global_bell_duration', 60)
+      : time(area, 'bell_duration', 60)
+  const bellDelay = !bellTime
+    ? 0
+    : partArmed
+      ? time(area, 'part_bell_delay')
+      : global
+        ? time(timers, 'global_bell_delay', 60)
+        : time(area, 'bell_delay', 60)
   const abort = time(timers, 'abort')
   const confirmation = time(timers, 'confirmation', 60)
-  if (entry === undefined || second === undefined || bellDelay === undefined || bellTime === undefined)
+  if (entry === undefined || second === undefined || bellDelay === undefined || bellTime === undefined
+    || abort === undefined || confirmation === undefined) {
     return null
+  }
 
   const alarmAt = entry + second
   const soundersWait = config.sounder_trigger === 1
-  const bellWaits = config.bell_trigger === 1
   const lanes: SequenceLane[] = []
   const steps: SequenceStep[] = [
     {
       at: 0,
       text: start === 'other'
-        ? 'Something else sets the alarm off. The full alarm starts at once.'
+        ? 'The full intruder alarm starts immediately.'
         : entry
-          ? `The door opens and the entry delay starts. There’s ${spell(entry)} to disarm.`
+          ? `The door opens. You have ${spell(entry)} to disarm.`
           : 'The door opens. There’s no entry delay.',
     },
   ]
@@ -122,7 +134,7 @@ export function alarmSequence({ area, timers, config }: SequenceSettings, start:
           note: 'None',
         })
     if (second)
-      steps.push({ at: entry, text: `An internal alarm sounds, with another ${spell(second)} to disarm.` })
+      steps.push({ at: entry, text: `The internal alarm sounds. You have another ${spell(second)} to disarm.` })
     steps.push({ at: alarmAt, text: 'The full intruder alarm starts.' })
   }
 
@@ -141,7 +153,11 @@ export function alarmSequence({ area, timers, config }: SequenceSettings, start:
       ? [alarmAt + confirmation]
       : []),
   ]
-  const last = Math.max(...ends) || 60
+  // Leave space for an open-ended sounder even if no timed event follows the alarm.
+  // Only steps (real events) receive labels on the time axis.
+  const last = Math.max(...ends) === alarmAt && !soundersWait
+    ? alarmAt + 60
+    : Math.max(...ends)
 
   lanes.push(soundersWait
     ? {
@@ -180,7 +196,7 @@ export function alarmSequence({ area, timers, config }: SequenceSettings, start:
       key: 'bell',
       label: 'Bell outside',
       spans: [],
-      note: 'Off: its time is 0',
+      note: 'Bell duration is zero',
     })
   }
   else {
@@ -207,8 +223,8 @@ export function alarmSequence({ area, timers, config }: SequenceSettings, start:
       ],
     })
     steps.push(
-      { at: bellAt, text: `The bell outside starts, for ${spell(bellTime)}.` },
-      { at: bellEnds, text: 'The bell outside stops.' },
+      { at: bellAt, text: `The external bell rings for ${spell(bellTime)}.` },
+      { at: bellEnds, text: 'The external bell stops.' },
     )
   }
 
@@ -225,7 +241,7 @@ export function alarmSequence({ area, timers, config }: SequenceSettings, start:
         },
       ],
     })
-    steps.push({ at: alarmAt + abort, text: 'Disarming from now on no longer reports an alarm abort.' })
+    steps.push({ at: alarmAt + abort, text: 'The alarm abort window ends.' })
   }
   if (confirmation) {
     lanes.push({
@@ -240,17 +256,24 @@ export function alarmSequence({ area, timers, config }: SequenceSettings, start:
         },
       ],
     })
-    steps.push({ at: alarmAt + confirmation, text: 'A second zone from now on no longer makes it a confirmed alarm.' })
+    steps.push({ at: alarmAt + confirmation, text: 'The confirmation window ends.' })
   }
 
-  const marks = new Set([0, last])
+  const marks = new Set([0, alarmAt, last])
   for (const lane of lanes) {
     for (const s of lane.spans)
       marks.add(s.from).add(s.to)
   }
+  const byTime = new Map<number, string>()
+  for (const step of steps) {
+    const prior = byTime.get(step.at)
+    byTime.set(step.at, prior
+      ? `${prior} ${step.text}`
+      : step.text)
+  }
   return {
     lanes,
-    steps: steps.sort((a, b) => a.at - b.at), // stable: things at the same time stay in order
+    steps: Array.from(byTime, ([at, text]) => ({ at, text })).sort((a, b) => a.at - b.at),
     marks: [...marks].sort((a, b) => a - b),
     alarmAt,
   }
