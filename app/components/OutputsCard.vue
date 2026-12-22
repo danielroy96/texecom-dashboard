@@ -72,9 +72,15 @@ const rows = computed(() => (data.value?.outputs ?? [])
   // Outputs set to "Not used" say nothing, unless they've been seen on.
   .filter(o => showAll.value || o.group !== 0 || o.on))
 
-/** For the map: outputs with a type, and not every keypad's LEDs until asked. */
-const mapped = computed(() => rows.value.filter(o => o.group && o.function && (showAll.value || o.location !== null)))
+// Unused outputs have no trigger. The map can include configured destinations
+// without a known status bit, and timers assigned only to areas or users.
+const configured = computed(() => rows.value.filter(o => o.group && o.function))
+const unmapped = computed(() => configured.value.filter(o => o.location === null).length)
+const includeUnmapped = ref(false)
+const mapped = computed(() => configured.value.filter(o => includeUnmapped.value || o.location !== null))
+const hasMap = computed(() => !!configured.value.length || data.value?.control_timers?.some(t => t.arms.length || t.disarms.length || t.locks_out.length))
 const view = ref<'map' | 'list'>('map')
+const inMap = computed(() => hasMap.value && view.value === 'map')
 const views = [
   { value: 'map' as const, label: 'Map', icon: 'i-lucide-waypoints' },
   { value: 'list' as const, label: 'List', icon: 'i-lucide-list' },
@@ -263,8 +269,9 @@ const otherColumns: TableColumn<Other>[] = [
           Outputs
         </CardTitle>
         <div class="flex flex-wrap items-center gap-3">
-          <USwitch v-model="showAll" size="sm" label="Show unused" />
-          <UFieldGroup v-if="mapped.length" size="sm" role="group" aria-label="Show outputs as">
+          <USwitch v-if="!inMap" v-model="showAll" size="sm" label="Show unused" />
+          <USwitch v-else-if="unmapped" v-model="includeUnmapped" size="sm" :label="`Show unmapped (${unmapped})`" />
+          <UFieldGroup v-if="hasMap" size="sm" role="group" aria-label="Show outputs as">
             <UButton
               v-for="v in views" :key="v.value" :label="v.label" :icon="v.icon" :aria-pressed="view === v.value"
               :color="view === v.value ? 'primary' : 'neutral'" :variant="view === v.value ? 'soft' : 'outline'" @click="view = v.value"
@@ -293,7 +300,7 @@ const otherColumns: TableColumn<Other>[] = [
       <p v-if="!data.bits_mapped" class="text-xs text-muted">
         The link between each output and its status bit hasn’t been verified on this panel.
       </p>
-      <OutputMap v-if="mapped.length && view === 'map'" :outputs="mapped" :timers="data.control_timers ?? []" class="pb-2" />
+      <OutputMap v-if="inMap" :outputs="mapped" :timers="data.control_timers ?? []" :current="live && !error" class="pb-2" />
       <UTable
         v-else
         :expanded="true"
@@ -372,9 +379,12 @@ const otherColumns: TableColumn<Other>[] = [
         </template>
       </UTable>
       <div v-if="data.pc_outputs.length || data.pc_error" class="space-y-2 pt-2">
-        <h3 class="text-sm font-medium text-highlighted">
-          PC control outputs
-        </h3>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-medium text-highlighted">
+            PC control outputs
+          </h3>
+          <USwitch v-if="inMap && data.pc_outputs.length" v-model="showAll" size="sm" label="Show unused" />
+        </div>
         <p v-if="data.pc_control && data.config_error && !data.pc_error" class="text-xs text-muted">
           Read the output assignments again before switching a PC control output.
         </p>

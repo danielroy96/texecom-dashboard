@@ -1,112 +1,121 @@
 <script setup lang="ts">
 import type { MapNode } from '~/utils/outputMap'
 import type { Outputs } from '~/utils/types'
-import { useElementSize } from '@vueuse/core'
 import { ULink } from '#components'
 
-// What makes each output switch: a line from each trigger to every output it drives, brighter
-// while the output is on. Pointing at either end picks out its lines.
-
 const props = defineProps<{
-  outputs: Pick<Outputs['outputs'][number], 'number' | 'name' | 'function' | 'group' | 'on'>[]
+  outputs: Outputs['outputs']
   timers: Outputs['control_timers']
+  current: boolean
 }>()
 
-const settings = useConfigItems('outputs')
-const map = computed(() => outputMap(props.outputs, props.timers, settings.items.value))
+const search = ref('')
+const areasNeeded = computed(() => props.outputs.some(o => o.group === 2))
+const settings = useConfigItems(() => areasNeeded.value ? 'outputs' : undefined)
+const unavailable = computed(() => !!settings.error.value || settings.stale.value)
+const map = computed(() => outputMap(props.outputs, props.timers, unavailable.value
+  ? []
+  : settings.items.value))
+const branches = computed(() => outputBranches(map.value, search.value))
 
-const ROW = 42
-const rows = computed(() => Math.max(map.value.triggers.length, map.value.targets.length))
-const height = computed(() => rows.value * ROW)
-/** The middle of the nth of `count` nodes, spread down the whole height. */
-const y = (n: number, count: number) => height.value / count * (n + 0.5)
-
-const middle = useTemplateRef('middle')
-const { width } = useElementSize(middle)
-
-const hovered = ref<string | null>(null)
-const focused = ref<string | null>(null)
-const active = computed(() => {
-  const key = hovered.value ?? focused.value
-  return [
-    ...map.value.triggers,
-    ...map.value.targets,
-  ].some(n => n.key === key)
-    ? key
-    : null
-})
-const lines = computed(() => map.value.links.map((l) => {
-  const from = y(map.value.triggers.findIndex(n => n.key === l.from), map.value.triggers.length)
-  const to = y(map.value.targets.findIndex(n => n.key === l.to), map.value.targets.length)
-  const half = width.value / 2
-  return {
-    ...l,
-    key: `${l.from}>${l.to}`,
-    path: `M0,${from}C${half},${from} ${half},${to} ${width.value},${to}`,
-    picked: active.value === l.from || active.value === l.to,
-  }
-}).sort((a, b) => Number(a.on) - Number(b.on) || Number(a.picked) - Number(b.picked)))
-const near = computed(() => new Set(lines.value.filter(l => l.picked).flatMap(l => [l.from, l.to])))
-const dim = (n: MapNode) => active.value !== null && active.value !== n.key && !near.value.has(n.key)
-function others(n: MapNode, of: 'from' | 'to') {
-  return map.value.links.filter(l => l[of] === n.key)
-    .map(l => (of === 'from'
-      ? map.value.targets
-      : map.value.triggers).find(m => m.key === (of === 'from'
-      ? l.to
-      : l.from))?.label)
-    .join(', ')
+// The targets in one branch share a row height. An SVG with the same height
+// follows wrapped text, zoom and resized panels without measuring the nodes.
+function path(i: number, count: number) {
+  const y = 100 * (i + 0.5) / count
+  return `M0,50 C50,50 50,${y} 100,${y}`
 }
-function state(n: MapNode) {
-  return n.on === null
-    ? ''
-    : n.on ? ', on now' : ', off now'
+
+function destination(n: MapNode) {
+  const resource = n.output
+    ? 'outputs'
+    : n.timer
+      ? 'control_timers'
+      : n.area ? 'areas' : 'users'
+  return {
+    path: `/settings/${resource}`,
+    query: {
+      item: String(n.output ?? n.timer ?? n.area ?? n.user),
+    },
+  }
+}
+function reading(n: MapNode) {
+  if (n.on === null)
+    return n.detail
+  if (!props.current)
+    return n.on ? 'Last on' : 'Last off'
+  return n.on ? 'On' : 'Off'
 }
 </script>
 
 <template>
-  <figure v-if="map.links.length" class="space-y-2">
-    <div class="grid grid-cols-[minmax(0,1fr)_minmax(2.5rem,0.7fr)_minmax(0,1fr)]" :style="{ height: `${height}px` }">
-      <ul class="relative" aria-label="Triggers">
-        <li v-for="(n, i) in map.triggers" :key="n.key" class="absolute inset-x-0 -translate-y-1/2 transition-opacity motion-reduce:transition-none" :class="{ 'opacity-30': dim(n) }" :style="{ top: `${y(i, map.triggers.length)}px` }">
-          <div
-            tabindex="0" class="rounded-md bg-default px-2 py-1 ring ring-inset focus-visible:outline-2 focus-visible:outline-primary"
-            :class="n.on ? 'ring-primary' : 'ring-default'"
-            :aria-label="`${n.label}, ${n.detail}, drives ${others(n, 'from')}`"
-            @pointerenter="hovered = n.key" @pointerleave="hovered = null" @focus="focused = n.key" @blur="focused = null"
-          >
-            <span class="block truncate text-sm/4 font-medium text-highlighted" :title="n.label">{{ n.label }}</span>
-            <span class="block truncate text-xs/4 text-muted">{{ n.detail }}</span>
-          </div>
-        </li>
-      </ul>
-      <div ref="middle" class="relative">
-        <svg class="absolute inset-0 size-full overflow-visible" aria-hidden="true">
-          <path
-            v-for="l in lines" :key="l.key" :d="l.path" fill="none" class="transition-opacity motion-reduce:transition-none"
-            :class="[l.on || l.picked ? 'stroke-primary' : 'stroke-(--ui-border-accented)', { 'opacity-20': active && !l.picked }]"
-            :stroke-width="l.on || l.picked ? 2.5 : 1.5"
-          />
-        </svg>
-      </div>
-      <ul class="relative" aria-label="Outputs">
-        <li v-for="(n, i) in map.targets" :key="n.key" class="absolute inset-x-0 -translate-y-1/2 transition-opacity motion-reduce:transition-none" :class="{ 'opacity-30': dim(n) }" :style="{ top: `${y(i, map.targets.length)}px` }">
-          <component
-            :is="n.output ? ULink : 'div'" :to="n.output ? { path: '/settings/outputs', query: { item: String(n.output) } } : undefined"
-            :tabindex="n.output ? undefined : 0"
-            class="flex min-h-8 items-center gap-2 rounded-md bg-default px-2 py-1 ring ring-inset focus-visible:outline-2 focus-visible:outline-primary"
-            :class="n.on ? 'ring-primary' : 'ring-default'"
-            :aria-label="`${n.label}, driven by ${others(n, 'to')}${state(n)}`"
-            @pointerenter="hovered = n.key" @pointerleave="hovered = null" @focus="focused = n.key" @blur="focused = null"
-          >
-            <span class="min-w-0 flex-1 truncate text-sm font-medium text-highlighted" :title="n.label">{{ n.label }}</span>
-            <UBadge v-if="n.on" color="primary" variant="subtle" size="sm" label="On" />
-          </component>
-        </li>
-      </ul>
-    </div>
-    <figcaption class="text-xs text-muted">
-      Blue lines are on now. Select an output for its settings.
+  <figure class="@container/outputs space-y-3" aria-label="Output map">
+    <figcaption class="flex flex-wrap items-center justify-between gap-2">
+      <FilterInput v-model="search" label="Find a trigger or output" />
+      <span class="text-xs text-muted">
+        {{ current ? 'Select an output to open its settings.' : 'Showing the last reported states.' }}
+      </span>
     </figcaption>
+    <UAlert
+      v-if="areasNeeded && unavailable && !settings.checking.value"
+      color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Area assignments unavailable"
+      :actions="[{ label: 'Read again', loading: settings.isLoading.value, color: 'neutral', variant: 'outline', onClick: settings.readAgain }]"
+    />
+    <UEmpty
+      v-if="!branches.length" size="sm" icon="i-lucide-waypoints" variant="naked"
+      :title="search ? 'No matching triggers or outputs' : 'No mapped outputs'"
+      :description="search ? undefined : 'Turn on Show unmapped to see configured outputs without a status bit.'"
+    />
+    <template v-else>
+      <div class="hidden grid-cols-[1fr_1.2fr] gap-x-[16%] text-xs font-medium text-muted @min-[31rem]/outputs:grid" aria-hidden="true">
+        <span>Trigger</span>
+        <span>Outputs and actions</span>
+      </div>
+      <ul class="space-y-3 @min-[31rem]/outputs:space-y-1">
+        <li
+          v-for="{ trigger, targets } in branches" :key="trigger.key"
+          class="group/branch grid grid-cols-1 @min-[31rem]/outputs:grid-cols-[minmax(0,1fr)_16%_minmax(0,1.2fr)]"
+        >
+          <component
+            :is="trigger.timer ? ULink : 'div'" :to="trigger.timer ? destination(trigger) : undefined"
+            class="flex min-h-10 flex-wrap items-center justify-between gap-x-2 self-center rounded-md bg-muted px-2.5 py-1 text-sm ring ring-default ring-inset group-focus-within/branch:ring-accented group-hover/branch:ring-accented focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <span class="min-w-0 wrap-anywhere">
+              <span class="font-medium text-highlighted" :class="{ 'text-primary hover:underline': trigger.timer }">{{ trigger.label }}</span>
+              <span v-if="trigger.detail" class="block text-xs text-muted">{{ trigger.detail }}</span>
+            </span>
+            <UBadge v-if="trigger.timer" :color="trigger.on && current ? 'primary' : 'neutral'" variant="subtle" size="sm" :label="reading(trigger)" />
+          </component>
+          <div class="relative hidden @min-[31rem]/outputs:block">
+            <svg class="absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path
+                v-for="(node, i) in targets" :key="node.key" :d="path(i, targets.length)" fill="none" vector-effect="non-scaling-stroke"
+                :class="node.on && current ? 'stroke-primary' : 'stroke-(--ui-text-dimmed) group-focus-within/branch:stroke-(--ui-text-toned) group-hover/branch:stroke-(--ui-text-toned)'"
+                :stroke-dasharray="node.output && node.on === null ? '4 4' : undefined"
+                :stroke-width="node.on && current ? 2.5 : 1.5"
+              />
+            </svg>
+          </div>
+          <ul class="grid auto-rows-fr @max-[31rem]/outputs:ms-3" :aria-label="`${trigger.label} ${trigger.detail}`">
+            <li v-for="node in targets" :key="node.key" class="group/target relative flex min-h-11 py-0.5 @max-[31rem]/outputs:ps-4">
+              <span class="absolute inset-y-0 start-0 border-s border-accented group-last/target:bottom-1/2 @min-[31rem]/outputs:hidden" aria-hidden="true" />
+              <span class="absolute start-0 top-1/2 w-4 border-t @min-[31rem]/outputs:hidden" :class="[node.on && current ? 'border-primary' : 'border-accented', { 'border-dashed': node.output && node.on === null }]" aria-hidden="true" />
+              <ULink
+                :to="destination(node)"
+                class="flex w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-sm ring ring-inset hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                :class="node.on && current ? 'bg-primary/5 ring-primary' : 'ring-default'"
+              >
+                <span class="min-w-0 flex-1 font-medium wrap-anywhere text-highlighted">
+                  {{ node.label }}
+                  <span v-if="node.user" class="block text-xs font-normal text-muted">{{ node.detail }}</span>
+                </span>
+                <UBadge v-if="node.output" :color="node.on && current ? 'primary' : 'neutral'" variant="subtle" size="sm" :label="reading(node)" />
+                <UIcon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted" />
+                <span class="sr-only">Trigger {{ trigger.label }} {{ trigger.detail }}</span>
+              </ULink>
+            </li>
+          </ul>
+        </li>
+      </ul>
+    </template>
   </figure>
 </template>
