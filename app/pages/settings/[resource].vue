@@ -127,7 +127,6 @@ const error = computed(() => readError.value && !panelBusy.busy.value
 // still offers them.
 const NARROW_HIDDEN: Record<string, string[]> = {
   zones: ['wiring', 'chime'],
-  users: ['keyfob'],
   arcs: ['secondary_number', 'dial_attempts', 'report_areas'],
 }
 // The sidebar can take up more room than two columns. Measure the scrolling
@@ -169,7 +168,12 @@ watch([
 // Both layouts use the same columns, selection, filters and sort order.
 // Below the width needed for those columns, put their values below the
 // item name. Hidden accessors still let the narrow view sort by a code.
-const summaryWidth: Record<string, number> = { zones: 660, areas: 620, suites: 490 }
+const summaryWidth: Record<string, number> = {
+  zones: 660,
+  areas: 620,
+  suites: 490,
+  users: 680,
+}
 const hasSummary = computed(() => !!summaryWidth[resource.value?.key ?? ''])
 const stackSettings = computed(() => tableWidth.value < (summaryWidth[resource.value?.key ?? ''] ?? 0))
 const visibleFields = computed(() => reports.value || hasSummary.value
@@ -306,7 +310,7 @@ const shown = computed<TableItem[]>(() => {
       ]
     })
   }
-  if (!search.value || !resource.value)
+  if ((!search.value && !(hasSummary.value && sorting.value.length)) || !resource.value)
     return visible
   const r = resource.value
   return visible.map((i) => {
@@ -428,6 +432,11 @@ const columns = computed<TableColumn<Item>[]>(() => {
     id: f!.key,
     accessorFn: (i: TableItem) => {
       const values = i.searchValues ?? effective(r.key, i)
+      if (r.key === 'users' && f!.key === 'type') {
+        const preview = userPresetDraft(r, values, find(r.key, i.number)?.after)
+        if (preview)
+          return preview
+      }
       if (applies(f!, values))
         return formatValue(f!, values[f!.key])
       return f!.key === 'wiring' && values.wireless
@@ -447,10 +456,15 @@ const columns = computed<TableColumn<Item>[]>(() => {
       }
       const shownValue = formatValue(f!, values[f!.key])
       const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
-      if ((f!.key === 'function' || (r.key === 'users' && f!.key === 'type')) && find(r.key, row.original.number))
+      if (f!.key === 'function' && find(r.key, row.original.number))
         return `${shownValue} (on panel)`
       const display = hasSummary.value
-        ? h(SettingReading, { resource: r, field: f!, values })
+        ? h(SettingReading, {
+            resource: r,
+            field: f!,
+            values,
+            draft: find(r.key, row.original.number)?.after,
+          })
         : reports.value
           ? h(ReportCode, { label: shownValue })
           : r.key === 'arcs'
@@ -612,6 +626,16 @@ const columns = computed<TableColumn<Item>[]>(() => {
           return ''
         const draft = find(r.key, row.original.number)
         const marked = stacked.value || (phone.value && r.key === 'arcs' && draft?.after.protocol !== undefined && columnVisibility.value.protocol !== false)
+        if (draft && !marked && hasSummary.value && compact.value) {
+          return h(UBadge, {
+            'icon': 'i-lucide-pencil',
+            'aria-label': 'Pending',
+            'title': 'Pending',
+            'color': 'warning',
+            'variant': 'subtle',
+            'size': 'sm',
+          })
+        }
         return draft && !marked
           ? h(UBadge, { label: 'Pending', color: 'warning', variant: 'subtle' })
           : h(UIcon, { name: 'i-lucide-chevron-right', class: 'block size-4 text-dimmed' })

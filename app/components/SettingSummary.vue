@@ -32,7 +32,7 @@ const details = computed(() => props.columns.filter(c => c.field.key !== 'name')
           {{ header }}
         </dt>
         <dd class="min-w-0 font-medium text-default">
-          <SettingReading :resource="resource" :field="field" :values="values" />
+          <SettingReading :resource="resource" :field="field" :values="values" :draft="draft" />
           <UBadge v-if="draft?.[field.key] !== undefined" class="ms-1" size="sm" color="warning" variant="subtle" label="Changed" />
         </dd>
       </div>

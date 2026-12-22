@@ -435,7 +435,7 @@ export const VIEWS: Record<string, ResourceView> = {
   users: {
     group: 'People',
     icon: 'i-lucide-users',
-    description: 'Who can use the alarm, and what they can do. Codes, tags and keyfobs are never shown, only whether one is set.',
+    description: 'Check access by area and user type. Only the status of codes, tags and keyfobs is shown.',
     columns: [
       ['name', 'Name'],
       ['type', 'Type'],

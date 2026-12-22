@@ -29,9 +29,11 @@ const title = computed(() => itemTitle(props.resource, props.item.number, props.
 const anyWritable = computed(() => !props.only && props.resource.count > 1 && props.resource.fields.some(f => f.writable && f.kind !== 'text'))
 
 const arc = computed(() => props.resource.key === 'arcs')
-const copyNote = computed(() => arc.value
-  ? 'Includes stored options for other protocols. Phone numbers, account number and client ID are excluded.'
-  : 'Names aren\'t copied.')
+const copyNote = computed(() => props.resource.key === 'users'
+  ? 'Names, codes, tags and keyfobs are excluded.'
+  : arc.value
+    ? 'Includes stored options for other protocols. Phone numbers, account number and client ID are excluded.'
+    : 'Names aren\'t copied.')
 function doCopy() {
   copy(props.resource, props.item, title.value)
   toast.add({ title: `Copied ${title.value}'s settings`, description: copyNote.value, icon: 'i-lucide-copy' })
@@ -97,16 +99,6 @@ const details = computed(() => props.filter
   : shownFields.value.filter(f => f.detail))
 
 const sectionID = (name: string) => `section-${props.resource.key}-${encodeURIComponent(name)}`
-const sectionLinks = computed(() => groups.value.filter(g => g.name).map(g => ({
-  label: g.name,
-  target: sectionID(g.name),
-})))
-const showChangedOnly = computed(() => !props.only && props.resource.fields.length > 8)
-// A filtered topic or panel-wide list already has a clear button in the page toolbar.
-// An item drawer needs its own because the toolbar is behind the drawer.
-const showToolbar = computed(() => props.filter
-  ? !props.only && props.resource.count > 1
-  : showChangedOnly.value || sectionLinks.value.length > 2 || anyWritable.value)
 const reason = computed(() => {
   const field = props.resource.fields.find(f => f.key === exact.value)
   if (field?.exclude_when)
@@ -123,7 +115,7 @@ watch(() => props.filter, () => {
 // Presets apply only when every field is writable. Engineer and master users keep theirs.
 const presets = computed(() => (props.resource.presets ?? []).filter(p => !(props.resource.key === 'users' && props.item.number <= 1)
   && Object.keys(p.values).every(k => props.resource.fields.some(f => f.key === k && f.writable))))
-const presetMatch = computed(() => presets.value.find(p => Object.entries(p.values).every(([k, v]) => sameValue(staged.value[k], v)))?.name)
+const presetMatch = computed(() => matchingPreset(presets.value, staged.value))
 const presetItems = computed(() => presets.value.map(p => ({ label: p.name, description: p.help, value: p.name })))
 // The type choice goes after the item's own fields (a user's name and code), just above the
 // options it sets.
@@ -138,6 +130,23 @@ const blocks = computed(() => {
   }
   return list
 })
+const sectionLinks = computed(() => blocks.value.flatMap(({ group }) => {
+  const label = group ? group.name : 'User type presets'
+  return label
+    ? [
+        {
+          label,
+          target: sectionID(label),
+        },
+      ]
+    : []
+}))
+const showChangedOnly = computed(() => !props.only && props.resource.fields.length > 8)
+// A filtered topic or panel-wide list already has a clear button in the page toolbar.
+// An item drawer needs its own because the toolbar is behind the drawer.
+const showToolbar = computed(() => props.filter
+  ? !props.only && props.resource.count > 1
+  : showChangedOnly.value || sectionLinks.value.length > 2 || anyWritable.value)
 function applyPreset(name: string | undefined) {
   const p = presets.value.find(x => x.name === name)
   if (!p)
@@ -177,7 +186,7 @@ function applyPreset(name: string | undefined) {
         />
       </div>
     </div>
-    <UModal v-model:open="previewOpen" :title="`Paste settings into ${title}`" :description="arc ? copyNote : 'Includes all applicable copied settings, even when a filter is active.'">
+    <UModal v-model:open="previewOpen" :title="`Paste settings into ${title}`" :description="arc || resource.key === 'users' ? copyNote : 'Includes all applicable copied settings, even when a filter is active.'">
       <template #body>
         <DiffList v-if="plan.length" :groups="[{ key: 'preview', title, rows: plan.map(p => ({ label: fieldLabel(p.field), before: formatValue(p.field, p.before), after: formatValue(p.field, p.value), risk: p.field.risk })) }]" before-label="Current draft" after-label="After paste" />
         <p v-else>
@@ -193,19 +202,21 @@ function applyPreset(name: string | undefined) {
       title="Check report codes with the ARC" :description="reportRisk"
     />
     <template v-for="block in blocks" :key="block.key">
-      <section v-if="!block.group" class="space-y-2">
+      <section v-if="!block.group" :id="sectionID('User type presets')" tabindex="-1" class="jump-target space-y-2">
         <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
-          User type
+          User type presets
         </h3>
         <p class="text-sm text-muted">
-          Sets the options below as the keypad's user type does.{{ presetMatch ? '' : ' Now: custom (its own options).' }}
+          Choose a preset to change the user options and config below. Area and door selections stay the same. Codes are changed separately.
+          <span v-if="!presetMatch" class="block mt-1">These options don’t match a preset.</span>
         </p>
         <URadioGroup
+          aria-label="User type presets"
           :model-value="presetMatch"
           :items="presetItems"
           variant="table"
           size="sm"
-          :ui="{ label: 'text-sm', description: 'text-xs' }"
+          :ui="{ label: 'text-sm', description: 'mt-0.5 text-xs leading-relaxed', item: 'px-3 py-2' }"
           @update:model-value="v => applyPreset(v as string)"
         />
       </section>

@@ -16,9 +16,11 @@ export function settingNumber(key: string, input: string) {
   }
   const pattern = key === 'zones'
     ? /^(?:zone\s+|#)(\d+)$/i
-    : key === 'suites'
-      ? /^(?:(?:arm )?suite\s+|#)(\d+)$/i
-      : undefined
+    : key === 'users'
+      ? /^(?:user\s+|#)(\d+)$/i
+      : key === 'suites'
+        ? /^(?:(?:arm )?suite\s+|#)(\d+)$/i
+        : undefined
   const number = pattern?.exec(query)?.[1]
   return number
     ? Number(number)
