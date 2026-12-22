@@ -248,7 +248,7 @@ const soakZoneColumns: TableColumn<SoakZone>[] = [
   },
   {
     id: 'failed',
-    header: '',
+    header: () => h('span', { class: 'sr-only' }, 'Test result'),
     meta: {
       class: { td: 'text-right' },
     },

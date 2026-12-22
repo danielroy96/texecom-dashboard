@@ -295,7 +295,7 @@ const columns = computed<TableColumn<Row>[]>(() => [
   },
   {
     id: 'open',
-    header: '',
+    header: () => h('span', { class: 'sr-only' }, 'Open device'),
     meta: {
       class: { td: '@max-[44rem]/table:row-start-1 @max-[44rem]/table:col-start-3 w-8' },
     },
