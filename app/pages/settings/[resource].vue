@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { Column } from '@tanstack/vue-table'
+import type { Column, SortingState } from '@tanstack/vue-table'
 import type { Item, Resource } from '~/utils/types'
-import { refDebounced, useElementSize } from '@vueuse/core'
+import { refDebounced, useElementSize, useMediaQuery } from '@vueuse/core'
 
 // One kind of setting (zones, users...), built from the service's schema: a table of every
 // item, and an editor for the one you pick. A panel-wide list (System timers...) has one item,
@@ -11,6 +11,8 @@ import { refDebounced, useElementSize } from '@vueuse/core'
 const route = useRoute()
 const router = useRouter()
 const { schema, state } = usePanel()
+const ArcSetting = resolveComponent('ArcSetting')
+const ReportCode = resolveComponent('ReportCode')
 const UBadge = resolveComponent('UBadge')
 const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
@@ -31,6 +33,12 @@ const readNote = computed(() => {
 })
 const onlyInUse = ref(true)
 const selected = ref<Item | null>(null)
+const reports = computed(() => isReportList(resource.value?.key))
+// On a short landscape screen keep the explanation in the help
+// popover, leaving the rest of the panel for the rows.
+const short = useMediaQuery('(height < 32rem)')
+const assignedOnly = ref(false)
+const sorting = ref<SortingState>([])
 const single = computed(() => resource.value?.count === 1)
 
 // Rows ticked for editing together (the table's own row selection, by item number).
@@ -132,6 +140,8 @@ const userColumns = ref<Record<string, boolean>>({})
 const columnVisibility = ref<Record<string, boolean>>({})
 watch(() => resource.value?.key, () => {
   userColumns.value = {}
+  assignedOnly.value = false
+  sorting.value = []
 })
 watch([
   () => resource.value?.key,
@@ -155,6 +165,65 @@ watch([
   }
 }, { immediate: true })
 
+// Both layouts use the same columns, selection, filters and sort order.
+// Below the width needed for those columns, put their values below the
+// item name. Hidden accessors still let the narrow view sort by a code.
+const codeColumns = computed(() => reports.value
+  ? tableFields.value.flatMap(([key, header]) => {
+      const field = resource.value?.fields.find(f => f.key === key)
+      return field && columnVisibility.value[key] !== false
+        ? [
+            { field, header },
+          ]
+        : []
+    })
+  : [])
+// Allow 194px for the name, selection and row action, then 134px per
+// code so the longest headings still fit. Very small screens always stack.
+const stackCodes = computed(() => reports.value && tableWidth.value < Math.max(460, 194 + 134 * codeColumns.value.length))
+const tableVisibility = computed(() => reports.value
+  ? {
+      ...columnVisibility.value,
+      order: false,
+      ...(stackCodes.value
+        ? Object.fromEntries(tableFields.value.map(([key]) => [key, false]))
+        : {}),
+    }
+  : columnVisibility.value)
+const codeSort = computed(() => [
+  { value: 'order', label: 'Panel order', desc: false },
+  {
+    value: 'item',
+    label: resource.value?.key === 'zone_reports'
+      ? 'Zone type'
+      : 'Event',
+    desc: false,
+  },
+  ...codeColumns.value.map(({ field, header }) => ({ value: field.key, label: header, desc: false })),
+])
+watch(codeColumns, () => {
+  if (!reports.value)
+    return
+  // Clearing a linked field can remove the last visible code if
+  // someone hid all the others while that field was pinned.
+  if (!codeColumns.value.length && Object.keys(userColumns.value).length)
+    userColumns.value = {}
+  const sort = sorting.value[0]?.id
+  if (sort && !codeSort.value.some(item => item.value === sort))
+    sorting.value = []
+  table.value?.$el.scrollTo(0, 0)
+})
+function chooseCodes(prefix: string) {
+  clearFind()
+  userColumns.value = Object.fromEntries(view.value.columns.map(([key]) => [
+    key,
+    key.startsWith(prefix),
+  ]))
+}
+function showingCodes(prefix: string) {
+  return view.value.columns.every(([key]) => key.startsWith(prefix) === (columnVisibility.value[key] !== false))
+}
+
 // A new read replaces the items: keep the open editor on the same item's new values.
 watch(items, (list) => {
   if (selected.value)
@@ -167,7 +236,13 @@ watch(() => resource.value?.key, () => {
   onlyInUse.value = !(resource.value?.key === 'arcs' && targetKey.value)
 })
 
-watch([search, onlyInUse, resource, targetKey], () => table.value?.$el.scrollTo(0, 0))
+watch([
+  search,
+  onlyInUse,
+  resource,
+  targetKey,
+  assignedOnly,
+], () => table.value?.$el.scrollTo(0, 0))
 watch(targetKey, (_, before) => {
   // Dropping a temporary column must also drop its sort.
   if (before && !tableFields.value.some(([key]) => key === before))
@@ -187,6 +262,20 @@ const shown = computed<TableItem[]>(() => {
   const visible = onlyInUse.value && inUse
     ? items.value.filter(i => inUse(i.values) || !!find(resource.value!.key, i.number))
     : items.value
+  if (reports.value && resource.value) {
+    const r = resource.value
+    return visible.flatMap((i) => {
+      const values = effective(r.key, i)
+      const labels = codeColumns.value.map(({ field }) => formatValue(field, values[field.key]))
+      if ((assignedOnly.value && codeColumns.value.every(({ field }) => values[field.key] === 0))
+        || !reportMatches(itemTitle(r, i.number, values), labels, search.value)) {
+        return []
+      }
+      return [
+        { ...i, searchValues: values },
+      ]
+    })
+  }
   if (!search.value || !resource.value)
     return visible
   const r = resource.value
@@ -278,6 +367,8 @@ const numberWidth = computed(() => resource.value?.key === 'areas'
 const hasNameColumn = computed(() => view.value.columns.some(([key]) => key === 'name')
   && !!resource.value?.fields.some(f => f.key === 'name'))
 const pinned = computed(() => {
+  if (stackCodes.value)
+    return []
   const ids = canEdit.value
     ? ['select']
     : []
@@ -297,6 +388,9 @@ const columns = computed<TableColumn<Item>[]>(() => {
   const r = resource.value
   if (!r)
     return []
+  const checkboxUI = stackCodes.value
+    ? { base: 'size-6', icon: 'size-4.5', root: '@max-md/table:ms-1' }
+    : undefined
   const fieldColumns: TableColumn<Item>[] = tableFields.value.map(([key, header]) => ({
     field: r.fields.find(f => f.key === key),
     header,
@@ -315,39 +409,25 @@ const columns = computed<TableColumn<Item>[]>(() => {
     cell: ({ row }: { row: any }) => {
       if (row.getIsGrouped())
         return ''
-      if (!applies(f!, effective(r.key, row.original))) {
+      const values = effective(r.key, row.original)
+      if (!applies(f!, values)) {
         return f!.key === 'wiring' && row.original.values.wireless === true
           ? 'Wireless'
           : '—'
       }
-      const shownValue = formatValue(f!, current(r.key, row.original, f!.key))
+      const shownValue = formatValue(f!, values[f!.key])
       const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
       if ((f!.key === 'function' || (r.key === 'users' && f!.key === 'type')) && find(r.key, row.original.number))
         return `${shownValue} (on panel)`
-      const stored = r.key === 'arcs' && inactiveBecause(f!, effective(r.key, row.original), r.fields)
-      if (stored && !staged && f!.key !== targetKey.value) {
-        const saved = current(r.key, row.original, f!.key)
-        if (!saved || (Array.isArray(saved) && !saved.length)) {
-          return h('span', { class: 'text-dimmed' }, [
-            h('span', { class: 'sr-only' }, 'Inactive'),
-            '—',
-          ])
-        }
-      }
-      const display = r.key === 'arcs' && f!.key === 'protocol'
-        ? h(UBadge, {
-            label: shownValue,
-            color: current(r.key, row.original, f!.key) === 0
-              ? 'neutral'
-              : 'primary',
-            variant: 'subtle',
-            class: 'max-w-full whitespace-normal',
-          })
-        : stored
-          ? h('span', { class: 'text-muted' }, [
-              shownValue,
-              h('span', { class: 'block text-xs' }, 'Stored · inactive'),
-            ])
+      const display = reports.value
+        ? h(ReportCode, { label: shownValue })
+        : r.key === 'arcs'
+          ? h(ArcSetting, {
+              field: f!,
+              fields: r.fields,
+              values,
+              highlight: staged || f!.key === targetKey.value,
+            })
           : shownValue
       return staged
         ? h('span', { class: 'inline-flex flex-wrap items-center gap-1.5' }, [
@@ -398,6 +478,16 @@ const columns = computed<TableColumn<Item>[]>(() => {
     })
   }
   return [
+    ...(reports.value
+      ? [
+          {
+            id: 'order',
+            header: 'Panel order',
+            accessorFn: (i: Item) => i.number,
+            enableGlobalFilter: false,
+          },
+        ]
+      : []),
     ...(grouped.value
       ? [
           {
@@ -415,12 +505,14 @@ const columns = computed<TableColumn<Item>[]>(() => {
               'modelValue': table.getIsSomeRowsSelected()
                 ? 'indeterminate'
                 : table.getIsAllRowsSelected(),
+              'ui': checkboxUI,
               'aria-label': 'Choose all',
               'onUpdate:modelValue': (v: boolean | 'indeterminate') => table.toggleAllRowsSelected(!!v),
             }),
             cell: ({ row }: { row: any }) => row.getIsGrouped()
               ? ''
               : h(UCheckbox, {
+                  'ui': checkboxUI,
                   'modelValue': row.getIsSelected(),
                   'aria-label': `Choose ${itemTitle(r, row.original.number, row.original.values)}`,
                   'onUpdate:modelValue': (v: boolean | 'indeterminate') => row.toggleSelected(!!v),
@@ -439,11 +531,11 @@ const columns = computed<TableColumn<Item>[]>(() => {
       ? {
           id: 'item',
           accessorFn: (i: Item) => itemTitle(r, i.number, i.values),
-          header: r.key === 'zone_reports'
-            ? 'Zone type'
-            : r.key === 'event_reports'
-              ? 'Event'
-              : 'Output',
+          header: reports.value
+            ? sortHeader(r.key === 'zone_reports'
+                ? 'Zone type'
+                : 'Event')
+            : 'Output',
           cell: ({ row }: { row: any }) => row.getIsGrouped()
             ? bankLabel(row)
             : itemTitle(r, row.original.number, row.original.values),
@@ -451,7 +543,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
           meta: {
             class: {
               th: '@max-[23rem]/table:ps-3',
-              td: 'text-highlighted @max-md/table:min-w-36 @max-md/table:max-w-36 @max-md/table:whitespace-normal @max-[23rem]/table:min-w-30 @max-[23rem]/table:max-w-30 @max-[23rem]/table:ps-3 @max-[23rem]/table:pe-2',
+              td: stackCodes.value ? 'whitespace-normal wrap-anywhere text-highlighted ps-3 pe-1' : 'text-highlighted @max-md/table:min-w-36 @max-md/table:max-w-36 @max-md/table:whitespace-normal @max-[23rem]/table:min-w-30 @max-[23rem]/table:max-w-30 @max-[23rem]/table:ps-3 @max-[23rem]/table:pe-2',
             },
           },
         }
@@ -481,11 +573,15 @@ const columns = computed<TableColumn<Item>[]>(() => {
       header: '',
       enableSorting: false,
       enableHiding: false,
-      cell: ({ row }: { row: any }) => row.getIsGrouped()
-        ? ''
-        : find(r.key, row.original.number) && !(phone.value && r.key === 'arcs' && find(r.key, row.original.number)?.after.protocol !== undefined)
+      cell: ({ row }) => {
+        if (row.getIsGrouped())
+          return ''
+        const draft = find(r.key, row.original.number)
+        const marked = stackCodes.value || (phone.value && r.key === 'arcs' && draft?.after.protocol !== undefined && columnVisibility.value.protocol !== false)
+        return draft && !marked
           ? h(UBadge, { label: 'Pending', color: 'warning', variant: 'subtle' })
-          : h(UIcon, { name: 'i-lucide-chevron-right', class: 'block size-4 text-dimmed' }),
+          : h(UIcon, { name: 'i-lucide-chevron-right', class: 'block size-4 text-dimmed' })
+      },
       meta: {
         class: { td: 'w-8' },
       },
@@ -499,7 +595,7 @@ const columnItems = computed(() => tableFields.value
     label: header,
     type: 'checkbox' as const,
     checked: columnVisibility.value[key] !== false,
-    disabled: targetKey.value === key,
+    disabled: targetKey.value === key || (codeColumns.value.length === 1 && codeColumns.value[0]?.field.key === key),
     description: targetKey.value === key
       ? 'Shown for this search'
       : undefined,
@@ -525,7 +621,7 @@ const moreItems = computed(() => [
     { label: 'Columns', type: 'label' as const },
     ...columnItems.value,
   ],
-  ...(resource.value?.key === 'arcs' && related.value.length
+  ...((reports.value || resource.value?.key === 'arcs') && related.value.length
     ? [
         [
           { label: 'Related settings', type: 'label' as const },
@@ -574,6 +670,8 @@ const emptyTitle = computed(() => {
     return 'Waiting for the panel…'
   if (error.value)
     return 'Nothing to show until the panel can be read'
+  if (reports.value && assignedOnly.value && !search.value)
+    return 'No codes assigned in these columns'
   if (search.value) {
     return resource.value?.key === 'arcs'
       ? 'No matching ARCs'
@@ -586,6 +684,13 @@ const emptyTitle = computed(() => {
 const searchLabel = computed(() => resource.value?.key === 'arcs'
   ? 'Search ARCs'
   : `Search ${noun.value}`)
+const placeholder = computed(() => reports.value
+  ? resource.value?.key === 'zone_reports'
+    ? 'Zone type or code'
+    : 'Event or code'
+  : tableWidth.value < 600
+    ? 'Search'
+    : searchLabel.value)
 </script>
 
 <template>
@@ -595,12 +700,12 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
     :fit-table="!!resource && !single"
     :title="resource ? resourceLabel(resource) : 'Settings'"
     :icon="view.icon"
-    :description="findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
+    :description="reports && short ? undefined : findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
   >
     <template v-if="resource && !arcStart" #filters>
       <FilterInput v-if="single" v-model="findSetting" label="Find a setting" />
       <template v-else>
-        <FilterInput v-model="search" :label="searchLabel" :placeholder="tableWidth < 600 ? 'Search' : searchLabel" class="basis-28" />
+        <FilterInput v-model="search" :label="searchLabel" :placeholder="placeholder" :class="reports ? 'basis-44' : 'basis-28'" />
         <UBadge
           v-if="findSetting"
           color="primary"
@@ -702,11 +807,45 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
         </template>
       </UEmpty>
       <UCard v-else :ui="listTableCardUI">
+        <div v-if="reports" class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-default p-3 short:py-1.5">
+          <UFieldGroup size="sm" role="group" aria-label="Report code columns" class="@max-[33rem]/panel:w-full @max-[33rem]/panel:*:flex-1 @max-[33rem]/panel:*:justify-center">
+            <UButton
+              v-for="set in reportSets" :key="set.key" :label="set.label"
+              :aria-pressed="showingCodes(set.key)"
+              :color="showingCodes(set.key) ? 'primary' : 'neutral'"
+              :variant="showingCodes(set.key) ? 'soft' : 'outline'"
+              @click="chooseCodes(set.key)"
+            />
+          </UFieldGroup>
+          <div class="flex flex-1 items-center justify-between gap-3">
+            <USwitch v-model="assignedOnly" label="Assigned only" class="shrink-0" size="sm" />
+            <div class="flex items-center gap-1">
+              <span role="status" class="text-xs whitespace-nowrap text-muted tabular-nums">{{ shown.length }} of {{ items.length }}</span>
+              <UPopover :content="short && tableWidth > 460 ? { side: 'left', align: 'center' } : { align: 'end' }">
+                <UButton color="neutral" variant="ghost" size="sm" aria-label="About report codes" icon="i-lucide-circle-help" />
+                <template #content>
+                  <div
+                    role="region" aria-label="Report code help" tabindex="0"
+                    class="max-h-[var(--reka-popover-content-available-height)] w-96 max-w-[calc(100vw-2rem)] space-y-2 overflow-auto rounded-md p-4 text-sm focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <p>{{ view.description }}</p>
+                    <p>Contact ID uses the same code for the event and its restore. SIA has separate codes.</p>
+                    <p>Search by name, three-digit Contact ID code or two-letter SIA code in capitals. <strong>Assigned only</strong> shows rows with a code in at least one visible column.</p>
+                  </div>
+                </template>
+              </UPopover>
+            </div>
+          </div>
+          <UDropdownMenu v-if="!compact && related.length" :items="related" :modal="false" :content="{ align: 'end' }">
+            <UButton color="neutral" variant="outline" label="Related settings" size="sm" trailing-icon="i-lucide-chevron-down" />
+          </UDropdownMenu>
+        </div>
         <UTable
           ref="table"
           v-model:row-selection="rowSelection"
-          v-model:global-filter="search"
-          v-model:column-visibility="columnVisibility"
+          v-model:sorting="sorting"
+          :global-filter="reports ? '' : search"
+          :column-visibility="tableVisibility"
           :expanded="grouped ? true : undefined"
           tabindex="0"
           role="region"
@@ -725,24 +864,38 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
           :ui="{
             tr: 'group/row cursor-pointer data-[selected=true]:bg-elevated',
             tbody: ['[&>tr]:data-[selectable=true]:hover:bg-elevated', bankTableBody],
-            th: 'not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2',
+            th: ['not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2', stackCodes && 'py-2 short:py-1.5'],
             td: [
               'empty:p-0 not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2 @max-[23rem]/table:last:px-1',
               '@max-md/table:max-w-44 @max-md/table:whitespace-normal @max-md/table:wrap-break-word',
-              resource.names && 'max-w-52 whitespace-normal',
+              resource.names && !stackCodes && 'max-w-52 whitespace-normal',
+              reports && 'align-top py-3 short:py-2',
+              stackCodes && 'whitespace-normal max-w-none',
             ],
           }"
           :meta="{ class: { tr: (row: any) => row.getIsGrouped() ? 'cursor-default hover:bg-transparent' : '' } }"
           @scroll.passive="updatePinnedDivider"
           @select="open"
         >
+          <template v-if="stackCodes" #item-header>
+            <ReadingSort v-model="sorting" :items="codeSort" label="Sort report codes by" />
+          </template>
+          <template v-if="stackCodes" #item-cell="{ row }">
+            <ReportSummary
+              :title="itemTitle(resource, row.original.number, row.original.values)"
+              :columns="codeColumns" :values="effective(resource.key, row.original)"
+              :draft="find(resource.key, row.original.number)?.after" :target="targetKey"
+            />
+          </template>
           <template #empty>
             <UEmpty
               :icon="panelBusy.busy.value ? 'i-lucide-hourglass' : error ? 'i-lucide-circle-x' : search ? 'i-lucide-search-x' : view.icon"
               :title="emptyTitle"
               variant="naked"
             >
-              <template v-if="!loading && !panelBusy.busy.value && !error && (search || (view.inUse && onlyInUse))" #actions>
+              <template v-if="!loading && !panelBusy.busy.value && !error && (search || assignedOnly || (view.inUse && onlyInUse))" #actions>
+                <UButton v-if="reports && !showingCodes('')" size="sm" icon="i-lucide-columns-3" label="Show all codes" color="neutral" variant="outline" @click="chooseCodes('')" />
+                <UButton v-if="assignedOnly" size="sm" icon="i-lucide-eye" label="Include unassigned" color="neutral" variant="outline" @click="assignedOnly = false" />
                 <UButton v-if="search" size="sm" icon="i-lucide-x" label="Reset search" color="neutral" variant="outline" @click="search = ''" />
                 <UButton v-if="view.inUse && onlyInUse" size="sm" icon="i-lucide-eye" :label="search ? 'Search all rows' : 'Show all'" color="neutral" variant="outline" @click="onlyInUse = false" />
               </template>

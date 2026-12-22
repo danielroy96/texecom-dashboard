@@ -572,12 +572,12 @@ export const VIEWS: Record<string, ResourceView> = {
   zone_reports: {
     group: 'Communications',
     icon: 'i-lucide-file-scan',
-    description: 'Wintex reporting codes by zone type. Bypass and unbypass correspond to omit and reinstate.',
+    description: 'Codes sent to the alarm receiving centre (ARC) by zone type. Bypass means omit and unbypass means reinstate.',
     columns: [
       ['contact_id', 'Contact ID'],
+      ['contact_id_bypass', 'Contact ID bypass'],
       ['sia_alarm', 'SIA alarm'],
       ['sia_restore', 'SIA restore'],
-      ['contact_id_bypass', 'Contact ID bypass'],
       ['sia_bypass', 'SIA bypass'],
       ['sia_unbypass', 'SIA unbypass'],
     ],
@@ -586,10 +586,10 @@ export const VIEWS: Record<string, ResourceView> = {
   event_reports: {
     group: 'Communications',
     icon: 'i-lucide-file-clock',
-    description: 'Wintex reporting codes for panel events sent to the alarm receiving centre (ARC).',
+    description: 'Codes sent to the alarm receiving centre (ARC) for panel events and restores.',
     columns: [
       ['contact_id', 'Contact ID'],
-      ['sia_alarm', 'SIA alarm'],
+      ['sia_alarm', 'SIA event'],
       ['sia_restore', 'SIA restore'],
     ],
     title: n => `Event ${n}`,

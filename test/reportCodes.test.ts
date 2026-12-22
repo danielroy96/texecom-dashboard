@@ -1,7 +1,7 @@
 import type { Field } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
 import { formatValue } from '~/utils/format'
-import { reportLabel, sharedReportRisk } from '~/utils/reportCodes'
+import { reportLabel, reportMatches, sharedReportRisk } from '~/utils/reportCodes'
 
 const field = {
   key: 'contact_id',
@@ -22,6 +22,16 @@ describe('wintex report codes', () => {
     expect(field.options?.[1]?.value).toBe(1)
     expect(reportLabel(formatValue(field, 0))).toEqual({ name: 'Not reported' })
     expect(reportLabel(formatValue(field, 199))).toEqual({ name: 'Unknown (199)' })
+  })
+  it('matches a complete code exactly and searches names and descriptions as text', () => {
+    expect(reportMatches('AC Fail', ['301 AC Loss'], 'AC')).toBe(true)
+    expect(reportMatches('Battery failure', ['YT Battery trouble'], 'BA')).toBe(false)
+    expect(reportMatches('Entry/Exit 1', ['BA Burglary Alarm'], ' BA ')).toBe(true)
+    expect(reportMatches('Entry/Exit 1', ['134 Entry/Exit'], '134')).toBe(true)
+    expect(reportMatches('Entry/Exit 1', ['BA Burglary Alarm'], '134')).toBe(false)
+    expect(reportMatches('Keypad Medical', ['100 Medical'], 'keypad')).toBe(true)
+    expect(reportMatches('Fire Alarm', ['110 Fire Alarm'], 'fire al')).toBe(true)
+    expect(reportMatches('Unused', ['Not reported'], 'Not reported')).toBe(true)
   })
   it('only combines identical warnings for a whole set of editable report codes', () => {
     const other = { ...field, key: 'sia_alarm' }
