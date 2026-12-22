@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import type { Item } from '~/utils/types'
 
-// A user's code, write only: whether one is set, and setting or clearing it.
-// The new code goes to the alarm service and on to the panel; nothing reads it back. As at the
+// A user's code: hidden until asked for, and setting or clearing it. As at the
 // keypad, it takes the code of a user with Setup Users who has this user's areas. The engineer's
 // and master's codes are only changed at a keypad.
 
@@ -16,8 +15,10 @@ const toast = useToast()
 
 const enabled = computed(() => info.value?.controls?.codes ?? false)
 const protectedUser = computed(() => props.item.number <= 1)
-const isSet = ref(Boolean(props.item.values.code))
-watch(() => props.item, i => (isSet.value = Boolean(i.values.code)))
+// After a change, only whether one is set, until the page has read the panel again.
+const saved = ref(props.item.values.code)
+const isSet = computed(() => Boolean(saved.value))
+watch(() => props.item, i => (saved.value = i.values.code))
 
 const open = ref(false)
 const formId = useId()
@@ -78,7 +79,7 @@ async function send() {
         authority: authority.value,
       },
     })
-    isSet.value = res.set
+    saved.value = res.set
     savedAt.value = Date.now()
     open.value = false
     toast.add({
@@ -113,9 +114,12 @@ async function send() {
         <p class="text-sm font-medium text-highlighted">
           User code · Changes immediately
         </p>
-        <p class="text-sm text-muted">
-          {{ isSet ? 'Code set. The dashboard can’t display it.' : 'No code set.' }}
-        </p>
+        <div class="text-sm text-muted">
+          <SecretValue v-if="isSet" :value="saved" label="user code" />
+          <template v-else>
+            No code set.
+          </template>
+        </div>
       </div>
       <div v-if="enabled && !protectedUser" class="flex flex-wrap gap-2">
         <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-key-round" :label="isSet ? 'Change code now' : 'Set code now'" :disabled="!live" @click="start(false)" />

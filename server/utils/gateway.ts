@@ -80,8 +80,9 @@ export const GZIP_FROM = 1024
 
 /**
  * An answer as it goes to the browser: gzipped when it's long enough to be worth it (the schema
- * is 190 KB, 28 KB gzipped) and the browser takes gzip. Nothing secret is ever in an answer
- * (codes and tokens never come back), so compressing them gives nothing away.
+ * is 190 KB, 28 KB gzipped) and the browser takes gzip. Some answers hold codes. Their compressed
+ * size could only give one away to someone who can also put text of their own in the same answer,
+ * and every request needs the user's sign-in in a header, which another site can't send.
  */
 export function encodeAnswer(text: string, acceptEncoding: string | undefined): { body: string | Uint8Array, gzip: boolean } {
   if (text.length < GZIP_FROM || !/\bgzip\b/.test(acceptEncoding ?? ''))
@@ -108,11 +109,19 @@ function text(v: unknown, why: string): string {
     : bad(why)
 }
 
+/** User codes by user number, for a restore in parts ("" clears one). */
+function userCodes(v: unknown): Record<string, string> {
+  return v && typeof v === 'object' && !Array.isArray(v)
+    && Object.entries(v).every(([n, code]) => /^\d{1,3}$/.test(n) && typeof code === 'string' && /^(?:\d{4,6})?$/.test(code))
+    ? v as Record<string, string>
+    : bad('Which codes?')
+}
+
 export const ROUTES: Route[] = [
   { method: 'GET', path: /^(?:panel|state|schema|log|display\/screens|alerts|clock|snapshots|chime|outputs|tests|writes)$/ },
   { method: 'GET', path: /^config\/[a-z_]+(?:\/\d+)?$/ },
   { method: 'GET', path: /^snapshots\/\d+\/diff\/\d+$/ },
-  // A snapshot as a Wintex account (a zip, no codes in it).
+  // A snapshot as a Wintex account: a zip, with the panel's codes and UDL password in it.
   { method: 'GET', path: /^snapshots\/\d+\/wintex$/ },
   {
     // A Wintex file or a snapshot, compared with the panel: nothing is written.
@@ -136,6 +145,11 @@ export const ROUTES: Route[] = [
       ...(typeof s.group === 'string' && /^restore-\d+$/.test(s.group)
         ? { group: s.group }
         : {}),
+      ...(s.codes_to_come === undefined
+        ? {}
+        : {
+            codes_to_come: userCodes(s.codes_to_come),
+          }),
     }),
     log: (s, by) => `${by} puts back ${(s.plan as unknown[]).length === 1
       ? '1 item'

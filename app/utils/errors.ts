@@ -31,7 +31,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   not_mapped: 'Where the panel keeps this isn\'t known yet.',
   time_arming: 'That control timer arms or disarms an area. Switch it at a keypad.',
   changed_since: 'The panel has changed since then, so it isn\'t undone.',
-  secret: 'A code change can\'t be undone.',
+  secret: 'The code before this change wasn\'t kept, so it can\'t be undone. Set the code again.',
   not_sent: 'That change never reached the panel, so there\'s nothing to undo.',
   in_use: 'That code can\'t be used: it\'s another user\'s, or one starts with the other. Pick another.',
   protected_user: 'The engineer and master codes are only changed at a keypad.',

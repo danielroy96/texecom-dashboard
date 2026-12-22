@@ -147,6 +147,27 @@ describe('backups', () => {
       group: 'restore-17',
     })
     expect(route.body!({ plan, group: 'other' }, 'Dan', match)).toEqual({ plan, by: 'Dan', confirm_risk: false })
+    // The codes in the parts still to come go along, and never into the log.
+    const codes = { 9: '1357', 10: '' }
+    expect(route.body!({ plan, codes_to_come: codes }, 'Dan', match)).toMatchObject({ codes_to_come: codes })
+    expect(route.log!({
+      plan: [
+        {
+          resource: 'users',
+          number: 9,
+          values: { code: '2468' },
+        },
+      ],
+      codes_to_come: codes,
+    }, 'Dan', match)).not.toMatch(/1357|2468/)
+    for (const bad of [
+      { 9: '12' },
+      { x: '1357' },
+      { 9: 1357 },
+      ['1357'],
+      'all',
+    ])
+      expect(() => route.body!({ plan, codes_to_come: bad }, 'Dan', match)).toThrow()
   })
   it('undoes a whole restore by its group only', () => {
     const { route, match } = findRoute('POST', 'writes/undo-group')!

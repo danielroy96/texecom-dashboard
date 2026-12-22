@@ -1,19 +1,24 @@
 import type { Field, FieldValue, PlanItem, Schema, SnapshotDiff, Values } from './types'
 import type { DiffGroup, DiffRow } from '~/components/DiffList.vue'
 import { ApiError } from './errors'
-import { fieldLabel, formatValue, itemTitle, settingPlace, viewFor } from './format'
+import { fieldLabel, formatValue, isSecret, itemTitle, settingPlace, viewFor } from './format'
 
 const reasons: Record<string, string> = {
   'read-only': 'Set by the panel. Read-only in the dashboard.',
-  'secret': 'Excluded from backups.',
+  'codes off': 'Changing codes is turned off in the alarm service.',
+  'no code': 'The backup has no code here. The engineer and master must always have one.',
+  'unreadable': 'The backup’s value isn’t one the panel accepts.',
+  'not the login': 'The panel doesn’t hold the UDL password the alarm service uses. Change it at the keypad.',
   'inapplicable': 'Does not apply to the restored settings.',
   'protected': 'Protected by the alarm service.',
 }
 
-export function comparisonRow(field: Field | undefined, key: string, before: FieldValue, after: FieldValue): DiffRow {
-  const shown = (v: FieldValue) => field
-    ? formatValue(field, v)
-    : String(v ?? '—')
+export function comparisonRow(field: Field | undefined, key: string, before: FieldValue, after: FieldValue, secret = isSecret(field, key)): DiffRow {
+  const shown = (v: FieldValue) => secret
+    ? v ? 'Set' : 'Not set'
+    : field
+      ? formatValue(field, v)
+      : String(v ?? '—')
   return {
     label: field
       ? fieldLabel(field)
@@ -21,6 +26,11 @@ export function comparisonRow(field: Field | undefined, key: string, before: Fie
     ref: field?.ref,
     before: shown(before),
     after: shown(after),
+    ...(secret
+      ? {
+          secret: { before, after },
+        }
+      : {}),
   }
 }
 
@@ -59,9 +69,7 @@ export function comparisonGroups(changes: Change[], schema: Schema | null): Diff
       }
       groups.set(key, group)
     }
-    const row: DiffRow = c.reason === 'secret'
-      ? { label: field?.label ?? c.field, before: '—', after: '—' }
-      : comparisonRow(field, c.field, c.old, c.new)
+    const row = comparisonRow(field, c.field, c.old, c.new)
     if (field && resource)
       row.to = settingPlace(resource, field, c.number).to
     if (c.reason)
@@ -82,6 +90,22 @@ export function comparisonGroups(changes: Change[], schema: Schema | null): Diff
   return [
     ...groups.values(),
   ]
+}
+
+/**
+ * The user codes a restore's later parts will write, by user number, so the service doesn't take
+ * two users swapping codes for a clash.
+ */
+export function codesToCome(plan: PlanItem[]): Record<string, string> {
+  return Object.fromEntries(plan.flatMap(({ resource, number, values }) =>
+    resource === 'users' && typeof values.code === 'string'
+      ? [
+          [
+            String(number),
+            values.code,
+          ],
+        ]
+      : []))
 }
 
 /** Filter whole items. A restore includes every listed field in a selected item. */
@@ -105,7 +129,16 @@ export function matchingGroups(groups: DiffGroup[], search: string) {
 export function undoGroups(changes: DiffGroup[]): DiffGroup[] {
   return changes.map(group => ({
     ...group,
-    rows: group.rows.map(row => ({ ...row, before: row.after, after: row.before })),
+    rows: group.rows.map(row => ({
+      ...row,
+      before: row.after,
+      after: row.before,
+      ...(row.secret
+        ? {
+            secret: { before: row.secret.after, after: row.secret.before },
+          }
+        : {}),
+    })),
   }))
 }
 

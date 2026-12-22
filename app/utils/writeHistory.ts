@@ -1,7 +1,7 @@
 import type { Schema, WriteEntry } from './types'
 import type { DiffGroup, DiffRow } from '~/components/DiffList.vue'
 import { comparisonRow } from './comparisons'
-import { fieldLabel, formatTime, itemTitle, settingPlace, viewFor } from './format'
+import { fieldLabel, formatTime, isSecret, itemTitle, settingPlace, viewFor } from './format'
 
 export type WriteFilter = 'all' | 'available' | 'restores' | 'undone' | 'failed'
 export interface JournalItem {
@@ -12,6 +12,7 @@ export interface JournalItem {
   icon: string
   group?: string
   undoOf?: number
+  /** A code, tag or password: its values show only when asked for. */
   secret: boolean
   result?: WriteEntry['result']
   failure?: string
@@ -55,8 +56,9 @@ export function journalItems(writes: WriteEntry[], schema: Schema | null): Journ
         ...Object.keys(w.values ?? {}),
       ]),
     ]
-    const secret = !!w.secret || keys.some(k => getField(k)?.kind === 'secret'
-      || (w.resource === 'users' && ['code', 'tag', 'keyfob'].includes(k)))
+    const secret = !!w.secret || keys.some(k => isSecret(getField(k), k))
+    // A code set before the service kept them (or one it's told to protect) has no bytes.
+    const kept = !!w.new
     const rows: DiffRow[] = []
     const change: DiffGroup = {
       key: String(w.id),
@@ -64,10 +66,10 @@ export function journalItems(writes: WriteEntry[], schema: Schema | null): Journ
       rows,
     }
 
-    if (!secret) {
+    if (kept || !secret) {
       for (const [key, values] of Object.entries(w.values ?? {})) {
         const f = getField(key)
-        const row = comparisonRow(f, key, values.old, values.new)
+        const row = comparisonRow(f, key, values.old, values.new, secret)
         row.risk = f?.risk
         if (resource && f)
           row.to = settingPlace(resource, f, w.number).to
@@ -82,8 +84,16 @@ export function journalItems(writes: WriteEntry[], schema: Schema | null): Journ
         })
         rows.push({
           label: labels.join(', ') || 'Configuration bytes',
-          before: bytes(w.old),
-          after: bytes(w.new),
+          ...(secret
+            ? {
+                before: 'Set',
+                after: 'Set',
+                secret: { before: w.old, after: w.new },
+              }
+            : {
+                before: bytes(w.old),
+                after: bytes(w.new),
+              }),
           risk: keys.map(k => getField(k)?.risk).filter(Boolean).join(' ') || undefined,
         })
       }
@@ -112,7 +122,7 @@ export function journalItems(writes: WriteEntry[], schema: Schema | null): Journ
         : undefined,
       undoneBy: undo?.id,
       undoUnconfirmed: !!undo && !undo.result,
-      canUndo: !secret && !failed && !w.undo_of && !undo,
+      canUndo: (kept || !secret) && !failed && !w.undo_of && !undo,
     }
   })
 }
@@ -146,7 +156,7 @@ export function matchingWrites(items: JournalItem[], filter: WriteFilter, search
       item.by,
       item.date,
       item.id,
-      item.secret ? 'user code' : '',
+      item.secret ? 'code' : '',
       ...item.change.rows.flatMap(r => [r.label, r.ref, r.before, r.after]),
     ].join(' ').toLowerCase()
     return terms.every(term => /^#\d+$/.test(term)

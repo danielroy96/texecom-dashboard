@@ -6,7 +6,8 @@ import { ApiError } from '~/utils/errors'
 // Backups: compare the panel with a snapshot, a Wintex account or Wintex's factory defaults, and
 // put back what differs. The service writes only fields the app can change anyway, one item at a
 // time, each journalled (so it can be undone from Settings history), and only from what the
-// latest snapshot says the panel holds. Codes are never in a backup and never put back.
+// latest snapshot says the panel holds. Codes, tags and the UDL password are put back too, and stay
+// hidden here until shown.
 
 const { api } = useApi()
 const { readWrites, undoWrites } = useWriteHistory()
@@ -185,7 +186,12 @@ async function restore() {
       try {
         const res = await api<{ group?: string }>('backups/restore', {
           method: 'POST',
-          body: { plan: chunk, confirm_risk: approved, group },
+          body: {
+            plan: chunk,
+            confirm_risk: approved,
+            group,
+            codes_to_come: codesToCome(items.slice(i + 5)),
+          },
         })
         group = res.group ?? group
         progress.value.done += chunk.length
@@ -197,7 +203,7 @@ async function restore() {
         progress.value.done += done
         // A lost reply can hide additional writes in the group. Only offer
         // an immediate Undo when we know exactly which items it covers.
-        confirmed = err instanceof ApiError && typeof err.data.stopped_at === 'number'
+        confirmed = err instanceof ApiError && (typeof err.data.stopped_at === 'number' || errorCode(err) === 'in_use')
         if (err instanceof ApiError && typeof err.data.group === 'string')
           group = err.data.group
         throw err
@@ -348,7 +354,7 @@ function showOutcome() {
     title="Backup and restore"
     icon="i-lucide-archive-restore"
     requires="schema"
-    description="Compare settings before choosing what to restore. User codes are excluded."
+    description="Compare settings and codes before choosing what to restore."
   >
     <UAlert
       v-if="info?.history === false"
@@ -482,7 +488,15 @@ function showOutcome() {
           variant="subtle"
           icon="i-lucide-factory"
           title="Factory defaults"
-          description="Restoring defaults can reset zone types, names and timers. Select only the items you want to reset."
+          description="Restoring defaults can reset zone types, names and timers. Select only the items you want to reset. Codes and passwords aren’t compared."
+        />
+        <UAlert
+          v-else-if="result.file.secrets === false"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-key-round"
+          title="This backup doesn’t include all codes"
+          description="Some or all of the user codes, tags and UDL password are missing from it. They aren’t compared, and restoring leaves them as they are."
         />
 
         <UEmpty

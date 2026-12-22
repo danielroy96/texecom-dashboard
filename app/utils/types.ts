@@ -320,6 +320,8 @@ export interface Snapshot {
   reason: string
   panel: string
   firmware: string
+  /** It holds the codes, tags and UDL password. Missing or false on one taken before they were kept. */
+  secrets?: boolean
 }
 
 /** One write to the panel, from the service's journal: the bytes before and after, as hex. */
@@ -337,12 +339,12 @@ export interface WriteEntry {
   undo_of?: number
   /** Writes made together (a restore's), undone together. */
   group?: string
-  /** A user code: no bytes are kept, and it can't be undone. */
+  /** A code, tag or password: hide it until asked. Older ones kept no bytes, so can't be undone. */
   secret?: boolean
   /** How it went: "sent", or "failed" (with `error`), so never made. Missing on older entries. */
   result?: 'sent' | 'failed'
   error?: string
-  /** The fields the write covers whole, decoded (not for a code). */
+  /** The fields the write covers whole, decoded. */
   values?: Record<string, { old: FieldValue, new: FieldValue }>
 }
 
@@ -358,7 +360,7 @@ export interface SnapshotDiff {
     new: FieldValue
   }>
   /** Changed bytes no field covers yet, as hex. */
-  unmapped: Array<{ address: number, old: string, new: string }>
+  unmapped: Array<{ address: number, old: string, new: string, /** A key or PIN: hide it until asked. */ secret?: boolean }>
 }
 
 /** One item's settings a restore would put back: a PATCH's values and expect. */
@@ -385,6 +387,8 @@ export interface BackupCompare {
     /** Wintex's own labels in the file: kept by Wintex, never sent to the panel. */
     records?: number
     snapshot?: number
+    /** It holds the codes, tags and UDL password. */
+    secrets?: boolean
   }
   /** The snapshot the panel's side comes from. */
   panel: Snapshot

@@ -1,6 +1,6 @@
 import type { PlanItem, Schema } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { comparisonGroups, matchingGroups, planChanges, undoGroups, undoneCount } from '~/utils/comparisons'
+import { codesToCome, comparisonGroups, matchingGroups, planChanges, undoGroups, undoneCount } from '~/utils/comparisons'
 import { ApiError } from '~/utils/errors'
 import { snapshotOption } from '~/utils/snapshots'
 
@@ -109,21 +109,56 @@ describe('snapshot and restore comparisons', () => {
     expect(matchingGroups(groups, 'unrelated')).toEqual([])
   })
 
-  it('excludes secret values from display and search even without a matching schema', () => {
+  it('keeps secret values out of the words and search, even without a matching schema', () => {
     const groups = comparisonGroups([
       {
         resource: 'users',
         number: 1,
         item: '',
         field: 'code',
-        reason: 'secret',
+        reason: 'codes off',
         old: 'private-old',
         new: 'private-new',
       },
     ], null)
-    expect(JSON.stringify(groups)).not.toContain('private')
+    // Only `secret` holds them, which SecretValue shows when asked.
+    expect(groups[0]?.rows[0]).toMatchObject({
+      before: 'Set',
+      after: 'Set',
+      secret: { before: 'private-old', after: 'private-new' },
+    })
     expect(matchingGroups(groups, 'private')).toEqual([])
-    expect(matchingGroups(groups, 'excluded')).toEqual(groups)
+    expect(matchingGroups(groups, 'turned off')).toEqual(groups)
+    expect(undoGroups(groups)[0]?.rows[0]?.secret).toEqual({ before: 'private-new', after: 'private-old' })
+  })
+
+  it('lists the codes still to come in a restore sent in parts', () => {
+    expect(codesToCome([
+      {
+        resource: 'users',
+        number: 9,
+        values: { code: '1357', name: 'Sam' },
+        expect: {},
+      },
+      {
+        resource: 'users',
+        number: 10,
+        values: { code: '' },
+        expect: {},
+      },
+      {
+        resource: 'users',
+        number: 11,
+        values: { name: 'Alex' },
+        expect: {},
+      },
+      {
+        resource: 'zones',
+        number: 9,
+        values: { code: 'x' },
+        expect: {},
+      },
+    ])).toEqual({ 9: '1357', 10: '' })
   })
 
   it('reverses values for an undo without changing the original review or losing risks', () => {

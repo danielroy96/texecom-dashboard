@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
+import type { FieldValue } from '~/utils/types'
 
 // Settings before and after, one box per item ("Zone 9 · Front Door"): what Review changes,
 // Settings history and Backup and restore all show. Each box can carry a control before its title
@@ -13,6 +14,8 @@ export interface DiffRow {
   ref?: string
   before: string
   after: string
+  /** A code or password's values, shown only when asked (SecretValue). `before` and `after` never hold them. */
+  secret?: { before: FieldValue | undefined, after: FieldValue | undefined }
   /** What a change could do (a risky setting). */
   risk?: string
   /** Why this difference is excluded from a restore. */
@@ -104,11 +107,13 @@ const ui = {
         </template>
         <template #before-cell="{ row: { original: r } }">
           <span aria-hidden="true" class="hidden text-xs text-dimmed @max-[22rem]/diff:block">{{ beforeLabel ?? 'Was' }}</span>
-          <span class="whitespace-pre-wrap line-through">{{ r.before }}</span>
+          <SecretValue v-if="r.secret" :value="r.secret.before" :label="`${r.label}, ${(beforeLabel ?? 'Was').toLowerCase()}`" />
+          <span v-else class="whitespace-pre-wrap line-through">{{ r.before }}</span>
         </template>
         <template #after-cell="{ row: { original: r } }">
           <span aria-hidden="true" class="hidden text-xs text-dimmed @max-[22rem]/diff:block">{{ afterLabel ?? 'Now' }}</span>
-          <span class="font-medium whitespace-pre-wrap text-highlighted">{{ r.after }}</span>
+          <SecretValue v-if="r.secret" :value="r.secret.after" :label="`${r.label}, ${(afterLabel ?? 'Now').toLowerCase()}`" class="font-medium text-highlighted" />
+          <span v-else class="font-medium whitespace-pre-wrap text-highlighted">{{ r.after }}</span>
         </template>
         <template #expanded="{ row: { original: r } }">
           <p v-if="r.note" class="flex items-start gap-1.5 text-xs text-muted">

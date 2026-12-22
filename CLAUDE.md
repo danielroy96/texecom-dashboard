@@ -65,8 +65,10 @@ the `local-stack` skill's fake-panel service, and dev auth is skipped there: nev
 - **A new gateway request** goes in `server/utils/gateway.ts`'s `ROUTES` (with a test in
   `test/gateway.test.ts`), never as a wider pattern. Bodies are rebuilt field by field; `by` comes
   from the sign-in, never the browser.
-- **Codes:** only through `CodeInput`; never log, store or echo one. The server never logs a body
-  that could hold a code or a keypress.
+- **Codes:** typed only through `CodeInput`, shown only through `SecretValue` (hidden until its own
+  button is clicked). `formatValue` says "Set" or "Not set", so tables, search, toasts and labels
+  never hold one. Never log or store one. The server never logs a body that could hold a code or
+  a keypress.
 - **Every service error `code` needs a message** in `app/utils/errors.ts`. `test/errors.test.ts`
   checks it when texecom-service is checked out alongside (`../texecom-service`).
 - **Words on screen are for people at home:** plain English, the panel's own names for things,

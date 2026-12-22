@@ -43,6 +43,6 @@ One item can take several writes. If a restore stops, check **Changes** for comp
 
 **Add a user** opens an available slot. A draft reserves its slot in this tab. Use **Continue** to return to it. Send any intended access changes before setting a code if those permissions should take effect first.
 
-**Set code now**, **Change code now** and **Clear code now** act immediately using the permissions already saved on the panel. They require `gateway.codes`. Enter a new 4–6 digit code twice and authorise the change with a user who has Setup Users and the relevant areas. Only the presence of a code is shown. Codes stay out of drafts and history values. Change engineer and master codes at the keypad.
+**Set code now**, **Change code now** and **Clear code now** act immediately using the permissions already saved on the panel. They require `gateway.codes`. Enter a new 4–6 digit code twice and authorise the change with a user who has Setup Users and the relevant areas. The current code is hidden until you select the eye button beside it. A code change can be undone from Settings history. Codes stay out of drafts. Change engineer and master codes at the keypad.
 
 The service decides which fields are writable. It requires `gateway.writes` for settings changes and refuses them while an area is armed, arming, in entry or in alarm.

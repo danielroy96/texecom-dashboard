@@ -126,7 +126,7 @@ async function exportWintex() {
 
 <template>
   <p class="max-w-3xl text-sm text-muted">
-    The service checks the panel at startup, daily and after keypad changes. It keeps a snapshot when settings change. User codes are excluded.
+    The service checks the panel at startup, daily and after keypad changes. It keeps a snapshot when settings change. Snapshots include codes and passwords, hidden until you show them.
   </p>
   <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
   <UAlert
@@ -227,14 +227,26 @@ async function exportWintex() {
     >
       <template #body>
         <div tabindex="0" role="region" aria-label="Wintex export instructions" class="jump-target space-y-3 text-sm">
-          <p>
-            The ZIP contains .cif and .tdf files with blank codes, tags, keyfobs and UDL password.
-          </p>
-          <UAlert
-            color="warning" variant="subtle" icon="i-lucide-triangle-alert"
-            title="Sending the whole account would clear all codes"
-            description="This includes the engineer and master codes and the UDL password. Send individual pages only. Never send User Codes or UDL options."
-          />
+          <template v-if="current.secrets">
+            <p>
+              The ZIP contains .cif and .tdf files: a full backup, with every code, tag and password.
+            </p>
+            <UAlert
+              color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+              title="Keep this file private"
+              description="It isn’t encrypted. Anyone with it can read the user codes and the UDL password. Delete it when you’ve finished."
+            />
+          </template>
+          <template v-else>
+            <p>
+              The ZIP contains .cif and .tdf files. This snapshot was taken without codes, so they’re blank. For a full backup, take a new snapshot.
+            </p>
+            <UAlert
+              color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+              title="Sending the whole account would clear all codes"
+              description="This includes the engineer and master codes and the UDL password. Send individual pages only. Never send User Codes or UDL options."
+            />
+          </template>
           <p class="text-muted">
             Unzip the file. In Wintex, choose Accounts → Restore Account Data and select the folder.
           </p>

@@ -56,19 +56,56 @@ describe('settings history', () => {
     expect(matchingWrites(journal, 'all', '09:45:19 Hall')).toEqual([journal[0]])
   })
 
-  it('never exposes secret values, bytes or error details in results or search', () => {
+  it('keeps secrets out of the words, search and errors, and undoes the ones whose bytes were kept', () => {
+    const code = {
+      resource: 'users',
+      fields: ['code'],
+      secret: true,
+    }
     const journal = journalItems([
-      entry(2, { secret: true, error: 'private', result: 'failed' }),
+      entry(4, { ...code, error: 'private', result: 'failed' }),
+      entry(3, {
+        ...code,
+        old: '2468dd',
+        new: '1357dd',
+        values: {
+          code: { old: '2468', new: '1357' },
+        },
+      }),
+      entry(2, {
+        ...code,
+        old: '2468dd',
+        new: '1357dd',
+        values: undefined,
+      }),
+      // Set before the service kept the bytes.
       entry(1, {
-        resource: 'users',
-        fields: ['code'],
+        ...code,
+        old: '',
+        new: '',
+        values: undefined,
       }),
     ], null)
-    expect(journal.every(i => i.secret && !i.canUndo && i.change.rows.length === 0)).toBe(true)
-    for (const hidden of ['Hall', 'Gate', '48616c6c', 'private']) {
+    expect(journal.every(i => i.secret)).toBe(true)
+    expect(journal.map(i => i.canUndo)).toEqual([false, true, true, false])
+    expect(journal[1]?.change.rows).toMatchObject([
+      {
+        before: 'Set',
+        after: 'Set',
+        secret: { before: '2468', after: '1357' },
+      },
+    ])
+    expect(journal[2]?.change.rows).toMatchObject([
+      {
+        before: 'Set',
+        after: 'Set',
+        secret: { before: '2468dd', after: '1357dd' },
+      },
+    ])
+    expect(journal[3]?.change.rows).toEqual([])
+    expect(JSON.stringify(journal)).not.toContain('private')
+    for (const hidden of ['1357', '2468', 'Hall', 'private'])
       expect(matchingWrites(journal, 'all', hidden)).toEqual([])
-      expect(JSON.stringify(journal)).not.toContain(hidden)
-    }
   })
 
   it('distinguishes older records from confirmed outcomes and falls back to printable bytes', () => {

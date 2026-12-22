@@ -254,7 +254,7 @@ const hint = computed(() => {
       @update:model-value="v => emit('change', v)"
     />
     <div v-else-if="!field.writable" class="text-sm text-default">
-      <UBadge v-if="field.kind === 'secret'" :color="value ? 'success' : 'neutral'" variant="subtle" :label="formatValue(field, value)" />
+      <SecretValue v-if="field.kind === 'secret'" :value="value" :label="fieldLabel(field)" />
       <span v-else-if="message" class="font-mono whitespace-pre-wrap">{{ messageReading(value) }}</span>
       <span v-else>{{ linked.reading(field, value) }}</span>
     </div>

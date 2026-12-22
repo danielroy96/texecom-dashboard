@@ -57,7 +57,25 @@ export function settingDescription(page: string, field: Field) {
   ].join(' · ')
 }
 
-/** A field's value in words, for tables and the review list. */
+const SECRET_KEYS = new Set([
+  'code',
+  'tag',
+  'keyfob',
+  'udl_password',
+  'gprs_password',
+])
+
+/** A code, ID or password, which stays hidden until asked for. Known by name without the schema. */
+export function isSecret(field: Field | undefined, key: string) {
+  return field
+    ? field.kind === 'secret'
+    : SECRET_KEYS.has(key)
+}
+
+/**
+ * A field's value in words, for tables, search and the review list. A secret is only ever
+ * "Set" or "Not set" here: SecretValue shows it, when asked.
+ */
 export function formatValue(field: Field, value: FieldValue | undefined): string {
   if (value === undefined || value === null)
     return '—'
@@ -442,7 +460,7 @@ export const VIEWS: Record<string, ResourceView> = {
   users: {
     group: 'People',
     icon: 'i-lucide-users',
-    description: 'Check access by area and user type. Only the status of codes, tags and keyfobs is shown.',
+    description: 'Check access by area and user type. Codes, tags and keyfobs stay hidden until you open a user and show them.',
     columns: [
       ['name', 'Name'],
       ['type', 'Type'],

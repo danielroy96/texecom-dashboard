@@ -238,8 +238,8 @@ onBeforeRouteLeave(() => !undoing.value)
               <p class="text-xs text-muted tabular-nums">
                 #{{ item.id }} · {{ item.date }} · {{ item.by }}
               </p>
-              <p v-if="item.secret" class="text-sm text-muted">
-                User code. Codes are never stored or shown.
+              <p v-if="!item.change.rows.length" class="text-sm text-muted">
+                User code. The code wasn’t kept, so this can’t be undone.
               </p>
               <ul v-else class="space-y-1 text-sm">
                 <li v-for="(row, i) in item.change.rows" :key="i">
@@ -248,9 +248,11 @@ onBeforeRouteLeave(() => !undoing.value)
                   </ULink>
                   <span v-else-if="!item.single" class="text-muted">{{ row.label }}</span>
                   <span v-if="item.result !== 'sent'" class="me-1 text-xs text-muted">Attempted</span>
-                  <span class="me-1 text-muted" :class="{ 'line-through': item.result === 'sent' }">{{ row.before }}</span>
+                  <SecretValue v-if="row.secret" :value="row.secret.before" :label="`${row.label}, before`" class="me-1 text-muted" />
+                  <span v-else class="me-1 text-muted" :class="{ 'line-through': item.result === 'sent' }">{{ row.before }}</span>
                   <UIcon name="i-lucide-arrow-right" class="inline-block size-3.5 align-middle text-muted" />
-                  <span class="ms-1 text-highlighted">{{ row.after }}</span>
+                  <SecretValue v-if="row.secret" :value="row.secret.after" :label="`${row.label}, after`" class="ms-1 text-highlighted" />
+                  <span v-else class="ms-1 text-highlighted">{{ row.after }}</span>
                 </li>
               </ul>
               <p v-if="item.result === 'failed'" class="text-xs text-error">
