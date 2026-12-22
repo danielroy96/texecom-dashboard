@@ -89,6 +89,14 @@ async function token(): Promise<string> {
   return auth.accessToken
 }
 
+/**
+ * This sign-in, for reading Home Assistant's own history (useHomeAssistant). null in development
+ * with the check skipped: there's no Home Assistant then.
+ */
+export function homeAssistantAuth() {
+  return auth
+}
+
 async function check() {
   status.value = 'checking'
   try {

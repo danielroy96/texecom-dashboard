@@ -61,6 +61,23 @@ const shown = computed(() => {
   })
 })
 watch([search, filter], () => page.value = 1)
+// A change picked on the strip above shows by itself; clearing the search shows them all again.
+const route = useRoute()
+const router = useRouter()
+watch(() => route.query.change, (id) => {
+  if (id) {
+    filter.value = 'all'
+    search.value = `#${Number(id)}`
+  }
+}, { immediate: true })
+// Searching for something else lets go of it, so it can be picked again.
+watch(search, (text) => {
+  if (route.query.change && text !== `#${Number(route.query.change)}`) {
+    void router.replace({
+      query: { ...route.query, change: undefined },
+    })
+  }
+})
 watch(matches, () => {
   if (start.value >= matches.value.length)
     page.value = 1

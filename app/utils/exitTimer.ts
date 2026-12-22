@@ -52,3 +52,22 @@ export function exitStatus(left: number, active: string[]): string {
     ? `Finishing arming: waiting for ${active.join(', ')}`
     : 'Finishing arming'
 }
+
+/**
+ * Where an entry has got to: the entry delay, then the second entry delay (the panel gives one
+ * more chance, with an internal alarm). At the end `left` stays 0 until the panel says it's in alarm.
+ */
+export function entryPhase([first, second]: [number, number], gone: number): { left: number, total: number, second: boolean } {
+  const past = Math.max(0, gone)
+  return past < first || !second
+    ? {
+        left: Math.max(0, Math.ceil(first - past)),
+        total: first,
+        second: false,
+      }
+    : {
+        left: Math.max(0, Math.ceil(first + second - past)),
+        total: second,
+        second: true,
+      }
+}

@@ -372,6 +372,29 @@ const { groupingOptions, expandedOptions, bankTableBody } = outputBankOptions<It
 
 // An area's options (kept per option, as lists of areas) get a tab on the area's own page.
 const hasAreaOptions = computed(() => !!schema.value?.resources.some(r => r.key === 'area_options'))
+// Timers and holidays are drawn above their table, unless it's being searched. The page then
+// scrolls as a whole, instead of leaving the table a sliver.
+const drawing = computed(() => {
+  const key = resource.value?.key
+  const drawn = key === 'control_timers'
+    ? items.value.some(i => timerRuns(effective(key, i)))
+    : key === 'holidays' && !showSetup.value && items.value.some(i => holidayDate(effective(key, i)))
+  return drawn && !findSetting.value && !search.value && !short.value
+    ? key
+    : undefined
+})
+function openItem(number: number) {
+  selected.value = items.value.find(i => i.number === number) ?? null
+}
+const areaTabs = computed(() => [
+  { label: 'Area', icon: view.value.icon, slot: 'area' as const },
+  { label: 'What’s watched', icon: 'i-lucide-grid-3x3', slot: 'coverage' as const },
+  ...(hasAreaOptions.value
+    ? [
+        { label: 'Area options', icon: viewFor('area_options').icon, slot: 'options' as const },
+      ]
+    : []),
+])
 type TableItem = Item & { searchValues?: Item['values'], liveLabel?: string, linkedLabels?: Record<string, string> }
 const shown = computed<TableItem[]>(() => {
   const inUse = view.value.inUse
@@ -892,7 +915,7 @@ const placeholder = computed(() => reports.value
   <PagePanel
     :id="`settings-${String(route.params.resource)}`"
     requires="schema"
-    :fit-table="!!resource && !single"
+    :fit-table="!!resource && !single && !drawing"
     :title="resource ? resourceLabel(resource) : 'Settings'"
     :icon="view.icon"
     :description="((reports || grouped || timers) && short) || (showSetup && resource?.key !== 'arcs') ? undefined : findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
@@ -1027,7 +1050,9 @@ const placeholder = computed(() => reports.value
           <UButton icon="i-lucide-eye" :label="resource.key === 'suites' ? 'Show all suites' : resource.key === 'holidays' ? 'Show all slots' : 'Show all ARCs'" color="neutral" variant="outline" @click="showAllSlots" />
         </template>
       </UEmpty>
-      <UCard v-else :ui="listTableCardUI">
+      <TimerWeek v-if="drawing === 'control_timers'" :items="items" :assignment="assignment" @select="openItem" />
+      <HolidayCalendar v-else-if="drawing === 'holidays'" :items="items" @select="openItem" />
+      <UCard v-if="!single && !showSetup" :ui="listTableCardUI">
         <div v-if="grouped" class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-3 short:py-1.5">
           <USelectMenu
             v-model="bank" :items="bankItems" value-key="value" :aria-label="`Output bank · ${bankLabelText}`"
@@ -1178,12 +1203,15 @@ const placeholder = computed(() => reports.value
       >
         <template #body>
           <UTabs
-            v-if="selected && resource.key === 'areas' && hasAreaOptions"
-            :items="[{ label: 'Area', icon: view.icon, slot: 'area' as const }, { label: 'Area options', icon: viewFor('area_options').icon, slot: 'options' as const }]"
+            v-if="selected && resource.key === 'areas'"
+            :items="areaTabs"
             variant="link"
           >
             <template #area>
               <ItemEditor :resource="resource" :item="selected" :filter="findSetting" class="pt-4" @clear="clearFind" />
+            </template>
+            <template #coverage>
+              <PartArmCoverage :area="selected.number" class="pt-4" />
             </template>
             <template #options>
               <AreaOptions :area="selected.number" class="pt-4" />

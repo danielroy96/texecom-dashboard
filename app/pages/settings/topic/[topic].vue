@@ -117,6 +117,14 @@ watch(() => active.value.map(r => r.error.value).find(err => errorCode(err) === 
         <UCard v-if="route.params.topic === 'clock' && !filter && !onlyChanged" :ui="{ body: 'p-4 sm:p-4' }">
           <PanelClock ref="clock" settings />
         </UCard>
+        <UCard v-if="route.params.topic === 'bells' && !filter && !onlyChanged">
+          <template #header>
+            <CardTitle icon="i-lucide-siren">
+              If nobody disarms
+            </CardTitle>
+          </template>
+          <AlarmSequence />
+        </UCard>
         <UCard v-for="part in cards" :id="`list-${part.resource.key}`" :key="part.resource.key" tabindex="-1" class="jump-target">
           <template #header>
             <div class="flex flex-wrap items-center justify-between gap-2">

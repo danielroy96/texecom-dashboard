@@ -2,7 +2,8 @@
 import type { ExitTiming } from '~/utils/exitTimer'
 import type { ArmMode, ArmResult, OpenZone } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
-import { ARMING_MODE, exitSeconds, exitStatus } from '~/utils/exitTimer'
+import { ARMING_MODE, entryPhase, exitSeconds, exitStatus } from '~/utils/exitTimer'
+import { partArmNames } from '~/utils/partArm'
 
 // Each area's state, and (when the service allows it, gateway.control) buttons to arm, part arm
 // and disarm it, as at a keypad. Arming asks for a confirmation that names any open zones; when
@@ -31,20 +32,7 @@ const areas = computed(() => areasInUse(state.value))
 
 // The panel's own texts, once they're read: until then the plain names do.
 const { items: texts } = useConfigItems(() => control.value ? 'messages' : undefined)
-const partNames = computed(() => {
-  const names: Record<ArmMode, string> = {
-    full: 'Full arm',
-    part1: 'Part arm 1',
-    part2: 'Part arm 2',
-    part3: 'Part arm 3',
-  }
-  for (const n of [1, 2, 3] as const) {
-    const text = String(texts.value[0]?.values[`part_arm_${n}`] ?? '').trim()
-    if (text)
-      names[`part${n}`] = `${text} (part arm ${n})`
-  }
-  return names
-})
+const partNames = computed(() => partArmNames(texts.value[0]?.values))
 
 // ------------------------------------------------------------------ exit countdown
 
@@ -54,6 +42,7 @@ const partNames = computed(() => {
 // by System config 58 Remote arming instead, which the service reads: its exit_seconds is the time.
 const exitTimings = ref<Record<number, ExitTiming>>({}) // area -> its mode and times, from the settings
 const exitEnds = ref<Record<number, number>>({}) // area -> when its exit ends (ms)
+const exitTotals = ref<Record<number, number>>({}) // area -> how long its exit is (s), for the ring
 const appSets = ref<Record<number, { secs: number | null, at: number }>>({}) // area -> a set from the Set button
 const now = useNow()
 
@@ -116,7 +105,12 @@ async function startExit(area: number) {
   if (secs === null)
     delete exitEnds.value[area]
   else
-    exitEnds.value[area] = started + secs * 1000
+    setExit(area, started, secs)
+}
+
+function setExit(area: number, started: number, secs: number) {
+  exitEnds.value[area] = started + secs * 1000
+  exitTotals.value[area] = secs
 }
 
 // A page opened partway through an exit cannot know the remaining time. Count only
@@ -166,6 +160,94 @@ function exitLeft(area: number) {
   return end === undefined
     ? null
     : Math.max(0, Math.ceil((end - now.value) / 1000))
+}
+
+// ------------------------------------------------------------------ entry countdown
+
+// When the entry delay starts, someone has to disarm before it runs out. The panel says "entry"
+// through both delays, so the time each has comes from the area's settings: which one started it
+// from the door that's open. As with the exit, only a start seen here can be counted from.
+const entries = ref<Record<number, { at: number, delays: [number, number] | null }>>({})
+
+async function startEntry(area: number) {
+  const at = Date.now()
+  const second = Object.values(state.value?.zones ?? {})
+    .some(z => z.areas & (1 << (area - 1)) && z.active === true && z.type_name === 'Entry/Exit 2')
+  entries.value[area] = { at, delays: null }
+  try {
+    const values = (await config.items('areas')).find(i => i.number === area)?.values
+    const delays = [
+      Number(values?.[second ? 'entry_2_time' : 'entry_time']),
+      Number(values?.second_entry_time),
+    ] as [number, number]
+    if (entries.value[area]?.at === at && delays.every(n => n >= 0 && n <= 999))
+      entries.value[area] = { at, delays }
+  }
+  catch {
+    // no times: the ring still says to disarm
+  }
+}
+
+watch(() => live.value
+  ? areas.value.map(a => [a.n, a.state] as const)
+  : [], (now_, before) => {
+  if (!live.value) {
+    entries.value = {}
+    return
+  }
+  for (const [n, st] of now_) {
+    const was = before?.find(([m]) => m === n)?.[1]
+    if (st !== 'pending')
+      delete entries.value[n]
+    else if (was && was !== 'pending')
+      void startEntry(n)
+  }
+})
+
+/** The ring for an area that's counting down to arming or to an alarm. */
+function countdown(area: number, status: string | null) {
+  if (!live.value)
+    return null
+  if (status === 'pending') {
+    const entry = entries.value[area]
+    const phase = entry?.delays
+      ? entryPhase(entry.delays, (now.value - entry.at) / 1000)
+      : null
+    if (!phase) {
+      return {
+        left: null,
+        total: null,
+        tone: 'warning' as const,
+        title: 'Disarm now',
+        text: 'The entry delay is running.',
+      }
+    }
+    return {
+      left: phase.left,
+      total: phase.total,
+      tone: phase.second
+        ? 'error' as const
+        : 'warning' as const,
+      title: 'Disarm now',
+      text: !phase.left
+        ? 'The entry delay has run out.'
+        : phase.second
+          ? 'The entry delay has run out. The full alarm starts when this does.'
+          : 'The entry delay is running.',
+    }
+  }
+  const left = status === 'arming'
+    ? exitLeft(area)
+    : null
+  return left
+    ? {
+        left,
+        total: exitTotals.value[area] ?? null,
+        tone: 'warning' as const,
+        title: 'Leave now',
+        text: `${areaName(area)} arms when this runs out.`,
+      }
+    : null
 }
 
 /** Zones in the area that are active now (not omitted): what the panel waits on to finish arming. */
@@ -225,12 +307,22 @@ function openIn(area: number) {
     .filter(z => z.areas & (1 << (area - 1)) && (z.active || (z.condition && z.condition !== 'secure')) && !z.bypassed)
 }
 
+const comparing = ref<number | null>(null)
 function armItems(area: number) {
-  return (['part1', 'part2', 'part3'] as const).map(mode => ({
-    label: partNames.value[mode],
-    icon: 'i-lucide-shield-half',
-    onSelect: () => startArm(area, mode),
-  }))
+  return [
+    (['part1', 'part2', 'part3'] as const).map(mode => ({
+      label: partNames.value[mode],
+      icon: 'i-lucide-shield-half',
+      onSelect: () => startArm(area, mode),
+    })),
+    [
+      {
+        label: 'Compare what each watches…',
+        icon: 'i-lucide-grid-3x3',
+        onSelect: () => { comparing.value = area },
+      },
+    ],
+  ]
 }
 
 function startArm(area: number, mode: ArmMode) {
@@ -265,7 +357,7 @@ async function arm() {
     if (secs === null)
       delete exitEnds.value[area]
     else
-      exitEnds.value[area] = Date.now() + secs * 1000
+      setExit(area, Date.now(), secs)
     const forceOmit = (res.force_omit ?? []).map(z => z.name || `Zone ${z.zone}`)
     toast.add({
       title: `Arming ${areaName(area)}`,
@@ -451,7 +543,7 @@ async function disarm(code: string) {
               </p>
             </template>
           </UPopover>
-          <span v-if="live && a.state === 'arming' && exitText(a.n)" class="text-sm wrap-anywhere text-warning tabular-nums">
+          <span v-if="live && a.state === 'arming' && exitText(a.n) && !countdown(a.n, a.state)" class="text-sm wrap-anywhere text-warning tabular-nums">
             {{ exitText(a.n) }}
           </span>
           <span v-else-if="live && a.state === 'arming' && exitWait(a.n)" class="text-sm text-warning">
@@ -491,6 +583,7 @@ async function disarm(code: string) {
             />
           </div>
         </div>
+        <CountdownRing v-if="countdown(a.n, a.state)" v-bind="countdown(a.n, a.state)!" />
       </div>
     </div>
     <p v-if="info && !control" class="mt-3 text-xs text-muted">
@@ -524,6 +617,7 @@ async function disarm(code: string) {
           <p v-else>
             Make sure everyone inside knows you’re about to arm this area.
           </p>
+          <PartArmCoverage v-if="arming.mode !== 'full'" :area="arming.area" :mode="arming.mode" />
           <div v-if="armAvailable && openIn(arming.area).length && !refusedZones.length" class="rounded-md bg-elevated/50 px-3 py-2">
             <p class="font-medium text-highlighted">
               Open now
@@ -565,6 +659,16 @@ async function disarm(code: string) {
             :loading="armBusy === 'arm'" :disabled="!armAvailable || !!armBusy" @click="arm"
           />
         </div>
+      </template>
+    </UModal>
+
+    <UModal
+      :open="comparing !== null" :title="comparing ? `What each part arm watches: ${areaName(comparing)}` : ''"
+      description="Check before you choose one." :ui="{ content: 'sm:max-w-2xl' }"
+      @update:open="v => { if (!v) comparing = null }"
+    >
+      <template #body>
+        <PartArmCoverage v-if="comparing" :area="comparing" />
       </template>
     </UModal>
 

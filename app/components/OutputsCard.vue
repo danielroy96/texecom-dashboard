@@ -72,6 +72,14 @@ const rows = computed(() => (data.value?.outputs ?? [])
   // Outputs set to "Not used" say nothing, unless they've been seen on.
   .filter(o => showAll.value || o.group !== 0 || o.on))
 
+/** For the map: outputs with a type, and not every keypad's LEDs until asked. */
+const mapped = computed(() => rows.value.filter(o => o.group && o.function && (showAll.value || o.location !== null)))
+const view = ref<'map' | 'list'>('map')
+const views = [
+  { value: 'map' as const, label: 'Map', icon: 'i-lucide-waypoints' },
+  { value: 'list' as const, label: 'List', icon: 'i-lucide-list' },
+]
+
 /** Locations that aren't any configured output's (custom outputs, network devices). */
 const others = computed(() => {
   const covered = new Set((data.value?.outputs ?? []).map(o => o.location).filter(l => l !== null))
@@ -254,7 +262,15 @@ const otherColumns: TableColumn<Other>[] = [
         <CardTitle :icon="viewFor('outputs').icon">
           Outputs
         </CardTitle>
-        <USwitch v-model="showAll" size="sm" label="Show unused" />
+        <div class="flex flex-wrap items-center gap-3">
+          <USwitch v-model="showAll" size="sm" label="Show unused" />
+          <UFieldGroup v-if="mapped.length" size="sm" role="group" aria-label="Show outputs as">
+            <UButton
+              v-for="v in views" :key="v.value" :label="v.label" :icon="v.icon" :aria-pressed="view === v.value"
+              :color="view === v.value ? 'primary' : 'neutral'" :variant="view === v.value ? 'soft' : 'outline'" @click="view = v.value"
+            />
+          </UFieldGroup>
+        </div>
       </div>
     </template>
     <UAlert
@@ -277,7 +293,9 @@ const otherColumns: TableColumn<Other>[] = [
       <p v-if="!data.bits_mapped" class="text-xs text-muted">
         The link between each output and its status bit hasn’t been verified on this panel.
       </p>
+      <OutputMap v-if="mapped.length && view === 'map'" :outputs="mapped" :timers="data.control_timers ?? []" class="pb-2" />
       <UTable
+        v-else
         :expanded="true"
         tabindex="0" role="region" aria-label="Outputs"
         :data="rows"

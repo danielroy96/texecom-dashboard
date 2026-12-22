@@ -646,6 +646,14 @@ export interface WirelessReceiver {
   network_clash: boolean
 }
 
+/** GET /v1/diagnostics/wireless/history. */
+export interface WirelessHistory {
+  /** Whether the service keeps them (it has somewhere to). */
+  kept: boolean
+  /** Oldest first. A device that hadn't reported within the hour isn't in a sample. */
+  samples: { at: string, zones: Record<string, { signal?: number, temperature_c?: number }> }[]
+}
+
 export interface WirelessDiagnostics {
   devices: Array<{ number: number, device_id: string, raw: string | null, raw_address?: number, signal: null, battery: null }>
   zones: Array<{

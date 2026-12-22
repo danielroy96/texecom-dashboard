@@ -143,7 +143,7 @@ export const ROUTES: Route[] = [
       ? ' (risk confirmed)'
       : ''}`,
   },
-  { method: 'GET', path: /^diagnostics\/(?:devices|zones|wireless)$/ },
+  { method: 'GET', path: /^diagnostics\/(?:devices|zones|wireless|wireless\/history)$/ },
   {
     method: 'PATCH',
     path: /^config\/([a-z_]+)\/(\d+)$/,

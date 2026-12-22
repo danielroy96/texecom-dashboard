@@ -134,6 +134,8 @@ const sections = computed(() => {
   const links: { label: string, target: string, icon: string, description?: string }[] = []
   if (rows.value.length || !notice.value)
     links.push({ label: 'Device readings', target: 'Device-readings', icon: viewFor('wireless').icon })
+  if (rows.value.length)
+    links.push({ label: 'Signal and temperature', target: 'Trends', icon: 'i-lucide-chart-line' })
   for (const r of wireless.value?.receivers ?? []) {
     links.push({
       label: receiverTitle(r),
@@ -170,6 +172,9 @@ function detecting(z: Row) {
     ? activeSensors(z.radio).join(', ')
     : ''
 }
+
+// How far back the graphs go, here and in the drawer.
+const trendDays = ref(30)
 
 // The device being looked at. Links use the device's number, as for any other settings page.
 const selected = ref<number | null>(null)
@@ -427,6 +432,8 @@ watch(hasTemperature, (show) => {
       </template>
     </UCard>
 
+    <WirelessTrends v-if="rows.length" id="Trends" v-model:days="trendDays" tabindex="-1" class="jump-target" :devices="rows" @select="selected = $event" />
+
     <UCard v-for="r in wireless?.receivers" :id="`Receiver-${r.expander}`" :key="r.expander" tabindex="-1" class="jump-target" :aria-label="receiverTitle(r)">
       <template #header>
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -572,6 +579,13 @@ watch(hasTemperature, (show) => {
                     />
                   </div>
                 </div>
+              </section>
+
+              <section class="space-y-3">
+                <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
+                  Over time
+                </h3>
+                <WirelessTrend :zone="picked.zone" :days="trendDays" />
               </section>
 
               <section v-if="picked.reported && (picked.radio?.sensors?.length ?? 0) > 1" class="space-y-3">

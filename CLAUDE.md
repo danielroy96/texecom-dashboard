@@ -20,6 +20,10 @@ which the service checks itself.
 | `app/pages/index.vue` | Overview: areas, keypad, zones, alerts, live events |
 | `app/pages/settings/[resource].vue` | **Every settings page** but wireless, built from the service's `/v1/schema`: a table of items and the `ItemEditor` slide-over |
 | `app/pages/settings/wireless.vue`, `app/composables/useWireless.ts` | Wireless devices: health and signal from `diagnostics/wireless`, with the zone's settings in the same `ItemEditor`. `WirelessMap` draws the routes (laid out in `app/utils/wirelessMap.ts`), `WirelessRoute` one device's |
+| `app/pages/timeline.vue`, `app/utils/dayTimeline.ts` | The day timeline: arming and alarms from the service's log, zones from Home Assistant |
+| `app/composables/useHomeAssistant.ts` | Home Assistant's own history and statistics, read by the browser over its WebSocket with the user's sign-in. Reads only. Entities are found by the service's unique IDs (`texecom_…`), never by entity ID |
+| `app/components/TrendChart.vue`, `app/utils/trend.ts` | Every graph over time (`PowerTrend`, `WirelessTrends`). Series colours are `chart-1` to `chart-4` in `main.css`, in that order: the app's own colours mean something |
+| `AlarmSequence`, `PartArmCoverage`, `CountdownRing`, `OutputMap`, `TimerWeek`, `HolidayCalendar`, `HistoryStrip` (`app/components/`) | Drawings of the settings and history. Each one's sums are in a plain, tested file in `app/utils/` |
 | `app/utils/format.ts` | `VIEWS`: each settings resource's nav group, icon, description, table columns and "in use" filter. `NAV_GROUPS` orders the sidebar |
 | `app/components/FieldControl.vue` | One field as the control its kind needs (text, enum, int, bool, bitmask, secret) |
 | `app/composables/useChanges.ts` | Staged edits: nothing goes to the panel until "Review and send". Each PATCH carries `expect` |

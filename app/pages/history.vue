@@ -22,6 +22,7 @@ const view = computed({
       tab: tab === 'changes'
         ? tab
         : undefined,
+      change: undefined,
     },
   }),
 })
@@ -61,7 +62,10 @@ function refresh() {
       title="The alarm service keeps no history"
       description="The alarm service isn't set up to keep history, so there's no event log archive, settings snapshots or record of changes."
     />
-    <HistorySnapshots v-else-if="view === 'snapshots'" ref="snapshots" />
-    <HistoryChanges v-else ref="changes" />
+    <template v-else>
+      <HistoryStrip />
+      <HistorySnapshots v-if="view === 'snapshots'" ref="snapshots" />
+      <HistoryChanges v-else ref="changes" />
+    </template>
   </PagePanel>
 </template>

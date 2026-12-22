@@ -23,6 +23,7 @@ const error = computed(() => [
 ].find(Boolean)?.message ?? null)
 const sections = [
   { label: 'Power', target: 'Power', icon: 'i-lucide-plug-zap' },
+  { label: 'Power over time', target: 'Power-history', icon: 'i-lucide-chart-line' },
   { label: 'Network devices', target: 'Network-devices', icon: 'i-lucide-network' },
   { label: 'Wireless', target: 'Wireless', icon: viewFor('wireless').icon },
   { label: 'Zone activity', target: 'Zone-activity', icon: viewFor('zones').icon },
@@ -34,6 +35,7 @@ function jump(section: string) {
   target?.scrollIntoView({ block: 'start' })
 }
 const outputs = useTemplateRef('outputs')
+const powerTrend = useTemplateRef('powerTrend')
 const loading = computed((): boolean => queries.some(q => q.isLoading.value) || wirelessRead.loading.value || !!outputs.value?.loading)
 
 // A link from output settings lands inside the scrolling dashboard panel.
@@ -55,6 +57,7 @@ function readAll() {
   load()
   void wirelessRead.refetch()
   void outputs.value?.refresh()
+  powerTrend.value?.refetch()
 }
 
 function load() {
@@ -269,6 +272,8 @@ const otherExpanders = computed(() => devices.value?.expanders.filter(e => !netw
         <UEmpty v-else icon="i-lucide-network" description="Device readings unavailable." variant="naked" size="sm" />
       </UCard>
     </div>
+
+    <PowerTrend ref="powerTrend" />
 
     <UCard id="Wireless" tabindex="-1" class="jump-target">
       <template #header>

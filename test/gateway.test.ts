@@ -8,6 +8,7 @@ describe('the gateway route table', () => {
     expect(findRoute('GET', 'config/zones/9')).toBeDefined()
     expect(findRoute('PATCH', 'config/zones/9')).toBeDefined()
     expect(findRoute('POST', 'areas/1/disarm')).toBeDefined()
+    expect(findRoute('GET', 'diagnostics/wireless/history')).toBeDefined()
     for (const [m, p] of [
       ['DELETE', 'config/zones/9'],
       ['GET', 'raw'],
@@ -16,6 +17,8 @@ describe('the gateway route table', () => {
       ['POST', 'panel'],
       ['GET', '../v1/panel'],
       ['POST', 'areas/1/arm/x'],
+      ['GET', 'diagnostics/zones/history'],
+      ['POST', 'diagnostics/wireless/history'],
     ])
       expect(findRoute(m!, p!), `${m} ${p}`).toBeUndefined()
   })

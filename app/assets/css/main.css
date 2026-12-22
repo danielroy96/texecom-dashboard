@@ -25,6 +25,27 @@
   }
 }
 
+/* Lines and bars that need telling apart, in this order (the order keeps neighbours distinct for
+   colour-blind readers). The app's own colours mean something, so charts don't borrow them. */
+@theme inline {
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+}
+:root {
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+}
+:root.dark {
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+}
+
 /* A flashing keypad LED goes fully on and off about once a second, as the panel's seconds
    counter flashes it: animate-led-flash. */
 @theme {

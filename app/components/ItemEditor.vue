@@ -257,6 +257,8 @@ function applyPreset(name: string | undefined) {
           </slot>
           <span v-if="block.group.shownRef" class="text-xs font-normal text-dimmed">{{ block.group.shownRef }}</span>
         </h3>
+        <!-- Beside the delays it draws, so changing one shows what it does. -->
+        <AlarmSequence v-if="resource.key === 'areas' && block.group.name === 'Delays' && !filter && !changedOnly" :area="item.number" compact />
         <template v-for="field in block.group.fields" :key="field.key">
           <UserCode v-if="isUserCode(field)" :item="item" />
           <FieldControl

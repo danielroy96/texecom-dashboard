@@ -1,0 +1,242 @@
+import type { LogEntry } from '~/utils/types'
+import { describe, expect, it } from 'vitest'
+import { activeSpans, armedSpans, dayBounds, dayMarks, hourMarks, mergeSpans, panelMoment } from '~/utils/dayTimeline'
+import { alarmEntities, zoneEntity } from '~/utils/homeAssistant'
+
+const LONDON = 'Europe/London'
+const DAY = '2026-12-03'
+const bounds = dayBounds(DAY, LONDON)
+const at = (time: string, day = DAY) => panelMoment(`${day} ${time}`, LONDON)
+function event(time: string, code: number, group: number, areas = 1, day = DAY): LogEntry {
+  return ({
+    code,
+    group,
+    areas,
+    parameter: 1,
+    name: '',
+    panel_time: `${day} ${time}`,
+  }) as LogEntry
+}
+
+describe('the panel’s day', () => {
+  it('is as long as the clocks make it', () => {
+    const hours = (day: string) => {
+      const b = dayBounds(day, LONDON)
+      return (b.to - b.from) / 3_600_000
+    }
+    expect(hours(DAY)).toBe(24)
+    expect(hours('2026-03-29')).toBe(23)
+    expect(hours('2026-10-25')).toBe(25)
+  })
+
+  it('marks the hours, ending at midnight', () => {
+    const marks = hourMarks(DAY, LONDON)
+    expect(marks.map(m => m.label)).toEqual([
+      '00:00',
+      '03:00',
+      '06:00',
+      '09:00',
+      '12:00',
+      '15:00',
+      '18:00',
+      '21:00',
+      '24:00',
+    ])
+    expect(marks.at(-1)!.at).toBe(bounds.to)
+  })
+})
+
+describe('when an area was armed', () => {
+  const late = bounds.to + 1
+  it('follows arms and disarms, from the night before', () => {
+    const log = [ // newest first
+      event('22:30:00', 38, 6),
+      event('17:00:00', 37, 5),
+      event('09:00:00', 37, 6),
+      event('07:00:00', 38, 5),
+      event('23:00:00', 38, 6, 1, '2026-12-02'),
+    ]
+    expect(armedSpans(log, 1, LONDON, bounds, late)).toEqual([
+      {
+        from: bounds.from,
+        to: at('07:00:00'),
+        state: 'part',
+      },
+      {
+        from: at('09:00:00'),
+        to: at('17:00:00'),
+        state: 'armed',
+      },
+      {
+        from: at('22:30:00'),
+        to: bounds.to,
+        state: 'part',
+      },
+    ])
+  })
+
+  it('takes a first disarm to mean it was armed before, and a first arm that it wasn’t', () => {
+    expect(armedSpans([
+      event('07:00:00', 37, 5),
+    ], 1, LONDON, bounds, late)).toEqual([
+      {
+        from: bounds.from,
+        to: at('07:00:00'),
+        state: 'armed',
+      },
+    ])
+    expect(armedSpans([
+      event('07:00:00', 37, 6),
+    ], 1, LONDON, bounds, late)).toEqual([
+      {
+        from: at('07:00:00'),
+        to: bounds.to,
+        state: 'armed',
+      },
+    ])
+  })
+
+  it('says it doesn’t know when the log has nothing, unless the area’s state now is known', () => {
+    expect(armedSpans([], 1, LONDON, bounds, late)).toEqual([
+      { from: bounds.from, to: bounds.to, state: 'unknown' },
+    ])
+    expect(armedSpans([], 1, LONDON, bounds, late, 'disarmed')).toEqual([])
+    expect(armedSpans([
+      event('09:00:00', 37, 6, 2),
+    ], 1, LONDON, bounds, late, 'part')).toEqual([
+      { from: bounds.from, to: bounds.to, state: 'part' },
+    ])
+  })
+
+  it('stops at the present', () => {
+    expect(armedSpans([
+      event('09:00:00', 37, 6),
+    ], 1, LONDON, bounds, at('12:00:00'))).toEqual([
+      {
+        from: at('09:00:00'),
+        to: at('12:00:00'),
+        state: 'armed',
+      },
+    ])
+  })
+
+  it('keeps a part arm through a re-arm', () => {
+    expect(armedSpans([
+      event('10:00:00', 29, 6),
+      event('09:00:00', 38, 6),
+    ], 1, LONDON, bounds, late)).toEqual([
+      {
+        from: at('09:00:00'),
+        to: bounds.to,
+        state: 'part',
+      },
+    ])
+  })
+})
+
+it('marks the day’s own alarms and faults, oldest first', () => {
+  const log = [
+    event('12:00:00', 47, 9),
+    event('11:00:00', 37, 6),
+    event('10:00:00', 1, 3),
+    event('10:00:00', 1, 3, 1, '2026-12-02'),
+  ]
+  expect(dayMarks(log, LONDON, bounds).map(m => [m.kind, m.at])).toEqual([
+    [
+      'alarm',
+      at('10:00:00'),
+    ],
+    [
+      'fault',
+      at('12:00:00'),
+    ],
+  ])
+})
+
+describe('when a zone was active', () => {
+  const s = (t: string) => at(t) / 1000
+  it('reads on and off, and what wasn’t known', () => {
+    const states = [
+      { s: 'off', lu: bounds.from / 1000 },
+      {
+        s: 'on',
+        lu: s('08:00:00'),
+      },
+      {
+        s: 'off',
+        lu: s('08:01:00'),
+      },
+      {
+        s: 'unavailable',
+        lu: s('09:00:00'),
+      },
+      {
+        s: 'on',
+        lu: s('10:00:00'),
+      },
+    ]
+    expect(activeSpans(states, bounds, at('10:05:00'))).toEqual({
+      on: [
+        {
+          from: at('08:00:00'),
+          to: at('08:01:00'),
+          count: 1,
+        },
+        {
+          from: at('10:00:00'),
+          to: at('10:05:00'),
+          count: 1,
+        },
+      ],
+      unknown: [
+        {
+          from: at('09:00:00'),
+          to: at('10:00:00'),
+        },
+      ],
+    })
+  })
+
+  it('doesn’t call a day with no history quiet', () => {
+    expect(activeSpans([], bounds, bounds.to).unknown).toEqual([bounds])
+    expect(activeSpans([
+      {
+        s: 'off',
+        lu: s('06:00:00'),
+      },
+    ], bounds, bounds.to).unknown).toEqual([
+      {
+        from: bounds.from,
+        to: at('06:00:00'),
+      },
+    ])
+  })
+
+  it('draws close ones as one, keeping the count', () => {
+    const span = (from: number, to: number) => ({ from, to, count: 1 })
+    expect(mergeSpans([
+      span(0, 10),
+      span(12, 20),
+      span(100, 110),
+    ], 5)).toEqual([
+      { from: 0, to: 20, count: 2 },
+      span(100, 110),
+    ])
+  })
+})
+
+it('finds the service’s entities by unique ID, whatever they’re called', () => {
+  const e = (unique_id: string, entity_id: string, more = {}) => ({
+    unique_id,
+    entity_id,
+    platform: 'mqtt',
+    disabled_by: null,
+    ...more,
+  })
+  expect(alarmEntities([
+    e('texecom_zone_009', 'binary_sensor.front_door'),
+    e('texecom_battery_voltage', 'sensor.old', { disabled_by: 'user' }),
+    e('texecom_zone_010', 'light.hue', { platform: 'hue' }),
+    e('other', 'sensor.other'),
+  ])).toEqual({ [zoneEntity(9)]: 'binary_sensor.front_door' })
+})

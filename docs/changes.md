@@ -15,7 +15,7 @@ If another operator changed a value, compare **When editing began**, **Now on pa
 
 ## Settings history and restore
 
-**Snapshots** shows each saved copy beside the differences from the previous one. **Refresh** reloads the saved history. **Take snapshot** reads the panel and saves a new copy if the settings have changed.
+**Over time** at the top places every snapshot and change on a line of time. Select one to open it. **Snapshots** shows each saved copy beside the differences from the previous one. **Refresh** reloads the saved history. **Take snapshot** reads the panel and saves a new copy if the settings have changed.
 
 Choose **Compare and restore…** to compare a snapshot with the latest panel settings known to the service. Check the source and time. Selecting an item includes every listed change to that item. Search keeps selections from other pages and searches. **Review restore** shows the full selection before anything is sent.
 
