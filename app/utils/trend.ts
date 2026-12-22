@@ -46,6 +46,7 @@ const HOUR = 3_600_000
 const DAY = 24 * HOUR
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 const month = new Intl.DateTimeFormat('en-GB', { month: 'short' })
+const monthYear = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric' })
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 
 /** Marks along the time axis on round local times: hours, days or months, no more than `most`. */
@@ -53,7 +54,31 @@ export function timeMarks(from: number, to: number, most: number): { at: number,
   const span = to - from
   const marks: { at: number, label: string }[] = []
   const at = new Date(from)
-  if (span > 120 * DAY) {
+  if (span < 4 * HOUR) {
+    const minute = 60_000
+    const step = [1, 2, 5, 10, 15, 30, 60].find(n => span / (minute * n) <= most) ?? 60
+    const first = Math.ceil(from / (step * minute)) * step * minute
+    for (let t = first; t <= to; t += step * minute) {
+      marks.push({
+        at: t,
+        label: clock.format(t),
+      })
+    }
+  }
+  else if (span > 2 * 365 * DAY) {
+    const step = Math.max(1, Math.ceil(span / (365.25 * DAY * most)))
+    at.setHours(0, 0, 0, 0)
+    at.setMonth(0, 1)
+    if (at.getTime() < from)
+      at.setFullYear(at.getFullYear() + 1)
+    for (; at.getTime() <= to; at.setFullYear(at.getFullYear() + step)) {
+      marks.push({
+        at: at.getTime(),
+        label: String(at.getFullYear()),
+      })
+    }
+  }
+  else if (span > 120 * DAY) {
     const step = [1, 2, 3, 6].find(n => span / (30.4 * DAY * n) <= most) ?? 12
     at.setHours(0, 0, 0, 0)
     at.setDate(1)
@@ -62,7 +87,9 @@ export function timeMarks(from: number, to: number, most: number): { at: number,
     for (; at.getTime() <= to; at.setMonth(at.getMonth() + step)) {
       marks.push({
         at: at.getTime(),
-        label: month.format(at),
+        label: (span > 365 * DAY
+          ? monthYear
+          : month).format(at),
       })
     }
   }

@@ -15,32 +15,34 @@ export interface Cluster<T extends Moment> {
  * (0 to 1). A dot starts a new one only once it's clear of the last, so they never overlap.
  */
 export function clusters<T extends Moment>(moments: T[], from: number, to: number, size: number): Cluster<T>[] {
-  const out: (Cluster<T> & { first: number })[] = []
-  const inside = moments.filter(m => m.at >= from && m.at <= to).sort((a, b) => a.at - b.at)
+  const out: Cluster<T>[] = []
+  const inside = moments.filter(m => m.at >= from && m.at <= to).sort((a, b) => a.at - b.at || a.id - b.id)
   for (const m of inside) {
     const x = (m.at - from) / (to - from || 1)
     const last = out.at(-1)
-    if (last && x - last.first < size) {
+    if (last && x - last.x < size) {
       last.items.push(m)
     }
     else {
       out.push({
         x,
-        first: x,
         items: [m],
       })
     }
   }
-  return out.map(({ x, items }) => ({ x, items }))
+  return out
 }
 
-const DAY = 24 * 3_600_000
-/** From the first moment to now, with a little room, and at least a day. */
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+/** Leave room for the markers in CSS. Padding the time range would include older changes. */
 export function stripSpan(moments: Moment[], now: number, days: number | null) {
-  const first = moments.reduce((a, m) => Math.min(a, m.at), now)
-  const from = days === null
-    ? first
-    : now - days * DAY
-  const span = Math.max(DAY, now - from)
-  return { from: now - span * 1.03, to: now + span * 0.02 }
+  if (days)
+    return { from: now - days * DAY, to: now }
+  const times = moments.map(m => m.at).filter(Number.isFinite)
+  const to = times.reduce((last, at) => Math.max(last, at), now)
+  return {
+    from: times.reduce((first, at) => Math.min(first, at), to - HOUR),
+    to,
+  }
 }

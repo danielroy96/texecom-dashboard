@@ -71,6 +71,11 @@ watch(() => route.query.change, (id) => {
   }
 }, { immediate: true })
 // Searching for something else lets go of it, so it can be picked again.
+// A different filter should show all of its matches, even after a jump from the timeline.
+watch(filter, (value) => {
+  if (value !== 'all' && route.query.change)
+    search.value = ''
+})
 watch(search, (text) => {
   if (route.query.change && text !== `#${Number(route.query.change)}`) {
     void router.replace({
@@ -95,7 +100,7 @@ watch(savedAt, () => {
   if (!undoing.value)
     open.value = false
 })
-defineExpose({ load, loading, undoing })
+defineExpose({ undoing })
 
 function review(item: JournalItem, whole = false) {
   if (!live.value || !info.value?.writes || loading.value || undoing.value || !item.canUndo)

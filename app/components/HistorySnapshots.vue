@@ -70,8 +70,6 @@ async function takeNow() {
 }
 
 defineExpose({
-  load,
-  loading,
   taking,
   takeNow,
   busy: panelBusy.busy,

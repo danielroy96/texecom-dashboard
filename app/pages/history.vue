@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type HistoryChanges from '~/components/HistoryChanges.vue'
 import type HistorySnapshots from '~/components/HistorySnapshots.vue'
+import type HistoryStrip from '~/components/HistoryStrip.vue'
 
 const { info } = usePanel()
+const strip = useTemplateRef<InstanceType<typeof HistoryStrip>>('strip')
 const changes = useTemplateRef<InstanceType<typeof HistoryChanges>>('changes')
 const live = useLivePanel()
 const route = useRoute()
@@ -27,10 +29,7 @@ const view = computed({
   }),
 })
 
-const refreshing = computed(() => !!(changes.value?.loading || snapshots.value?.loading))
-function refresh() {
-  void (changes.value ?? snapshots.value)?.load()
-}
+const refreshing = computed(() => !!strip.value?.loading)
 </script>
 
 <template>
@@ -44,7 +43,7 @@ function refresh() {
     <template v-if="info?.history !== false" #actions>
       <PanelAction
         icon="i-lucide-refresh-cw" label="Refresh" hint="Refresh the saved history"
-        :loading="refreshing" :disabled="snapshots?.taking || changes?.undoing" @click="refresh"
+        :loading="refreshing" :disabled="snapshots?.taking || changes?.undoing" @click="strip?.refresh()"
       />
       <PanelAction
         v-if="view === 'snapshots'" icon="i-lucide-camera" label="Take snapshot"
@@ -63,7 +62,7 @@ function refresh() {
       description="The alarm service isn't set up to keep history, so there's no event log archive, settings snapshots or record of changes."
     />
     <template v-else>
-      <HistoryStrip />
+      <HistoryStrip ref="strip" />
       <HistorySnapshots v-if="view === 'snapshots'" ref="snapshots" />
       <HistoryChanges v-else ref="changes" />
     </template>

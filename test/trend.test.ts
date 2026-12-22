@@ -28,6 +28,9 @@ describe('the scales', () => {
 
   it('marks round times, as many as fit', () => {
     const from = new Date(2026, 11, 3, 10, 20).getTime()
+    expect(timeMarks(from, from + HOUR, 4).map(m => m.label)).toEqual(['10:30', '10:45', '11:00', '11:15'])
+    expect(timeMarks(from, from + 440 * 24 * HOUR, 4)[0]!.label).toBe('Jan 2027')
+    expect(timeMarks(from, from + 5 * 365 * 24 * HOUR, 3).map(m => m.label)).toEqual(['2027', '2029', '2031'])
     const day = timeMarks(from, from + 24 * HOUR, 5)
     expect(day.map(m => m.label)).toEqual(['12:00', '18:00', '4 Dec', '06:00'])
     for (const [hours, most] of [

@@ -29,6 +29,14 @@ function bytes(hex: string) {
     : hex || '—'
 }
 
+/** The timeline needs only the item name, without decoding or searching any field values. */
+export function journalTitle(w: WriteEntry, schema: Schema | null) {
+  const resource = schema?.resources.find(r => r.key === w.resource)
+  return resource
+    ? itemTitle(resource, w.number, {})
+    : viewFor(w.resource).title(w.number, {})
+}
+
 export function journalItems(writes: WriteEntry[], schema: Schema | null): JournalItem[] {
   // A refused undo leaves the original change in place. Older journal
   // entries might not have a result. The service skips those undos too.
@@ -50,12 +58,9 @@ export function journalItems(writes: WriteEntry[], schema: Schema | null): Journ
     const secret = !!w.secret || keys.some(k => getField(k)?.kind === 'secret'
       || (w.resource === 'users' && ['code', 'tag', 'keyfob'].includes(k)))
     const rows: DiffRow[] = []
-    const title = resource
-      ? itemTitle(resource, w.number, {})
-      : viewFor(w.resource).title(w.number, {})
     const change: DiffGroup = {
       key: String(w.id),
-      title,
+      title: journalTitle(w, schema),
       rows,
     }
 
