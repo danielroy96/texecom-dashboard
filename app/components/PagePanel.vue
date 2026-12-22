@@ -182,5 +182,10 @@ const connectionNotice = computed(() => {
         <slot />
       </div>
     </template>
+    <template v-if="$slots.footer" #footer>
+      <div class="shrink-0 border-t border-default px-4 py-2 sm:px-6">
+        <slot name="footer" />
+      </div>
+    </template>
   </UDashboardPanel>
 </template>

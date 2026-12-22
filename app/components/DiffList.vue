@@ -14,6 +14,8 @@ export interface DiffRow {
   after: string
   /** What a change could do (a risky setting). */
   risk?: string
+  /** Why this difference is excluded from a restore. */
+  note?: string
 }
 
 export interface DiffGroup {
@@ -43,10 +45,10 @@ const columns = computed<TableColumn<DiffRow>[]>(() => [
 ])
 
 /** A risky setting's note shows under its row, the table's full width (rows are keyed by index). */
-function risky(rows: DiffRow[]): Record<string, boolean> {
+function expanded(rows: DiffRow[]): Record<string, boolean> {
   const out: Record<string, boolean> = {}
   rows.forEach((r, i) => {
-    if (r.risk)
+    if (r.risk || r.note)
       out[String(i)] = true
   })
   return out
@@ -56,8 +58,8 @@ const ui = {
   base: 'table-fixed',
   // A note's row sits with the row it belongs to: no line or gap between them.
   tbody: '[&>tr[data-expanded=true]]:border-b-0 [&>tr[data-expanded=true]+tr>td]:pt-0',
-  th: 'whitespace-normal px-2 sm:px-4 pt-2 pb-1 text-xs font-normal text-dimmed',
-  td: 'px-2 sm:px-4 py-2 align-top whitespace-normal break-words',
+  th: 'whitespace-normal px-2 @sm/diff:px-4 pt-2 pb-1 text-xs font-normal text-dimmed',
+  td: 'px-2 @sm/diff:px-4 py-2 @max-xs/diff:text-xs align-top whitespace-normal wrap-anywhere',
 }
 </script>
 
@@ -71,12 +73,14 @@ const ui = {
     >
       <div class="flex flex-wrap items-center gap-2 border-b border-default bg-elevated/40 px-2 py-2 sm:px-4">
         <slot name="leading" :group="g" />
-        <span class="min-w-0 flex-auto font-medium wrap-anywhere text-highlighted @max-xs/diff:text-sm">{{ g.title }}</span>
+        <slot name="title" :group="g">
+          <span class="min-w-0 flex-auto font-medium wrap-anywhere text-highlighted @max-xs/diff:text-sm">{{ g.title }}</span>
+        </slot>
         <div v-if="$slots.actions" class="ms-auto flex flex-wrap items-center justify-end gap-1">
           <slot name="actions" :group="g" />
         </div>
       </div>
-      <UTable :data="g.rows" :columns="columns" :expanded="risky(g.rows)" :ui="ui">
+      <UTable :data="g.rows" :columns="columns" :expanded="expanded(g.rows)" :ui="ui">
         <template #label-cell="{ row: { original: r } }">
           <slot name="setting" :row="r">
             {{ r.label }}
@@ -90,7 +94,11 @@ const ui = {
           <span class="font-medium text-highlighted">{{ r.after }}</span>
         </template>
         <template #expanded="{ row: { original: r } }">
-          <p class="flex items-start gap-1.5 text-xs text-warning">
+          <p v-if="r.note" class="flex items-start gap-1.5 text-xs text-muted">
+            <UIcon name="i-lucide-lock" class="mt-0.5 size-3.5 shrink-0" />
+            {{ r.note }}
+          </p>
+          <p v-if="r.risk" class="flex items-start gap-1.5 text-xs text-warning">
             <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-3.5 shrink-0" />
             {{ r.risk }}
           </p>

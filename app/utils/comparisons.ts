@@ -1,0 +1,115 @@
+import type { Field, FieldValue, PlanItem, Schema, SnapshotDiff, Values } from './types'
+import type { DiffGroup, DiffRow } from '~/components/DiffList.vue'
+import { ApiError } from './errors'
+import { fieldLabel, formatValue, itemTitle, viewFor } from './format'
+
+const reasons: Record<string, string> = {
+  'read-only': 'Set by the panel. Read-only in the dashboard.',
+  'secret': 'Excluded from backups.',
+  'inapplicable': 'Does not apply to the restored settings.',
+  'protected': 'Protected by the alarm service.',
+}
+
+export function comparisonRow(field: Field | undefined, key: string, before: FieldValue, after: FieldValue): DiffRow {
+  const shown = (v: FieldValue) => field
+    ? formatValue(field, v)
+    : String(v ?? '—')
+  return {
+    label: field
+      ? fieldLabel(field)
+      : key,
+    ref: field?.ref,
+    before: shown(before),
+    after: shown(after),
+  }
+}
+
+type Change = SnapshotDiff['changes'][number] & { reason?: string, risk?: string }
+
+export function planChanges(plan: PlanItem[]): Change[] {
+  return plan.flatMap(p => Object.entries(p.values).map(([key, value]) => ({
+    resource: p.resource,
+    number: p.number,
+    item: p.item ?? '',
+    field: key,
+    old: p.expect[key]!,
+    new: value,
+    risk: p.risks?.[key],
+  })))
+}
+
+/** The same named item, values and manual references in history and a restore. */
+export function comparisonGroups(changes: Change[], schema: Schema | null): DiffGroup[] {
+  const groups = new Map<string, DiffGroup>()
+  for (const c of changes) {
+    const key = `${c.resource}/${c.number}`
+    const resource = schema?.resources.find(r => r.key === c.resource)
+    const field = resource?.fields.find(f => f.key === c.field)
+    let group = groups.get(key)
+    if (!group) {
+      const values: Values = c.item
+        ? { name: c.item }
+        : {}
+      group = {
+        key,
+        title: resource
+          ? itemTitle(resource, c.number, values)
+          : viewFor(c.resource).title(c.number, values),
+        to: {
+          path: `/settings/${c.resource}`,
+          query: {
+            item: String(c.number),
+          },
+        },
+        rows: [],
+      }
+      groups.set(key, group)
+    }
+    const row: DiffRow = c.reason === 'secret'
+      ? { label: field?.label ?? c.field, before: '—', after: '—' }
+      : comparisonRow(field, c.field, c.old, c.new)
+    if (c.reason)
+      row.note = reasons[c.reason] ?? 'Not verified for this panel. Check the setting at the keypad.'
+    if (c.risk)
+      row.risk = c.risk
+    group.rows.push(row)
+  }
+  return [
+    ...groups.values(),
+  ]
+}
+
+/** Filter whole items. A restore includes every listed field in a selected item. */
+export function matchingGroups(groups: DiffGroup[], search: string) {
+  const q = search.toLowerCase().trim()
+  if (!q)
+    return groups
+  return groups.filter(g => g.title.toLowerCase().includes(q)
+    || g.rows.some(row => [
+      row.label,
+      row.ref,
+      row.before,
+      row.after,
+      row.risk,
+      row.note,
+    ]
+      .some(text => text?.toLowerCase().includes(q))))
+}
+
+/** The review takes the original writes in the order in which they will be undone. */
+export function undoGroups(changes: DiffGroup[]): DiffGroup[] {
+  return changes.map(group => ({
+    ...group,
+    rows: group.rows.map(row => ({ ...row, before: row.after, after: row.before })),
+  }))
+}
+
+/** A stopped group undo reports done: [{ undone: [write IDs] }]. */
+export function undoneCount(err: unknown) {
+  const first = err instanceof ApiError && Array.isArray(err.data.done)
+    ? err.data.done[0]
+    : null
+  return Array.isArray(first?.undone)
+    ? first.undone.length
+    : 0
+}
