@@ -77,8 +77,11 @@ const inactive = computed(() => arc.value && !props.filter && !changedOnly.value
   : [])
 const timer = computed(() => props.resource.key === 'control_timers')
 function matchesFilter(f: Field) {
-  if (!exact.value)
-    return matches(f, props.filter ?? '')
+  if (!exact.value) {
+    return matches(f, props.filter ?? '', props.resource.key === 'messages'
+      ? props.item.values[f.key]
+      : undefined)
+  }
   if (timer.value && typeof exact.value === 'string')
     return readingKey(props.resource.key, exact.value) === readingKey(props.resource.key, f.key)
   return exact.value === f.key

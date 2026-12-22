@@ -28,7 +28,7 @@ const api = vi.fn()
 vi.stubGlobal('ref', ref)
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('useApi', () => ({ api }))
-const { useChanges } = await import('~/composables/useChanges')
+const { textIssues, useChanges } = await import('~/composables/useChanges')
 const drafts = useChanges()
 beforeEach(() => {
   drafts.discard()
@@ -62,6 +62,20 @@ describe('passive activity checks', () => {
 })
 
 describe('staged changes', () => {
+  it('holds the whole send for unsupported text and keeps the draft editable', async () => {
+    drafts.stage(resource, zone, 'Door', 'name', 'Café')
+    drafts.stage(resource, { ...zone, number: 10 }, 'Room', 'name', 'New')
+    const change = drafts.find('zones', 9)!
+    expect(textIssues(change)[0]?.error).toMatch(/Character 4/)
+    expect(change.after.name).toBe('Café')
+    expect(drafts.blocked.value).toBe(true)
+    expect(await drafts.send()).toEqual([])
+    expect(api).not.toHaveBeenCalled()
+    drafts.stage(resource, zone, 'Door', 'name', 'Cafe')
+    expect(textIssues(change)).toHaveLength(0)
+    expect(drafts.blocked.value).toBe(false)
+    expect(drafts.count.value).toBe(2)
+  })
   it('checks and resolves a holiday as one date, even for a day-only edit', async () => {
     const holiday = { ...resource, key: 'holidays' }
     const original = { day: 24, month: 12, year: 26 }

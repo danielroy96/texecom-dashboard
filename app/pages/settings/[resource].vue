@@ -101,7 +101,9 @@ const matchesCount = computed(() => {
   const exact = route.query.find === findSetting.value && route.query.field
   return list.fields.filter(f => exact
     ? f.key === exact
-    : matches(f, findSetting.value)).length
+    : matches(f, findSetting.value, list.key === 'messages'
+        ? items.value[0]?.values[f.key]
+        : undefined)).length
 })
 watch(findSetting, () => changedOnly.value = false)
 const exactNumber = computed(() => settingNumber(resource.value?.key ?? '', search.value))
@@ -898,7 +900,7 @@ const placeholder = computed(() => reports.value
       </ULink>
     </template>
     <template v-if="resource && !showSetup" #filters>
-      <SettingTools v-if="fullList" v-model:filter="findSetting" v-model:changed="changedOnly" :links="listLinks" :matches="matchesCount" :numbered="numberedList" />
+      <SettingTools v-if="fullList" v-model:filter="findSetting" v-model:changed="changedOnly" :links="listLinks" :matches="matchesCount" :numbered="numberedList" :messages="resource.key === 'messages'" />
       <FilterInput v-else-if="single" v-model="findSetting" label="Find a setting" />
       <template v-else>
         <FilterInput v-model="search" :label="searchLabel" :placeholder="placeholder" :class="reports ? 'basis-44' : 'basis-28'" />

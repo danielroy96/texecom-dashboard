@@ -154,9 +154,21 @@ const schedule = computed(() => {
     ? undefined
     : new Time(Math.floor(v / 100), v % 100)
 })
+const message = computed(() => twoLineMessage(props.resourceKey, props.field))
+const preview = ref(false)
+const error = computed(() => {
+  if (props.field.unit === 'hhmm' && !props.mixed && !schedule.value)
+    return 'Enter a valid 24-hour time'
+  if (props.field.kind === 'text' && props.field.writable && typeof props.value === 'string') {
+    return message.value
+      ? panelTextError(props.value.slice(0, 16), 16, true)
+      : panelTextError(props.value, props.field.size)
+  }
+  return undefined
+})
 const hint = computed(() => {
   const { kind, writable, min = 0, max, unit, size } = props.field
-  if (!writable)
+  if (!writable || message.value)
     return undefined
   if (kind === 'text')
     return `${String(props.value ?? '').length}/${size}`
@@ -176,9 +188,16 @@ const hint = computed(() => {
     :help="localRisk"
     :orientation="isSwitch ? 'horizontal' : 'vertical'"
     :ui="isSwitch ? switchUI : { label: 'min-w-0 wrap-anywhere', hint: 'shrink-0 tabular-nums' }"
-    :error="field.unit === 'hhmm' && !mixed && !schedule ? 'Enter a valid 24-hour time' : undefined"
+    :error="error"
     :hint="hint"
   >
+    <template v-if="message && field.writable" #hint>
+      <UButton
+        size="xs" :color="preview ? 'primary' : 'neutral'" :variant="preview ? 'soft' : 'ghost'" class="-my-1" :aria-pressed="preview"
+        icon="i-lucide-eye" label="Preview" :aria-label="`Preview ${field.label}`"
+        @click="preview = !preview"
+      />
+    </template>
     <template #label>
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
         {{ field.label }}
@@ -236,8 +255,13 @@ const hint = computed(() => {
     />
     <div v-else-if="!field.writable" class="text-sm text-default">
       <UBadge v-if="field.kind === 'secret'" :color="value ? 'success' : 'neutral'" variant="subtle" :label="formatValue(field, value)" />
+      <span v-else-if="message" class="font-mono whitespace-pre-wrap">{{ messageReading(value) }}</span>
       <span v-else>{{ linked.reading(field, value) }}</span>
     </div>
+    <KeypadLines
+      v-else-if="message" :value="String(value ?? '')" :label="field.label" :preview="preview"
+      @change="v => emit('change', v)"
+    />
     <UInput
       v-else-if="field.kind === 'text'"
       :model-value="String(value ?? '')"
@@ -358,7 +382,10 @@ const hint = computed(() => {
       {{ chosenHelp }}
     </p>
     <p v-if="changed && field.writable" class="col-span-full mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-      Was {{ linked.reading(field, original) }}.
+      <span v-if="message" class="inline-flex items-center gap-2">Was <span class="font-mono whitespace-pre-wrap">{{ messageReading(original) }}</span></span>
+      <template v-else>
+        Was {{ linked.reading(field, original) }}.
+      </template>
       <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-undo-2" label="Undo" @click="emit('change', original as FieldValue)" />
     </p>
     <template v-if="localRisk" #help>

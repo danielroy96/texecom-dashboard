@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { DiffGroup } from './DiffList.vue'
+import type { Field, FieldValue } from '~/utils/types'
 
 // Every staged change, before and after, then one button to send them all to the panel.
 
@@ -37,8 +38,17 @@ const issues = computed(() => changes.value.map((change) => {
     change,
     fields: change.resource.fields.filter(f => keys.includes(f.key)),
     inactive: inactiveKeys(change),
+    invalid: textIssues(change),
   }
-}).filter(i => i.change.failure || i.fields.length || i.inactive.length))
+}).filter(i => i.change.failure || i.fields.length || i.inactive.length || i.invalid.length))
+
+function reading(resource: string, field: Field | undefined, value: FieldValue | undefined) {
+  if (!field)
+    return String(value)
+  return twoLineMessage(resource, field)
+    ? messageReading(value)
+    : formatValue(field, value)
+}
 
 function fieldOf(resourceKey: string, key: string) {
   return changes.value.find(c => c.resource.key === resourceKey)?.resource.fields.find(f => f.key === key)
@@ -88,12 +98,8 @@ const groups = computed<Array<DiffGroup & { target: string }>>(() => changes.val
         to: f && !first
           ? settingPlace(c.resource, f, c.number).to
           : undefined,
-        before: f
-          ? formatValue(f, c.before[k])
-          : String(c.before[k]),
-        after: f
-          ? formatValue(f, c.after[k])
-          : String(c.after[k]),
+        before: reading(c.resource.key, f, c.before[k]),
+        after: reading(c.resource.key, f, c.after[k]),
         risk: f?.risk,
       }
     }),
@@ -195,7 +201,7 @@ async function sendAll() {
           description="Sending changes is turned off in the alarm service's settings, so these can be reviewed but not sent yet."
         />
         <UAlert v-if="!live" title="Waiting for current panel status before sending" color="warning" icon="i-lucide-unplug" />
-        <div v-for="{ change: c, fields, inactive } in issues" :key="keyOf(c)" class="space-y-3 wrap-anywhere">
+        <div v-for="{ change: c, fields, inactive, invalid } in issues" :key="keyOf(c)" class="space-y-3 wrap-anywhere">
           <UAlert
             v-if="c.failure || fields.length" :title="c.title" :description="c.failure || 'The panel value has changed. Review it before sending.'"
             color="error" variant="subtle" icon="i-lucide-circle-x"
@@ -208,18 +214,20 @@ async function sendAll() {
               <dt class="text-muted">
                 When editing began
               </dt>
-              <dd>{{ wholeHoliday(c) ? holidayReading(c.before).label : formatValue(f, c.before[f.key]) }}</dd>
+              <dd class="whitespace-pre-wrap">
+                {{ wholeHoliday(c) ? holidayReading(c.before).label : reading(c.resource.key, f, c.before[f.key]) }}
+              </dd>
               <dt class="text-muted">
                 Now on panel
               </dt>
-              <dd class="font-medium text-highlighted">
-                {{ wholeHoliday(c) && c.observed ? holidayReading(c.observed).label : formatValue(f, c.observed?.[f.key]) }}
+              <dd class="font-medium whitespace-pre-wrap text-highlighted">
+                {{ wholeHoliday(c) && c.observed ? holidayReading(c.observed).label : reading(c.resource.key, f, c.observed?.[f.key]) }}
               </dd>
               <dt class="text-muted">
                 Your change
               </dt>
-              <dd class="font-medium text-highlighted">
-                {{ wholeHoliday(c) ? holidayReading(c.after).label : formatValue(f, c.after[f.key]) }}
+              <dd class="font-medium whitespace-pre-wrap text-highlighted">
+                {{ wholeHoliday(c) ? holidayReading(c.after).label : reading(c.resource.key, f, c.after[f.key]) }}
               </dd>
             </dl>
             <div class="flex flex-wrap gap-2">
@@ -231,6 +239,18 @@ async function sendAll() {
               />
             </div>
           </div>
+          <UAlert
+            v-for="{ field, error } in invalid" :key="field.key" color="error" variant="subtle" icon="i-lucide-type"
+            :title="`${c.title} · ${fieldLabel(field)}`" :description="error"
+          >
+            <template #actions>
+              <UButton
+                :to="settingPlace(c.resource, field, c.number).to"
+                :aria-label="`Edit ${fieldLabel(field)}`" label="Edit" icon="i-lucide-pencil"
+                color="neutral" variant="outline" size="sm" @click="open = false"
+              />
+            </template>
+          </UAlert>
           <div v-for="k in inactive" :key="k" class="flex flex-wrap items-center gap-2 text-sm">
             {{ c.title }} · {{ fieldOf(c.resource.key, k)?.label }} no longer applies.
             <UButton icon="i-lucide-trash-2" label="Discard this field" variant="outline" @click="stage(c.resource, { number: c.number, values: { ...c.dependencies, ...c.before } }, c.title, k, c.before[k]!)" />

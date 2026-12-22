@@ -563,7 +563,7 @@ export const VIEWS: Record<string, ResourceView> = {
     group: 'Panel',
     label: 'Keypad text',
     icon: 'i-lucide-message-square-text',
-    description: 'The text the keypads show.',
+    description: 'Edit keypad messages, part arm names, output text and the printer header. Each keypad line holds 16 characters.',
     columns: [],
     title: () => 'Keypad text',
   },
@@ -723,9 +723,12 @@ export function sections(fields: Field[], keypadOrder = false): Array<{ name: st
 }
 
 /** Whether a field matches a filter: its label, manual reference, help or option names. */
-export function matches(field: Field, query: string) {
+export function matches(field: Field, query: string, savedText?: FieldValue) {
   const q = query.trim().toLowerCase()
   if (!q)
+    return true
+  // Search the saved text so typing a replacement keeps the editor open.
+  if (typeof savedText === 'string' && savedText.toLowerCase().replace(/ +/g, ' ').includes(q))
     return true
   const ref = menuReference(field.ref ?? '')
   if (ref) {

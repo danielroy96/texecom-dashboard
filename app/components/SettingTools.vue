@@ -2,7 +2,7 @@
 import type { SettingSection } from '~/utils/settingLists'
 import { useElementSize } from '@vueuse/core'
 
-defineProps<{ links: SettingSection[], matches?: number, numbered?: boolean }>()
+defineProps<{ links: SettingSection[], matches?: number, numbered?: boolean, messages?: boolean }>()
 const filter = defineModel<string>('filter', { required: true })
 const search = useTemplateRef('search')
 const { width } = useElementSize(() => search.value?.$el)
@@ -10,7 +10,7 @@ const changed = defineModel<boolean>('changed', { required: true })
 </script>
 
 <template>
-  <FilterInput ref="search" v-model="filter" label="Find a setting" :placeholder="width < 210 ? 'Search' : numbered ? 'Name or menu number' : 'Find a setting'" class="basis-25" />
+  <FilterInput ref="search" v-model="filter" label="Find a setting" :placeholder="width < 210 ? 'Search' : numbered ? 'Name or menu number' : messages ? 'Setting or saved text' : 'Find a setting'" class="basis-25" />
   <span v-if="filter && matches !== undefined" role="status" class="shrink-0 text-xs text-muted tabular-nums">
     {{ matches === 1 ? '1 match' : `${matches} matches` }}
   </span>

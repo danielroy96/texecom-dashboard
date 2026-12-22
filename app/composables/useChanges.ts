@@ -1,6 +1,7 @@
 import type { FieldValue, Item, Resource, Values } from '~/utils/types'
 import { ApiError, explainError } from '~/utils/errors'
 import { applies, sameValue } from '~/utils/format'
+import { panelTextError, twoLineMessage } from '~/utils/panelText'
 
 // Edits are staged, not sent: every change across the app collects here, the header shows how
 // many, and "Review and send" shows them side by side before anything reaches the panel. Each
@@ -87,6 +88,20 @@ export function notePanelValues(resource: string, items: Item[]) {
       continue
     change.observed = Object.fromEntries(Object.keys(change.before).map(k => [k, item.values[k]!]))
   }
+}
+
+export function textIssues(c: Change) {
+  return c.resource.fields.flatMap((field) => {
+    const value = c.after[field.key]
+    if (field.kind !== 'text' || typeof value !== 'string')
+      return []
+    const error = panelTextError(value, field.size, twoLineMessage(c.resource.key, field))
+    return error
+      ? [
+          { field, error },
+        ]
+      : []
+  })
 }
 
 export function inactiveKeys(c: Change) {
@@ -236,7 +251,7 @@ export function useChanges() {
       : []
   }
 
-  const blocked = computed(() => changes.value.some(c => conflicts(c).length || inactiveKeys(c).length))
+  const blocked = computed(() => changes.value.some(c => conflicts(c).length || inactiveKeys(c).length || textIssues(c).length))
 
   /** Whether a staged change touches a risky field: sending it needs confirmRisk. */
   const risky = computed(() => changes.value.some(c => Object.keys(c.after)

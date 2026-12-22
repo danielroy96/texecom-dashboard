@@ -98,11 +98,11 @@ const ui = {
         </template>
         <template #before-cell="{ row: { original: r } }">
           <span aria-hidden="true" class="hidden text-xs text-dimmed @max-[22rem]/diff:block">{{ beforeLabel ?? 'Was' }}</span>
-          <span class="line-through">{{ r.before }}</span>
+          <span class="whitespace-pre-wrap line-through">{{ r.before }}</span>
         </template>
         <template #after-cell="{ row: { original: r } }">
           <span aria-hidden="true" class="hidden text-xs text-dimmed @max-[22rem]/diff:block">{{ afterLabel ?? 'Now' }}</span>
-          <span class="font-medium text-highlighted">{{ r.after }}</span>
+          <span class="font-medium whitespace-pre-wrap text-highlighted">{{ r.after }}</span>
         </template>
         <template #expanded="{ row: { original: r } }">
           <p v-if="r.note" class="flex items-start gap-1.5 text-xs text-muted">

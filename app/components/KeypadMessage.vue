@@ -17,14 +17,8 @@ const busy = ref(false)
 const error = ref<string | null>(null)
 
 // Show unsupported input for correction. Never send a silently altered message.
-function lineError(line: string) {
-  const index = line.search(/[^\x20-\x7E]/u)
-  return index < 0
-    ? undefined
-    : `Character ${index + 1} can’t be displayed.`
-}
+const lineError = (line: string) => panelTextError(line, 16)
 const invalidMessage = computed(() => !(line1.value + line2.value).trim() || !!lineError(line1.value) || !!lineError(line2.value))
-const preview = (line: string) => line.replace(/[^\x20-\x7E]/gu, '?')
 const clearing = ref(false)
 
 const live = useLivePanel()
@@ -84,7 +78,7 @@ async function send(clear = false) {
       <form id="keypad-message" class="grid gap-4 short:gap-3 short:min-[32rem]:grid-cols-2" @submit.prevent="send()">
         <div class="space-y-2 short:min-[32rem]:self-center">
           <div class="mx-auto aspect-[4/1] w-full max-w-xs">
-            <KeypadLcd :lines="[preview(line1), preview(line2)]" />
+            <KeypadLcd :lines="[previewLine(line1), previewLine(line2)]" />
           </div>
           <p class="text-center text-xs text-muted">
             Use plain letters, numbers and punctuation.
