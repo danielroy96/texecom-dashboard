@@ -65,6 +65,11 @@ const bounds = computed(() => dayBounds(day.value, zone.value))
 const marks = computed(() => hourMarks(day.value, zone.value))
 const { loading, logError, zoneError, zoneNote, panel, recorder, areas, events, rows, until, refresh } = useDayTimeline(day, zone, bounds)
 const showZones = computed(() => rows.value.some(r => r.known))
+const panelEnd = computed(() => Math.min(panel.value?.read ?? until.value, until.value))
+const zoneEnd = computed(() => showZones.value && recorder.value
+  ? recorder.value.end
+  : panelEnd.value)
+const last = computed(() => lastReading(panelEnd.value, zoneEnd.value))
 
 // Don't keep polling a tab in the background. Catch up as soon as it becomes visible again.
 function catchUp() {
@@ -114,6 +119,13 @@ function clock(at: number, exact = false) {
     return '24:00'
   return (exact ? formats.value.exact : formats.value.clock).format(at)
 }
+const readTo = computed(() => {
+  if (!isToday.value)
+    return ''
+  if (panel.value && Math.abs(panelEnd.value - zoneEnd.value) >= 1000)
+    return ` · Panel log to ${clock(panelEnd.value, true)} · Zones to ${clock(zoneEnd.value, true)}`
+  return ` · Read to ${clock(last.value)}`
+})
 function times(s: Bounds) {
   return `${clock(s.from, true)}–${clock(s.to, true)}`
 }
@@ -133,7 +145,6 @@ const trackProps = computed(() => ({
   cursor: at.value === null
     ? null
     : share(at.value),
-  end: share(until.value),
 }))
 function position(e: MouseEvent) {
   const box = track.value?.getBoundingClientRect()
@@ -158,8 +169,8 @@ function selectTrack(e: MouseEvent) {
     : t)
 }
 function step(minutes: number) {
-  const start = Math.min(at.value ?? until.value, until.value)
-  selectTime(Math.max(bounds.value.from, Math.min(until.value, start + minutes * 60_000)))
+  const start = Math.min(at.value ?? last.value, last.value)
+  selectTime(Math.max(bounds.value.from, Math.min(last.value, start + minutes * 60_000)))
 }
 watch(day, () => selectTime(null))
 
@@ -341,7 +352,7 @@ function eventText(e: LogEntry) {
         </div>
       </div>
       <p class="text-xs text-muted">
-        Select a time or marker, or use the arrow keys. {{ zone }}{{ isToday ? ` · Read to ${clock(until)}` : '' }}
+        Select a time or marker, or use the arrow keys. {{ zone }}{{ readTo }}
       </p>
       <div
         tabindex="0" role="group" aria-label="Day timeline. Left or right moves five minutes. Hold Shift for one minute. Home and End jump to the first and last readings. Escape clears the selection."
@@ -349,12 +360,12 @@ function eventText(e: LogEntry) {
         @pointermove="e => { if (e.pointerType === 'mouse' && pin === null) hover = position(e) }"
         @pointerleave="hover = null" @click="selectTrack"
         @keydown.left.prevent="step($event.shiftKey ? -1 : -5)" @keydown.right.prevent="step($event.shiftKey ? 1 : 5)"
-        @keydown.home.prevent="selectTime(bounds.from)" @keydown.end.prevent="selectTime(until)" @keydown.esc="selectTime(null)"
+        @keydown.home.prevent="selectTime(bounds.from)" @keydown.end.prevent="selectTime(last)" @keydown.esc="selectTime(null)"
       >
         <div ref="track" class="cursor-crosshair @min-[32rem]/day:ms-44" data-track>
           <ChartTimeAxis :marks="ticks" />
         </div>
-        <DayTrack v-for="a in areas" :key="a.n" v-bind="trackProps" :label="a.name" :summary="areaReading(a)">
+        <DayTrack v-for="a in areas" :key="a.n" v-bind="trackProps" :end="share(panelEnd)" :label="a.name" :summary="areaReading(a)">
           <div
             v-for="s in a.spans" :key="s.from" class="absolute inset-y-0 flex items-center justify-center gap-1 rounded-sm text-xs font-medium"
             :class="ARMED[s.state].class" :style="place(s)" :data-at="pixels(s) < 15 ? s.from : undefined"
@@ -364,7 +375,7 @@ function eventText(e: LogEntry) {
             <span class="sr-only">{{ ARMED[s.state].label }} {{ times(s) }}</span>
           </div>
         </DayTrack>
-        <DayTrack v-if="panel" v-bind="trackProps" label="Alarms and faults" :summary="events.length ? String(events.length) : 'None recorded'">
+        <DayTrack v-if="panel" v-bind="trackProps" :end="share(panelEnd)" label="Alarms and faults" :summary="events.length ? String(events.length) : 'None recorded'">
           <button
             v-for="g in groups" :key="g.items[0]!.id" type="button"
             class="absolute top-1/2 z-20 grid size-7 -translate-1/2 cursor-pointer place-items-center rounded-full bg-default text-xs font-semibold ring ring-accented hover:ring-primary focus-visible:outline-2 focus-visible:outline-primary"
@@ -387,7 +398,7 @@ function eventText(e: LogEntry) {
         </ul>
         <template v-if="showZones">
           <USeparator v-if="panel" />
-          <DayTrack v-for="r in displayed" :key="`zone-${r.n}`" v-bind="trackProps" :label="zoneLabel(r)" :summary="zoneReading(r)">
+          <DayTrack v-for="r in displayed" :key="`zone-${r.n}`" v-bind="trackProps" :end="share(zoneEnd)" :label="zoneLabel(r)" :summary="zoneReading(r)">
             <span v-for="(s, i) in r.armed" :key="`a${i}`" class="absolute inset-y-0 bg-secondary/10" :style="place(s)" />
             <span v-for="s in r.unknown" :key="`u${s.from}`" class="absolute inset-y-3 rounded-sm bg-(--ui-text-muted)/55" :style="place(s)" />
             <span v-for="s in r.drawn" :key="s.from" class="absolute inset-y-1 rounded-xs bg-chart-1" :style="place(s, 4)" :data-at="pixels(s) < 14 ? s.from : undefined" />

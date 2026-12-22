@@ -1,6 +1,6 @@
 import type { LogEntry } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { activeSpans, armedSpans, containsTime, dayBounds, dayMarks, hourMarks, inspectionTime, mergeSpans, panelMoment } from '~/utils/dayTimeline'
+import { activeSpans, armedSpans, containsTime, dayBounds, dayMarks, hourMarks, inspectionTime, lastReading, mergeSpans, panelMoment } from '~/utils/dayTimeline'
 import { alarmEntities, zoneEntity } from '~/utils/homeAssistant'
 
 const LONDON = 'Europe/London'
@@ -218,6 +218,29 @@ it('ignores invalid and future log entries without inventing a previous state', 
   expect(dayMarks([
     { ...invalid, group: 1 },
   ], LONDON, bounds)).toEqual([])
+})
+
+it('lands on a shared reading when the two requests finish milliseconds apart in either order', () => {
+  const noon = at('12:00:00')
+  for (const delta of [-999, -25, 0, 7, 220, 999]) {
+    const end = lastReading(noon, noon + delta)
+    expect(end).toBe(Math.min(noon, noon + delta))
+    expect(inspectionTime(end, bounds, noon)).not.toBeNull()
+    expect(inspectionTime(end, bounds, noon + delta)).not.toBeNull()
+  }
+})
+
+it('keeps a new reading accessible when the other source is older', () => {
+  const noon = at('12:00:00')
+  for (const older of [
+    noon - 1000,
+    at('11:45:00'),
+  ]) {
+    expect(lastReading(older, noon)).toBe(noon)
+    expect(lastReading(noon, older)).toBe(noon)
+    expect(inspectionTime(noon, bounds, older)).toBeNull()
+  }
+  expect(lastReading(bounds.to, bounds.to)).toBe(bounds.to)
 })
 
 it('reads the final instant of a day or incomplete interval but never a future state', () => {

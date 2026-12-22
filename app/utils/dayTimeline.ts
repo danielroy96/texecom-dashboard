@@ -176,6 +176,17 @@ export function activeSpans(states: HistoryState[], bounds: Bounds, now: number)
   return { on, unknown }
 }
 
+/**
+ * The two reads finish independently. For End, use the earlier cutoff when
+ * they're less than one displayed second apart. A genuinely older source
+ * mustn't hold back the newer one or have its state extended past its read.
+ */
+export function lastReading(panelEnd: number, zoneEnd: number) {
+  return Math.abs(panelEnd - zoneEnd) < 1000
+    ? Math.min(panelEnd, zoneEnd)
+    : Math.max(panelEnd, zoneEnd)
+}
+
 /** Read the last recorded instant at the right edge of a half-open interval. */
 export function inspectionTime(at: number, bounds: Bounds, until: number) {
   const end = Math.min(bounds.to, until)
