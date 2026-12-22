@@ -28,12 +28,17 @@ const zoneLinks = computed(() => Object.entries(state.value?.zones ?? {}).flatMa
   const status = zoneLiveBadge(z)
   if (status.color === 'success')
     return []
-  const name = z.name || `Zone ${n}`
+  const number = `Zone ${n}`
+  const name = z.name || number
+  const detail = name === number
+    ? status.label
+    : `${number} · ${status.label}`
   return [
     {
       name,
+      detail,
       status: status.label,
-      label: `${name} · ${status.label}`,
+      label: `${name} · ${detail}`,
       target: `zone-${n}`,
     },
   ]
@@ -136,10 +141,13 @@ const alertsCard = useTemplateRef('alertsCard')
               v-if="zoneLinks.length === 1"
               size="sm" color="neutral" variant="ghost"
               class="-me-2 min-w-0" trailing-icon="i-lucide-arrow-down"
-              :aria-label="zoneLinks[0]!.label" @click="showZone"
+              @click="showZone"
             >
-              <span class="truncate">{{ zoneLinks[0]!.name }}</span>
-              <span class="shrink-0">· {{ zoneLinks[0]!.status }}</span>
+              <span class="flex min-w-0 flex-col items-end @md/panel:flex-row @md/panel:items-center @md/panel:gap-1.5">
+                <span class="max-w-full truncate">{{ zoneLinks[0]!.name }}</span>
+                <span class="font-normal whitespace-nowrap text-muted @md/panel:hidden">{{ zoneLinks[0]!.detail }}</span>
+                <span class="hidden shrink-0 @md/panel:inline">· {{ zoneLinks[0]!.status }}</span>
+              </span>
             </UButton>
             <JumpMenu v-else-if="zoneLinks.length" :links="zoneLinks" align="end">
               <UButton

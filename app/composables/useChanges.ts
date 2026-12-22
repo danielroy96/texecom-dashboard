@@ -1,7 +1,9 @@
 import type { FieldValue, Item, Resource, Values } from '~/utils/types'
-import { ApiError, explainError } from '~/utils/errors'
+import { packDrafts, unpackDrafts } from '~/utils/draftStorage'
+import { ApiError, errorCode, explainError } from '~/utils/errors'
 import { applies, sameValue } from '~/utils/format'
 import { panelTextError, twoLineMessage } from '~/utils/panelText'
+import { outputChoice } from '~/utils/settingPreview'
 
 // Edits are staged, not sent: every change across the app collects here, the header shows how
 // many, and "Review and send" shows them side by side before anything reaches the panel. Each
@@ -32,7 +34,7 @@ export interface SendResult {
 }
 
 const sending = ref(false)
-const progress = ref<Record<string, 'Waiting' | 'Sending' | 'Saved' | 'Failed'>>({})
+const progress = ref<Record<string, 'Waiting' | 'Sending' | 'Saved' | 'Failed' | 'Not sent'>>({})
 const changes = ref<Change[]>([])
 
 // Bumped after a send saves anything, so pages showing settings read them again.
@@ -42,22 +44,44 @@ const savedAt = ref(0)
 // closes; they hold settings, never codes). Closing the tab or leaving the app with changes
 // unsent asks first. Signing out discards them.
 const STORE = 'texecom-dashboard-changes'
+const volatileDrafts = ref(false)
 let kept = false
+function removeSaved() {
+  try {
+    sessionStorage.removeItem(STORE)
+  }
+  catch {
+    // The browser may deny access to session storage altogether.
+  }
+}
 function keep() {
   if (kept || !import.meta.client)
     return
   kept = true
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORE) ?? '[]')
-    if (Array.isArray(saved))
-      changes.value = saved
+    const saved = sessionStorage.getItem(STORE)
+    if (saved)
+      changes.value = unpackDrafts(saved)
   }
   catch {
-    sessionStorage.removeItem(STORE)
+    removeSaved()
   }
-  watch(changes, c => c.length
-    ? sessionStorage.setItem(STORE, JSON.stringify(c))
-    : sessionStorage.removeItem(STORE), { deep: true })
+  watch(() => changes.value.length
+    ? packDrafts(changes.value)
+    : '', (saved) => {
+    try {
+      if (saved)
+        sessionStorage.setItem(STORE, saved)
+      else
+        removeSaved()
+      volatileDrafts.value = false
+    }
+    catch {
+      // A full store must not bring an older set of edits back on reload.
+      removeSaved()
+      volatileDrafts.value = true
+    }
+  })
   window.addEventListener('beforeunload', (e) => {
     if (changes.value.length)
       e.preventDefault()
@@ -72,6 +96,58 @@ export function conflicts(c: Change) {
   return Object.keys(c.before).filter(k => c.observed && k in c.observed && !sameValue(c.observed[k], c.before[k]))
 }
 
+// Conditional settings can become invalid even when their own bytes haven't
+// changed. Output types also share a number whose meaning depends on the group.
+function dependencies(resource: Resource, values: Values) {
+  const result: Values = {}
+  for (const field of resource.fields) {
+    const condition = field.when ?? field.exclude_when
+    if (condition && condition.field in values)
+      result[condition.field] = values[condition.field]!
+    if (resource.key === 'outputs' && field.when?.field === 'group' && field.kind === 'enum' && field.key in values)
+      result[field.key] = values[field.key]!
+  }
+  return result
+}
+
+export function missingOutputType(c: Change) {
+  const values = {
+    ...c.dependencies,
+    ...c.after,
+  }
+  const choice = outputChoice(c.resource, values)
+  if (choice?.field.writable && !choice.option && ('group' in c.after || choice.field.key in c.after))
+    return choice.field
+}
+
+function observe(change: Change, values: Values) {
+  const next = dependencies(change.resource, values)
+  if (Object.keys(next).some(k => !sameValue(next[k], change.dependencies?.[k])))
+    change.dependencies = next
+
+  const keys = Object.keys(change.before)
+  if (!keys.some(k => !sameValue(change.before[k], values[k]))) {
+    if (change.observed) {
+      change.observed = undefined
+      change.failure = undefined
+    }
+    return
+  }
+  if (keys.some(k => !sameValue(change.observed?.[k], values[k])))
+    change.observed = Object.fromEntries(keys.map(k => [k, values[k]!]))
+  // A fresh read can confirm a write whose reply never reached the dashboard.
+  if (keys.every(k => sameValue(change.after[k], values[k])))
+    change.failure = undefined
+}
+
+/** Already at the requested value, for example after a lost reply. */
+export function onPanel(change: Change, field: string) {
+  const keys = wholeHoliday(change)
+    ? Object.keys(change.after)
+    : [field]
+  return keys.every(k => sameValue(change.after[k], change.observed?.[k]))
+}
+
 /**
  * A read of the panel's own values (not a stale cached one): a staged change whose item now holds
  * something else than when the edit started is marked, as a refused send marks it, so Review
@@ -84,9 +160,8 @@ export function notePanelValues(resource: string, items: Item[]) {
     if (change.resource.key !== resource)
       continue
     const item = items.find(i => i.number === change.number)
-    if (!item || !Object.keys(change.before).some(k => !sameValue(item.values[k], change.before[k])))
-      continue
-    change.observed = Object.fromEntries(Object.keys(change.before).map(k => [k, item.values[k]!]))
+    if (item)
+      observe(change, item.values)
   }
 }
 
@@ -115,6 +190,59 @@ export function inactiveKeys(c: Change) {
   }).map(f => f.key)
 }
 
+/** Keep the reasons shown in Review in step with the checks that block a send. */
+export function reviewIssue(change: Change) {
+  const keys = conflicts(change)
+  const inactive = inactiveKeys(change)
+  const invalid = textIssues(change)
+  const missing = missingOutputType(change)
+  if (!keys.length && !inactive.length && !invalid.length && !missing)
+    return
+  return {
+    change,
+    fields: change.resource.fields.filter(f => keys.includes(f.key)).slice(0, wholeHoliday(change)
+      ? 1
+      : undefined),
+    inactive,
+    invalid,
+    missing,
+  }
+}
+
+function recordFailure(change: Change, err: unknown) {
+  const { status, data } = err instanceof ApiError
+    ? err
+    : { status: 0, data: {} as Record<string, unknown> }
+  const current = data.current as Item | undefined
+  if (status === 409 && current?.values) {
+    observe(change, current.values)
+    change.failure = undefined
+    return { message: 'Review the current panel values.', pause: false }
+  }
+
+  const code = errorCode(err)
+  const pause = !status || status >= 500 || [401, 403, 408, 423, 429].includes(status)
+    || code === 'busy' || code === 'snapshot_due' || code === 'not_unset'
+  const written = Array.isArray(data.written)
+    ? data.written.filter((k): k is string => typeof k === 'string' && k in change.after)
+    : []
+  if (written.length) {
+    // The service verified these addresses before a later write or read failed.
+    // Keep them visible for review, but never resend them as unconfirmed edits.
+    const observed = { ...change.before }
+    for (const k of written)
+      observed[k] = change.after[k]!
+    change.observed = observed
+    change.failure = 'The service confirmed part of this item before the request failed. Check the panel values before sending again.'
+  }
+  else {
+    change.failure = status === 423
+      ? 'Sending stopped. Every area must be disarmed before settings can change.'
+      : explainError(err)
+  }
+  return { message: change.failure, pause }
+}
+
 export function useChanges() {
   const { api } = useApi()
   keep()
@@ -127,13 +255,33 @@ export function useChanges() {
     return changes.value.find(c => keyOf(c.resource.key, c.number) === keyOf(resource, number))
   }
 
-  /** Stage a field's new value; staging the original value again drops it. */
-  function stage(resource: Resource, item: Item, title: string, field: string, value: FieldValue) {
+  function discardField(change: Change, field: string) {
+    if (sending.value)
+      return
+    if (wholeHoliday(change)) {
+      discard(change)
+      return
+    }
+    delete change.after[field]
+    delete change.before[field]
+    if (change.observed)
+      delete change.observed[field]
+    if (!conflicts(change).length)
+      change.failure = undefined
+    if (!Object.keys(change.after).length)
+      discard(change)
+  }
+
+  /** Undoing a bulk edit can restore a prior draft with its original expectation. */
+  function stage(resource: Resource, item: Item, title: string, field: string, value: FieldValue, prior?: FieldValue) {
     if (sending.value)
       return
     let change = find(resource.key, item.number)
-    if (!change && sameValue(item.values[field], value))
+    if (sameValue(prior ?? item.values[field], value)) {
+      if (change)
+        discardField(change, field)
       return
+    }
     if (!change) {
       change = {
         resource,
@@ -144,25 +292,15 @@ export function useChanges() {
       }
       changes.value.push(change)
     }
-    change.dependencies = Object.fromEntries(resource.fields.flatMap((f) => {
-      const condition = f.when ?? f.exclude_when
-      return condition
-        ? [
-            [condition.field, item.values[condition.field]!],
-          ]
-        : []
-    }))
+    change.dependencies = dependencies(resource, item.values)
     change.failure = undefined
-    if (sameValue(item.values[field], value)) {
-      delete change.after[field]
-      delete change.before[field]
+    if (prior !== undefined) {
+      change.before[field] = prior
+      if (!sameValue(prior, item.values[field]))
+        change.observed = { ...change.observed, [field]: item.values[field]! }
     }
-    else {
-      change.before[field] ??= item.values[field]!
-      change.after[field] = value
-    }
-    if (!Object.keys(change.after).length)
-      changes.value = changes.value.filter(c => c !== change)
+    change.before[field] ??= item.values[field]!
+    change.after[field] = value
   }
 
   // A holiday is a single packed value. Compare all three parts on send,
@@ -218,7 +356,7 @@ export function useChanges() {
     if (!change.observed || sending.value)
       return
     if (wholeHoliday(change)) {
-      if (!keepMine || Object.keys(change.after).every(k => sameValue(change.after[k], change.observed?.[k])))
+      if (!keepMine || onPanel(change, key))
         discard(change)
       else
         change.before = change.observed
@@ -251,7 +389,16 @@ export function useChanges() {
       : []
   }
 
-  const blocked = computed(() => changes.value.some(c => conflicts(c).length || inactiveKeys(c).length || textIssues(c).length))
+  const issues = computed(() => {
+    const result = new Map<string, NonNullable<ReturnType<typeof reviewIssue>>>()
+    for (const change of changes.value) {
+      const issue = reviewIssue(change)
+      if (issue)
+        result.set(keyOf(change.resource.key, change.number), issue)
+    }
+    return result
+  })
+  const blocked = computed(() => !!issues.value.size)
 
   /** Whether a staged change touches a risky field: sending it needs confirmRisk. */
   const risky = computed(() => changes.value.some(c => Object.keys(c.after)
@@ -261,7 +408,7 @@ export function useChanges() {
    * Send every staged change. Those that succeed are dropped; the rest stay, with why.
    * confirmRisk accepts the risk of any risky setting among them (the service refuses otherwise).
    */
-  async function send(confirmRisk = false): Promise<SendResult[]> {
+  async function send(confirmRisk = false, canContinue = () => true): Promise<SendResult[]> {
     if (sending.value || !changes.value.length || (risky.value && !confirmRisk) || blocked.value)
       return []
     const results: SendResult[] = []
@@ -274,37 +421,29 @@ export function useChanges() {
     progress.value = Object.fromEntries(queue.map(q => [q.key, 'Waiting']))
     try {
       for (const { change, key, body } of queue) {
-        if (!changes.value.includes(change))
-          break // signed out
+        if (!changes.value.includes(change) || !canContinue())
+          break // signed out, offline or an area is no longer disarmed
         progress.value[key] = 'Sending'
         try {
-          await api(`config/${key}`, { method: 'PATCH', body })
+          await api(`config/${key}`, { method: 'PATCH', body, retry: 0 })
           progress.value[key] = 'Saved'
           results.push({ change, ok: true, message: 'Saved' })
           changes.value = changes.value.filter(c => c !== change)
         }
         catch (err) {
           progress.value[key] = 'Failed'
-          const status = err instanceof ApiError
-            ? err.status
-            : 0
-          if (err instanceof ApiError && status === 409) {
-            const item = err.data.current as Item | undefined
-            if (item?.values) {
-              change.observed = Object.fromEntries(Object.keys(change.before).map(k => [k, item.values[k]!]))
-            }
-          }
-          const message = status === 409
-            ? 'The panel changed. Review the new values before sending again.'
-            : status === 423
-              ? 'The alarm is armed. Disarm it, then send again.'
-              : explainError(err)
-          change.failure = message
+          const { message, pause } = recordFailure(change, err)
           results.push({ change, ok: false, message })
+          if (pause)
+            break
         }
       }
     }
     finally {
+      for (const { key } of queue) {
+        if (progress.value[key] === 'Waiting')
+          progress.value[key] = 'Not sent'
+      }
       sending.value = false
       if (results.some(r => r.ok || r.change.observed))
         savedAt.value = Date.now()
@@ -314,10 +453,12 @@ export function useChanges() {
 
   return {
     changes,
+    volatileDrafts,
     sending,
     progress,
     effective,
     blocked,
+    issues,
     resolveConflict,
     count,
     risky,
@@ -325,6 +466,7 @@ export function useChanges() {
     stageHoliday,
     current,
     discard,
+    discardField,
     clearOnSignOut: () => { changes.value = [] },
     send,
     find,

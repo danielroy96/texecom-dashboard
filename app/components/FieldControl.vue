@@ -202,7 +202,7 @@ const hint = computed(() => {
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
         {{ field.label }}
         <UBadge v-if="savedSummary" color="neutral" variant="subtle" label="On panel" />
-        <UBadge v-if="mixed" color="neutral" variant="subtle" label="Mixed values" />
+        <UBadge v-if="mixed && (volumeLevels || field.unit === 'hhmm')" color="neutral" variant="subtle" label="Mixed values" />
         <UBadge v-if="changed" color="warning" variant="subtle" size="sm" label="Changed" />
         <UTooltip v-if="showStatus && field.status === 'inferred'" text="Where this lives in the panel's memory hasn't been checked yet, so it's read-only">
           <UBadge color="neutral" variant="subtle" size="sm" icon="i-lucide-circle-help" label="Unconfirmed" />

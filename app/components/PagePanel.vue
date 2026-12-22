@@ -61,7 +61,7 @@ const lastKnown = computed(() => {
 </script>
 
 <template>
-  <UDashboardPanel :id="id" role="main" :aria-label="title" class="@container/panel">
+  <UDashboardPanel :id="id" role="main" tabindex="-1" :aria-label="title" class="@container/panel">
     <template #header>
       <UBanner
         v-if="connectionNotice"
@@ -135,6 +135,7 @@ const lastKnown = computed(() => {
           </template>
           <UButton
             v-if="count"
+            id="review-trigger"
             color="warning"
             variant="subtle"
             icon="i-lucide-git-compare"

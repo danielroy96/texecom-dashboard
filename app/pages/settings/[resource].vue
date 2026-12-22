@@ -20,7 +20,8 @@ const UBadge = resolveComponent('UBadge')
 const UButton = resolveComponent('UButton')
 const UCheckbox = resolveComponent('UCheckbox')
 const UIcon = resolveComponent('UIcon')
-const { current, find, effective } = useChanges()
+const { current, find, effective, count } = useChanges()
+const reviewing = useReviewing()
 
 const resource = computed<Resource | undefined>(() => schema.value?.resources.find(r => r.key === route.params.resource))
 const view = computed(() => viewFor(String(route.params.resource)))
@@ -54,13 +55,20 @@ const single = computed(() => resource.value?.count === 1)
 const table = useTemplateRef('table')
 const rowSelection = ref<Record<string, boolean>>({})
 const ticked = computed(() => Object.keys(rowSelection.value).filter(k => rowSelection.value[k]).map(Number))
-const hiddenSelections = computed(() => {
+const hiddenSelections = computed((): Set<number> => {
   const visible = table.value?.tableApi.getFilteredSelectedRowModel().flatRows ?? []
   const numbers = new Set(visible.filter(row => !row.getIsGrouped()).map(row => row.original.number))
   return new Set(ticked.value.filter(n => !numbers.has(n)))
 })
 const tickedItems = computed(() => items.value.filter(i => ticked.value.includes(i.number)))
 const bulkOpen = ref(false)
+function deselectHidden() {
+  rowSelection.value = Object.fromEntries(ticked.value.filter(n => !hiddenSelections.value.has(n)).map(n => [n, true]))
+}
+function reviewBulk() {
+  bulkOpen.value = false
+  reviewing.value = true
+}
 
 const canEdit = computed(() => resource.value?.key !== 'holidays' && !!resource.value?.fields.some(f => f.writable && f.kind !== 'text' && f.kind !== 'secret'))
 // "Add a user": the first one not in use, opened for editing.
@@ -325,6 +333,7 @@ watch(items, (list) => {
 })
 watch(() => resource.value?.key, () => {
   selected.value = null
+  bulkOpen.value = false
   listOrder.value = 'section'
   changedOnly.value = false
   rowSelection.value = {}
@@ -690,11 +699,13 @@ const columns = computed<TableColumn<Item>[]>(() => {
           {
             id: 'select',
             header: ({ table }: { table: any }) => h(UCheckbox, {
-              'modelValue': table.getIsSomeRowsSelected()
+              // TanStack's getIsSomeRowsSelected counts hidden selections too.
+              'modelValue': table.getIsAllRowsSelected() || (table.getFilteredSelectedRowModel().flatRows.length
                 ? 'indeterminate'
-                : table.getIsAllRowsSelected(),
+                : false),
+              'disabled': !table.getFilteredRowModel().flatRows.length,
               'ui': checkboxUI,
-              'aria-label': 'Choose all',
+              'aria-label': 'Choose all visible rows',
               'onUpdate:modelValue': (v: boolean | 'indeterminate') => table.toggleAllRowsSelected(!!v),
             }),
             cell: ({ row }: { row: any }) => row.getIsGrouped()
@@ -954,8 +965,9 @@ const placeholder = computed(() => reports.value
     <template v-if="resource" #actions>
       <span v-if="readNote && !ticked.length" class="hidden text-xs text-muted whitespace-nowrap" :class="fullList ? '@min-[44rem]/panel:inline' : '@lg/panel:inline'" role="status">{{ readNote }}</span>
       <template v-if="ticked.length">
-        <UButton v-if="ticked.length > 1" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
-        <UButton color="neutral" variant="ghost" icon="i-lucide-x" label="Clear" @click="rowSelection = {}" />
+        <UButton v-if="ticked.length > 1" id="bulk-edit-trigger" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
+        <UBadge v-else color="neutral" variant="subtle" label="1 selected" role="status" />
+        <UButton color="neutral" variant="ghost" icon="i-lucide-x" label="Clear" aria-label="Clear selection" @click="rowSelection = {}" />
       </template>
       <UButton v-else-if="free && !showSetup && !findSetting" icon="i-lucide-plus" :aria-label="view.add" @click="selected = free">
         <span class="@md/panel:hidden">{{ resource.key === 'arcs' ? 'Set up' : 'Add' }}</span>
@@ -1053,6 +1065,13 @@ const placeholder = computed(() => reports.value
       <TimerWeek v-if="drawing === 'control_timers'" :items="items" :assignment="assignment" @select="openItem" />
       <HolidayCalendar v-else-if="drawing === 'holidays'" :items="items" @select="openItem" />
       <UCard v-if="!single && !showSetup" :ui="listTableCardUI">
+        <div v-if="hiddenSelections.size" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-default bg-warning/5 px-3 py-2 text-sm">
+          <span role="status" class="inline-flex items-center gap-2">
+            <UIcon name="i-lucide-list-filter" class="shrink-0 text-warning" />
+            <span>{{ hiddenSelections.size }} of {{ ticked.length }} hidden<span class="hidden @xs/panel:inline"> by filters</span></span>
+          </span>
+          <UButton color="neutral" variant="outline" size="sm" label="Deselect hidden" @click="deselectHidden" />
+        </div>
         <div v-if="grouped" class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-3 short:py-1.5">
           <USelectMenu
             v-model="bank" :items="bankItems" value-key="value" :aria-label="`Output bank · ${bankLabelText}`"
@@ -1187,11 +1206,17 @@ const placeholder = computed(() => reports.value
       <USlideover
         v-model:open="bulkOpen"
         :title="`Edit ${tickedItems.length} ${noun}`"
-        :description="resource.key === 'users' ? 'Changes are staged for all selected users. Change codes individually.' : 'Changes are staged for all selected items until you review and send them.'"
+        :description="resource.key === 'users' ? 'Edit shared settings here. Change codes individually.' : 'Edits apply to all selected items. Review before sending.'"
         :ui="{ content: 'sm:max-w-xl' }"
       >
         <template #body>
           <BulkEditor v-if="bulkOpen" :resource="resource" :items="tickedItems" :hidden="hiddenSelections" />
+        </template>
+        <template #footer>
+          <div class="flex w-full flex-wrap items-center justify-end gap-2">
+            <UButton color="neutral" variant="outline" label="Done" @click="bulkOpen = false" />
+            <UButton v-if="count" icon="i-lucide-git-compare" :label="`Review all (${count})`" @click="reviewBulk" />
+          </div>
         </template>
       </USlideover>
 

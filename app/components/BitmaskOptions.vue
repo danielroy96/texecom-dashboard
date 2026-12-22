@@ -7,7 +7,7 @@ const props = defineProps<{
   field: Field
   value?: FieldValue
   areaOptions?: boolean
-  flag?: (bit: number) => boolean | 'indeterminate'
+  bulk?: { total: number, count: (bit: number) => number }
 }>()
 const emit = defineEmits<{
   change: [bits: number[]]
@@ -19,6 +19,7 @@ const items = computed(() => props.field.options?.map(o => ({
   label: linked.optionLabel(props.field, o),
   value: String(o.value),
   description: props.field.option_help?.[String(o.value)],
+  count: props.bulk?.count(o.value),
 })) ?? [])
 const selected = computed(() => Array.isArray(props.value)
   ? props.value.map(String)
@@ -72,18 +73,22 @@ const groupUI = computed(() => {
 </script>
 
 <template>
-  <div v-if="flag" :class="explained ? cardLayout : layout">
+  <div v-if="bulk" :class="explained ? cardLayout : layout">
     <UCheckbox
       v-for="o in items"
       :key="o.value"
       :variant="explained ? 'card' : 'list'"
-      :model-value="flag(Number(o.value))"
-      :label="o.label"
+      :model-value="o.count === bulk.total || (o.count ? 'indeterminate' : false)"
       :description="o.description"
       :class="explained ? 'px-3 py-2' : ''"
       :ui="optionUI"
       @update:model-value="v => emit('toggle', Number(o.value), v === true)"
-    />
+    >
+      <template #label>
+        {{ o.label }}
+        <span v-if="o.count && o.count < bulk.total" class="ms-1 text-xs font-normal whitespace-nowrap text-muted">{{ o.count }} of {{ bulk.total }}</span>
+      </template>
+    </UCheckbox>
   </div>
   <UCheckboxGroup
     v-else

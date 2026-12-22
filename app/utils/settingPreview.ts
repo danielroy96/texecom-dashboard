@@ -1,5 +1,14 @@
-import type { Preset, Resource, Values } from './types'
+import type { Field, FieldValue, Preset, Resource, Values } from './types'
 import { applies, formatValue, sameValue } from './format'
+import { messageReading, twoLineMessage } from './panelText'
+
+export function reviewValue(resource: string, field: Field | undefined, value: FieldValue | undefined) {
+  if (!field)
+    return String(value)
+  return twoLineMessage(resource, field)
+    ? messageReading(value)
+    : formatValue(field, value)
+}
 
 export function matchingPreset(presets: Preset[], values: Values) {
   return presets.find(p => Object.entries(p.values).every(([k, v]) => sameValue(values[k], v)))?.name

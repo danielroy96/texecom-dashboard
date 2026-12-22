@@ -508,9 +508,9 @@ async function disarm(code: string) {
 </script>
 
 <template>
-  <UCard :ui="{ header: 'py-3.5', body: 'p-4 sm:p-4' }">
+  <UCard :ui="{ header: 'py-1.5', body: 'p-4 sm:p-4' }">
     <template #header>
-      <div class="flex min-h-7 items-center justify-between gap-3">
+      <div class="flex min-h-11 items-center justify-between gap-3">
         <CardTitle :icon="viewFor('areas').icon" class="shrink-0">
           Areas
         </CardTitle>

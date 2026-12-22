@@ -4,7 +4,8 @@ import { useMediaQuery } from '@vueuse/core'
 
 const auth = useAuth()
 const panel = usePanel()
-const { clearOnSignOut, count, savedAt } = useChanges()
+const { clearOnSignOut, count, savedAt, volatileDrafts } = useChanges()
+const toast = useToast()
 const fitted = useFitted()
 const config = useConfig()
 const reviewing = useReviewing()
@@ -46,6 +47,17 @@ panel.onConfigRead(config.changed)
 // After a send, every settings read is out of date: pages showing one read again now.
 watch(savedAt, () => {
   void config.invalidate()
+})
+
+watch(volatileDrafts, (unavailable) => {
+  if (unavailable) {
+    toast.add({
+      title: 'This browser couldn’t store your changes',
+      description: 'You can still review and send them. Reloading or closing this tab will lose them.',
+      icon: 'i-lucide-triangle-alert',
+      color: 'warning',
+    })
+  }
 })
 
 // What needs someone now, for the Overview's badge: areas in alarm, and the panel's faults and
