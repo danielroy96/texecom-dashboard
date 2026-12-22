@@ -610,6 +610,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
       <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
       <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" :title="items.length ? 'Couldn\'t read the panel again: showing the last read' : 'Couldn\'t read the panel'" :description="error" />
 
+      <CommunicationsLinks v-if="resource.key === 'comms' && !findSetting" />
       <UCard v-if="single" class="max-w-3xl">
         <div v-if="!items[0]">
           <div v-if="loading" class="space-y-6">
@@ -622,6 +623,7 @@ const searchLabel = computed(() => resource.value?.key === 'arcs'
             variant="naked"
           />
         </div>
+        <CommunicationsEditor v-else-if="resource.key === 'comms'" :resource="resource" :item="items[0]" :filter="findSetting" />
         <ItemEditor v-else :resource="resource" :item="items[0]" :filter="findSetting" @clear="clearFind" />
       </UCard>
 

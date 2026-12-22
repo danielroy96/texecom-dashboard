@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import type { Item, Resource } from '~/utils/types'
-import { useQuery } from '@pinia/colada'
+import type { Resource } from '~/utils/types'
 
 // One topic (TOPICS): the matching sections of the panel-wide lists (System timers, config and
 // options) on one page, so a setting is found by what it does, not by its menu number. Edits
@@ -8,7 +7,6 @@ import { useQuery } from '@pinia/colada'
 
 const route = useRoute()
 const { schema } = usePanel()
-const config = useConfig()
 const { find } = useChanges()
 
 const topic = computed(() => TOPICS[String(route.params.topic)])
@@ -31,53 +29,42 @@ const shownParts = computed(() => {
     return resource.fields.some(f => sections.includes(f.section ?? '')
       && (!onlyChanged.value || (draft && f.key in draft.after))
       && (exact
-        ? f.key === exact
+        ? f.key === exact && f.label === filter.value
         : matches(f, filter.value)))
   })
 })
-// Each list's one item, from the shared reads (useConfig): the last read shows at once, and is
-// read again behind it when it's old.
-const keys = computed(() => parts.value.map(p => p.resource.key))
-const { data, isLoading, error: readError, refetch } = useQuery(() => ({
-  key: [
-    CONFIG_KEY,
-    'topic',
-    String(route.params.topic),
-    ...keys.value,
-  ],
-  query: async () => {
-    const read = await Promise.all(keys.value.map(async k => [k, (await config.items(k))[0]] as const))
-    return Object.fromEntries(read.filter(([, i]) => !!i)) as Record<string, Item>
-  },
-  enabled: keys.value.length > 0,
+// Use the same reactive entries as the full lists. A failed fresh read
+// must not be replaced with a successful cached response, or hide the
+// other two lists. Subscribe once in setup, enabling only this topic's lists.
+const lists = new Set(Object.values(TOPICS).flatMap(t => t.parts.map(p => p.resource)))
+const reads = Object.fromEntries(Array.from(lists, key => [
+  key,
+  useConfigItems(() => parts.value.some(p => p.resource.key === key)
+    ? key
+    : undefined),
+] as const))
+const active = computed(() => parts.value.map(p => reads[p.resource.key]!))
+const loading = computed(() => active.value.some(r => r.isLoading.value))
+const cards = computed(() => shownParts.value.map((part) => {
+  const read = reads[part.resource.key]!
+  return {
+    ...part,
+    item: read.items.value[0],
+    loading: read.isLoading.value,
+    error: read.error.value,
+  }
 }))
-const items = computed(() => data.value ?? {})
-const readingAgain = ref(false)
-const loading = computed(() => isLoading.value || readingAgain.value)
 async function readAgain() {
-  readingAgain.value = true
-  try {
-    await Promise.all(keys.value.map(k => config.readAgain(k)))
-  }
-  catch {
-    // the failure shows below, from the read that follows
-  }
-  finally {
-    readingAgain.value = false
-  }
-  await refetch()
+  await Promise.all(active.value.map(r => r.readAgain()))
 }
 
-const panelBusy = usePanelBusy(() => refetch())
-watch(readError, (err) => {
-  if (!err)
-    panelBusy.clear()
-  else
+const panelBusy = usePanelBusy(readAgain)
+watch(() => active.value.map(r => r.error.value).find(err => errorCode(err) === 'udl_busy'), (err) => {
+  if (err)
     panelBusy.handle(err)
-})
-const error = computed(() => readError.value && !panelBusy.busy.value
-  ? readError.value.message
-  : null)
+  else
+    panelBusy.clear()
+}, { immediate: true })
 </script>
 
 <template>
@@ -99,8 +86,8 @@ const error = computed(() => readError.value && !panelBusy.busy.value
     <UEmpty v-if="!topic" icon="i-lucide-settings" title="No such setting" />
     <UEmpty v-else-if="!schema" loading icon="i-lucide-settings" title="Loading…" />
     <template v-else>
+      <CommunicationsLinks v-if="route.params.topic === 'reporting' && !filter && !onlyChanged" />
       <PanelBusyAlert v-if="panelBusy.busy.value" :seconds-left="panelBusy.secondsLeft.value" />
-      <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn't read the panel" :description="error" />
 
       <UEmpty
         v-if="(filter || onlyChanged) && !shownParts.length"
@@ -109,7 +96,7 @@ const error = computed(() => readError.value && !panelBusy.busy.value
         :actions="[{ label: 'Show every setting', icon: 'i-lucide-eye', color: 'neutral', variant: 'outline', onClick: () => { filter = ''; onlyChanged = false } }]"
       />
 
-      <UCard v-for="part in shownParts" :key="part.resource.key" class="max-w-3xl">
+      <UCard v-for="part in cards" :key="part.resource.key" class="max-w-3xl">
         <template #header>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <CardTitle :icon="viewFor(part.resource.key).icon">
@@ -117,12 +104,19 @@ const error = computed(() => readError.value && !panelBusy.busy.value
             </CardTitle>
             <UButton
               :to="`/settings/${part.resource.key}`" size="sm" variant="ghost" color="neutral"
-              class="-me-2" label="View all" :aria-label="`View all ${resourceLabel(part.resource)}`" trailing-icon="i-lucide-arrow-right"
+              label="View all" :aria-label="`View all ${resourceLabel(part.resource)}`" trailing-icon="i-lucide-arrow-right"
             />
           </div>
         </template>
-        <div v-if="!items[part.resource.key]">
-          <div v-if="loading" class="space-y-6">
+        <UAlert
+          v-if="part.error && errorCode(part.error) !== 'udl_busy'" color="error" variant="subtle"
+          icon="i-lucide-circle-x" :class="{ 'mb-4': part.item }"
+          :title="`Couldn't read ${resourceLabel(part.resource)}${part.item ? ' · Showing the last read' : ''}`"
+          :description="explainError(part.error)"
+          :actions="[{ label: 'Try again', variant: 'outline', loading: part.loading, onClick: () => reads[part.resource.key]!.readAgain() }]"
+        />
+        <div v-if="!part.item && (!part.error || errorCode(part.error) === 'udl_busy')">
+          <div v-if="part.loading" class="space-y-6">
             <USkeleton v-for="n in 3" :key="n" class="h-16" />
           </div>
           <UEmpty
@@ -132,7 +126,7 @@ const error = computed(() => readError.value && !panelBusy.busy.value
             variant="naked"
           />
         </div>
-        <ItemEditor v-else :resource="part.resource" :item="items[part.resource.key]!" :filter="filter" :only="part.sections" :only-changed="onlyChanged" />
+        <ItemEditor v-if="part.item" :resource="part.resource" :item="part.item" :filter="filter" :only="part.sections" :only-changed="onlyChanged" :hide-section="route.params.topic === 'reporting' && part.sections.length === 1" />
       </UCard>
     </template>
   </PagePanel>

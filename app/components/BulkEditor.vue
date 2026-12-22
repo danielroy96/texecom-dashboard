@@ -39,7 +39,7 @@ function undo() {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="@container/editor space-y-6">
     <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2">
       <UCollapsible
         :default-open="items.length <= 4"

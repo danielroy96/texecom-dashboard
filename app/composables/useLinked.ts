@@ -1,38 +1,22 @@
-import type { Field, FieldLink, FieldOption, FieldValue, Item } from '~/utils/types'
+import type { Field, FieldLink, FieldOption, FieldValue } from '~/utils/types'
 
 // Values of settings that other settings point at: the names behind an option (area A's text)
-// and the setting that decides whether one is used at all. Read once per resource and kept until
-// a send saves something; staged changes count, so a note follows an edit before it's sent.
-
-const cache = ref<Record<string, Item[]>>({})
-const asked = new Set<string>()
-
+// and the setting that decides whether one is used at all. Follow shared
+// reads, including Read again and panel changes, without a second cache.
 export function useLinked() {
   const config = useConfig()
   const { current, savedAt } = useChanges()
-
-  watch(savedAt, () => {
-    asked.clear()
-    cache.value = {}
-  })
-
-  function load(resource: string) {
-    if (asked.has(resource))
-      return
-    asked.add(resource)
-    config.items(resource)
-      .then(items => (cache.value = { ...cache.value, [resource]: items }))
-      .catch(() => (cache.value = { ...cache.value, [resource]: [] }))
-  }
+  const requested = new Map<string, number>()
 
   /** The linked setting's value (staged if changed), or undefined until it's been read. */
   function value(link: FieldLink): FieldValue | undefined {
-    const items = cache.value[link.resource]
-    if (!items) {
-      load(link.resource)
-      return undefined
+    // Ask once per resource after a send. Colada shares any pending read.
+    // A missing optional name must not prevent the field being edited.
+    if (requested.get(link.resource) !== savedAt.value) {
+      requested.set(link.resource, savedAt.value)
+      void config.items(link.resource).catch(() => {})
     }
-    const item = items.find(i => i.number === link.number)
+    const item = config.cachedItems(link.resource)?.find(i => i.number === link.number)
     return item
       ? current(link.resource, item, link.field)
       : undefined

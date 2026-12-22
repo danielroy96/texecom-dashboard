@@ -11,6 +11,7 @@ const props = defineProps<{
   /** Only these sections (a topic page's part of a panel-wide list). */
   only?: string[]
   onlyChanged?: boolean
+  hideSection?: boolean
 }>()
 const emit = defineEmits<{ clear: [] }>()
 const route = useRoute()
@@ -193,7 +194,7 @@ function applyPreset(name: string | undefined) {
         />
       </section>
       <section v-else :id="sectionID(block.group.name)" tabindex="-1" class="jump-target space-y-5">
-        <h3 v-if="block.group.name && (groups.length > 1 || only)" class="flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
+        <h3 v-if="!hideSection && block.group.name && (groups.length > 1 || only)" class="flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
           <slot name="section-title" :section="block.group.name">
             {{ block.group.name }}
           </slot>
@@ -209,7 +210,7 @@ function applyPreset(name: string | undefined) {
             :values="staged"
             :saved-summary="field.key === 'function' || (resource.key === 'users' && field.key === 'type')"
             :show-status="mixed"
-            :hide-ref="!!block.group.ref && (groups.length > 1 || !!only)"
+            :hide-ref="!hideSection && !!block.group.ref && (groups.length > 1 || !!only)"
             @change="v => stage(resource, item, title, field.key, v)"
           />
         </template>

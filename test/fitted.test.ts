@@ -5,10 +5,11 @@ import { computed, createApp, effectScope, nextTick, ref, shallowRef, toValue, w
 import { CONFIG_KEY, useConfig, useConfigItems } from '~/composables/useConfig'
 import { useDiagnosticQuery } from '~/composables/useDiagnosticQuery'
 import { useFitted } from '~/composables/useFitted'
+import { useLinked } from '~/composables/useLinked'
 import { networkDeviceInUse } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
 
-describe('sidebar settings visibility', () => {
+describe('shared panel settings', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   // Use real cache invalidation: a config event can cancel an outstanding
@@ -29,6 +30,10 @@ describe('sidebar settings visibility', () => {
       useDiagnosticQuery,
       useApi: () => ({ api }),
       usePanel: () => ({ schema }),
+      useChanges: () => ({
+        savedAt: ref(0),
+        current: (_: string, item: { values: Record<string, number> }, field: string) => item.values[field],
+      }),
       notePanelValues: vi.fn(),
     }
     for (const [key, value] of Object.entries(runtime))
@@ -40,6 +45,7 @@ describe('sidebar settings visibility', () => {
     const view = app.runWithContext(() => scope.run(() => ({
       fitted: useFitted(),
       config: useConfig(),
+      linked: useLinked(),
     }))!)
     const load = (...keys: string[]) => {
       schema.value = {
@@ -59,6 +65,29 @@ describe('sidebar settings visibility', () => {
       },
     }
   }
+
+  it('follows a new test call schedule after Read again and forgets it at sign-out', async ({ onTestFinished }) => {
+    const { linked, config, api, stop } = setup()
+    onTestFinished(stop)
+    const schedule = computed(() => linked.value({ resource: 'system_config', number: 1, field: 'test_call' }))
+    const read = (test_call: number) => ({
+      items: [
+        {
+          number: 1,
+          values: { test_call },
+        },
+      ],
+    })
+    api.mockResolvedValueOnce(read(0)).mockResolvedValueOnce(read(1))
+    expect(schedule.value).toBeUndefined()
+    await vi.waitFor(() => expect(schedule.value).toBe(0))
+    await config.readAgain('system_config')
+    expect(schedule.value).toBe(1)
+    expect(api).toHaveBeenCalledTimes(2)
+    config.clear()
+    expect(schedule.value).toBeUndefined()
+    expect(api).toHaveBeenCalledTimes(2)
+  })
 
   it('recovers when the panel finishes reading wireless during the initial request', async ({ onTestFinished }) => {
     const { fitted, config, api, load, stop } = setup()

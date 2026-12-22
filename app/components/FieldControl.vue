@@ -86,9 +86,9 @@ const unused = computed(() => {
     return null
   const place = settingPlace(res, other)
   return {
-    text: `Not used now: ${other.label}${other.ref
+    text: `Not used now. The panel uses “${formatValue(other, now)}” for ${other.label}${other.ref
       ? ` (${other.ref})`
-      : ''} is ${formatValue(other, now)}.`,
+      : ''}.`,
     link: { label: `Go to ${other.label}`, to: place.to },
   }
 })
@@ -183,12 +183,14 @@ const hint = computed(() => {
       />
     </template>
 
-    <p v-if="unused" class="col-span-full mb-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-      <UIcon name="i-lucide-info" class="size-3.5 shrink-0" />
-      {{ unused.text }}
-      <ULink v-if="unused.link" :to="unused.link.to" class="text-primary underline underline-offset-2">
-        {{ unused.link.label }}
-      </ULink>
+    <p v-if="unused" class="col-span-full mb-2 flex items-start gap-1.5 text-xs leading-relaxed text-muted">
+      <UIcon name="i-lucide-info" class="mt-0.5 size-3.5 shrink-0" />
+      <span>
+        {{ unused.text }}
+        <ULink v-if="unused.link" :to="unused.link.to" class="inline-block text-primary underline underline-offset-2">
+          {{ unused.link.label }}
+        </ULink>
+      </span>
     </p>
 
     <USwitch

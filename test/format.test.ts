@@ -1,6 +1,6 @@
 import type { Field, Resource, StateSnapshot } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, eventText, fieldLabel, formatDrift, formatTime, helpParts, jammingEvent, logResultCount, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneLiveBadge, zoneSettings } from '~/utils/format'
+import { areasInUse, areaSummary, bitsOn, commonTimes, csvCell, eventText, fieldLabel, formatDrift, formatTime, helpParts, jammingEvent, logResultCount, matches, matchingZones, namesFirst, NAV_GROUPS, notFittedNote, sameValue, sections, settingDescription, settingPlace, systemAlerts, TOPICS, VIEWS, zoneLiveBadge, zoneSettings } from '~/utils/format'
 
 describe('keypad event text', () => {
   it('distinguishes alarms from restorals and avoids repeating group words', () => {
@@ -350,6 +350,14 @@ describe('helpParts and settingPlace', () => {
     expect(fieldLabel(off)).toBe('Period B · Off at')
     expect(settingDescription('Control timers', on)).toBe('Control timers · Global options (5.3)')
   })
+  it('finds a communications setting by the meaning of a keypad option', () => {
+    const udl = {
+      ...field('UDL options', 'UDL options'),
+      option_help: { 1: 'A · Require user authorisation' },
+    }
+    expect(matches(udl, 'Authorisation')).toBe(true)
+    expect(matches(udl, 'Control timer')).toBe(false)
+  })
   it('links a setting the help names by number', () => {
     const parts = helpParts('Used unless System config option 5 is on, or System config 99.', resources)
     expect(parts.map(p => p.text)).toEqual(['Used unless ', 'System config option 5', ' is on, or System config 99.'])
@@ -393,6 +401,8 @@ describe('commonTimes', () => {
     max,
   }) as Field
   it('offers times around the one on the panel', () => {
+    expect(commonTimes(timer('h'), 0)).toEqual([1, 2, 4, 8, 12, 24])
+    expect(commonTimes(timer('h'), 24)).toEqual([4, 8, 12, 24, 48, 72])
     expect(commonTimes(timer('min'), 120)).toEqual([45, 60, 90, 120, 180, 240]) // supervision time
     expect(commonTimes(timer('min'), 15)).toEqual([3, 5, 10, 15, 20, 30]) // bell duration
     expect(commonTimes(timer('s'), 180)).toEqual([60, 90, 120, 180, 240, 300]) // menu time out

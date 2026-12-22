@@ -95,6 +95,7 @@ export const AREA_STATES: Record<string, { label: string, color: 'success' | 'wa
 }
 
 const COMMON_TIMES: Record<string, number[]> = {
+  h: [1, 2, 4, 8, 12, 24, 48, 72, 168],
   s: [
     5,
     10,
@@ -299,7 +300,7 @@ export const TOPICS: Record<string, Topic> = {
     label: 'Reporting',
     group: 'Communications',
     icon: 'i-lucide-phone-outgoing',
-    description: 'What the panel reports and when, panel-wide.',
+    description: 'Panel-wide reporting delays, test calls, alarm reporting and modem level.',
     parts: [
       {
         resource: 'system_timers',
@@ -546,7 +547,7 @@ export const VIEWS: Record<string, ResourceView> = {
   comms: {
     group: 'Communications',
     icon: 'i-lucide-phone',
-    description: 'How the panel reports to an alarm receiving centre or sends texts. Only used with a communicator fitted.',
+    description: 'Dialling, Wintex upload and download (UDL), communicator modules and COM ports.',
     columns: [],
     title: () => 'Communications',
   },
@@ -659,6 +660,7 @@ export function matches(field: Field, query: string) {
     field.help,
     field.section,
     ...(field.options?.map(o => o.label) ?? []),
+    ...Object.values(field.option_help ?? {}),
   ]
     .some(t => t?.toLowerCase().includes(q))
 }

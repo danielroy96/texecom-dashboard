@@ -19,7 +19,11 @@ const desktop = useMediaQuery('(min-width: 64rem)')
 onMounted(() => {
   void auth.start()
 })
-watch(() => auth.status.value, (s) => {
+watch(() => auth.status.value, (s, previous) => {
+  // At startup there is no previous session. The sidebar has already
+  // subscribed to its disabled queries and will enable them on sign-in.
+  if (s === 'checking' && previous === 'idle')
+    return
   if (s === 'ready') {
     void panel.start()
   }
@@ -208,7 +212,10 @@ const searchFields = computed(() => {
       searchOptions: f.options?.map(o => o.label).join(' · '),
       refText: f.ref,
       options: f.options?.map(o => o.label),
-      searchHelp: f.help,
+      searchHelp: [
+        f.help,
+        ...Object.values(f.option_help ?? {}),
+      ].filter(Boolean).join(' '),
     }
   }))
 })

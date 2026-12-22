@@ -19,8 +19,8 @@ export interface ConfigItems {
 type Api = ReturnType<typeof useApi>['api']
 
 /**
- * Every cached settings read starts with this key, for invalidating them all: a resource's
- * items are [CONFIG_KEY, 'items', resource]; a page built from several, [CONFIG_KEY, <page>, ...].
+ * Every cached settings read starts with this key, for invalidating them all.
+ * A resource's items are [CONFIG_KEY, 'items', resource], including on topic pages.
  */
 export const CONFIG_KEY = 'config'
 
@@ -92,11 +92,6 @@ export function useConfig() {
       : {
           key: [CONFIG_KEY],
         })
-    if (resource) {
-      void queryCache.invalidateQueries({
-        key: [CONFIG_KEY, 'topic'],
-      })
-    }
   }
 
   /** Forget every read: on sign-out, nothing of the panel stays in memory. */
@@ -109,6 +104,7 @@ export function useConfig() {
 
   return {
     items,
+    cachedItems: (resource: string) => queryCache.getQueryData<ConfigItems>([CONFIG_KEY, 'items', resource])?.items,
     readAgain,
     invalidate,
     changed,

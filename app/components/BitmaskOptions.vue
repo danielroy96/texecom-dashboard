@@ -30,14 +30,17 @@ const layout = computed(() => {
     return 'flex flex-wrap gap-x-4 gap-y-2'
   if (props.field.key.endsWith('_days'))
     return 'grid grid-cols-[repeat(3,1fr)_auto] gap-2'
-  return 'grid grid-cols-2 gap-x-3 gap-y-2'
+  return 'grid grid-cols-1 @min-[20rem]/editor:grid-cols-2 gap-x-3 gap-y-2'
 })
 
+const cardLayout = computed(() => ['udl_options', 'digi_options'].includes(props.field.key)
+  ? 'grid grid-cols-1 @min-[34rem]/editor:grid-cols-2 gap-2'
+  : 'flex flex-col gap-y-2')
 const optionUI = { wrapper: 'min-w-0 wrap-anywhere', description: 'mt-0.5 text-xs leading-relaxed' }
 </script>
 
 <template>
-  <div v-if="flag" :class="explained ? 'space-y-2' : layout">
+  <div v-if="flag" :class="explained ? cardLayout : layout">
     <UCheckbox
       v-for="o in items"
       :key="o.value"
@@ -57,7 +60,7 @@ const optionUI = { wrapper: 'min-w-0 wrap-anywhere', description: 'mt-0.5 text-x
     :items="items"
     :variant="explained ? 'card' : 'list'"
     :orientation="explained ? 'vertical' : 'horizontal'"
-    :ui="explained ? { ...optionUI, item: 'px-3 py-2', fieldset: 'gap-y-2' } : { ...optionUI, fieldset: layout }"
+    :ui="explained ? { ...optionUI, item: 'px-3 py-2', fieldset: cardLayout } : { ...optionUI, fieldset: layout }"
     @update:model-value="v => emit('change', (v as string[]).map(Number))"
   />
 </template>
