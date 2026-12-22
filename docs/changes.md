@@ -2,16 +2,25 @@
 
 ## Review and send
 
-Settings edits stay in this browser tab until you send them. The number on **Review** counts changed settings. Reloading the tab keeps your draft. Signing out discards it.
+Settings edits stay in this tab until you send them. **Review** counts changed settings across the dashboard. Reloading normally keeps your draft. If the browser cannot store it, the dashboard warns you to keep the tab open. Signing out or closing the tab discards the draft.
 
-1. Select **Review** and check each item, its original values and the proposed changes. Use **Edit** or select a setting name to return to it. **Discard item** removes every change to that item.
-2. Correct any unsupported text. The panel accepts printable ASCII characters. **Edit** takes you to the affected field. Resolve any settings that no longer apply. For example, switching an output from Area to System can leave a pending Area type. Discard that field or switch the group back.
-3. Read any warnings and confirm the risks for this selection. Changing the draft or reopening review requires fresh confirmation.
-4. Select **Send to panel** and keep the tab open. The service checks the expected values and sends each item separately. Submitted writes cannot be cancelled. Successful items leave the queue. Failed items stay in review with the reason.
+1. Open **Review** to compare **Previous value** with **Your change**. With five or more changes, **Find** jumps to an item or setting. Use **Edit** or select a setting name to return to its editor.
+2. **Discard** removes a single change. On an item with several changes, **Discard item** removes them together. **Discard all** asks for confirmation before clearing the draft.
+3. Follow any warnings to correct unsupported text or settings that no longer apply. For example, changing an output group from Area to System can leave a pending Area type. Discard that field or switch back. If the stored number is invalid in the new group, choose a type from the new list.
+4. Read the effects of risky changes and tick **I understand the risks**. Changing the draft or reopening Review requires fresh confirmation.
+5. Select **Send to panel** and keep the tab open. The service checks the expected values and sends each item separately. Submitted writes cannot be cancelled.
 
-For a holiday date the dashboard checks the day, month and year together. A change to any part of the date needs review, even if you only edited a different part.
+### When the panel value changes
 
-If another operator changed a value, compare **When editing began**, **Now on panel** and **Your change**. **Use panel value** drops that edit. **Review my change against the new value** keeps your proposal and updates the expected value. The service checks again when you send. A change made at the keypad or by someone else while you edit is also caught when the page reads the panel again, before you send: the item is marked for review the same way.
+If someone changes a setting at a keypad or in another browser, the next panel read or send can flag the difference. Compare **Now on panel** with your proposal. **Use panel value** drops your edit. **Keep my change** updates the comparison and leaves your proposal in Review. The service checks it again when you send.
+
+The dashboard checks the day, month and year of a holiday together. Changing any part of the date requires a decision about the whole date.
+
+### When a send stops
+
+Saved items leave the queue. A problem with one item can leave other items free to send. If the panel is busy, starts arming or loses its connection, the dashboard stops sending further requests. **Not sent** identifies items it never attempted. A manual retry sends only the remaining changes.
+
+If a reply was lost, use **Check panel values**. The dashboard can also pick up a fresh reading automatically. When the panel already has the requested value, **Remove from review** clears that setting without another write.
 
 ## Settings history and restore
 
@@ -25,7 +34,9 @@ One item can take several writes. If a restore stops, check **Changes** for comp
 
 ## Editing several items
 
-- **Edit together** preserves differences between items. A dash on a checkbox means some selected items have that option. Changing one flag leaves the others alone. **Undo bulk edit** restores each item’s draft from when the bulk editor opened.
+- Select two or more rows. The header checkbox applies to visible rows. If a filter hides part of the selection, choose **Deselect hidden** to leave those items out. Changing the selection leaves existing drafts intact.
+- In **Edit together**, a dash means some selected items already have that option. Changing one flag leaves the others alone. Select **Changed on** beside a setting to see which items the edit affects.
+- **Changed only** shows settings edited since this drawer opened. **Undo** restores a single setting across the selection. **Undo bulk edit** restores the earlier drafts. **Review all** includes changes from other pages too.
 - **Copy settings** and **Paste from…** preview applicable changes across the whole item, including fields outside a search filter. Check the differences before staging. Names, other text and codes are excluded.
 
 ## Users and codes

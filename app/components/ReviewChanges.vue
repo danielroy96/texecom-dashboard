@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { DiffGroup } from './DiffList.vue'
 import type { Change } from '~/composables/useChanges'
+import { useElementVisibility } from '@vueuse/core'
 
 // Every staged change, before and after, then one button to send them all to the panel.
 
 const open = defineModel<boolean>('open', { default: false })
-const { changes, count, discard, send, risky, sending, progress, blocked, issues, discardField, volatileDrafts } = useChanges()
+const { changes, count, discard, send, risky, sending, progress, blocked, issues, discardField, resolveConflict, volatileDrafts } = useChanges()
 const { info } = usePanel()
 const { readAgain } = useConfig()
 const checking = ref(false)
@@ -15,6 +16,7 @@ const toast = useToast()
 const live = useLivePanel()
 const disarmNotice = useDisarmNotice()
 const riskAccepted = ref(false)
+let editing = false
 const batch = ref<{ key: string, title: string }[]>([])
 watch(() => open.value ? changes.value : null, () => {
   riskAccepted.value = false
@@ -23,7 +25,9 @@ watch(count, (n) => {
   if (!n && !sending.value)
     open.value = false
 })
-watch(open, () => {
+watch(open, (showing) => {
+  if (showing)
+    editing = false
   riskAccepted.value = false
   checked.value = false
   batch.value = []
@@ -49,6 +53,7 @@ const lock = computed(() => {
   return ''
 })
 const needsRisk = computed(() => risky.value && !riskAccepted.value)
+const riskVisible = useElementVisibility(useTemplateRef('riskCheck'))
 const canSend = computed(() => changes.value.length && !lock.value && !sending.value && !checking.value && !blocked.value && !needsRisk.value)
 const keyOf = (c: Change) => `${c.resource.key}/${c.number}`
 const byKey = computed(() => new Map(changes.value.map(c => [
@@ -128,12 +133,16 @@ const groups = computed<Array<DiffGroup & { target: string }>>(() => changes.val
     }),
   }
 }))
-const destinations = computed(() => groups.value.map(group => ({
-  label: group.title,
-  target: group.target,
-  description: group.rows.map(row => row.label).join(', '),
-})))
-const canJump = computed(() => !sending.value && changes.value.length > 4)
+// A single item can have a long list of changes. Jump to the setting
+// itself when it has its own edit link, otherwise show the complete card.
+const destinations = computed(() => groups.value.flatMap(group => group.rows.map(row => ({
+  label: row.to ? row.label : group.title,
+  target: row.to
+    ? `${group.target}/${row.key}`
+    : group.target,
+  description: row.to ? group.title : row.label,
+}))))
+const canJump = computed(() => !sending.value && count.value > 4)
 const description = computed(() => {
   if (sending.value)
     return 'Keep this tab open until sending finishes. Submitted changes cannot be cancelled.'
@@ -146,20 +155,41 @@ const description = computed(() => {
     : 'items'}`
 })
 
-function focusSection(id: string) {
+function focusSection(id: string, block: ScrollLogicalPosition = 'start') {
   const el = document.getElementById(id)
   el?.focus({ preventScroll: true })
-  el?.scrollIntoView({ block: 'start' })
+  el?.scrollIntoView({ block })
 }
 
-function remove(key: string, field?: string) {
+function edit() {
+  editing = true
+  open.value = false
+}
+
+function returnFocus(event: Event) {
+  // The opener may have been inside the bulk drawer, or the Review button
+  // may have disappeared after a send. Let a new editor take focus itself.
+  if (editing)
+    return
+  const target = document.getElementById('review-trigger') ?? document.getElementById('bulk-edit-trigger')
+    ?? document.querySelector<HTMLElement>('[role="main"]')
+  if (target) {
+    event.preventDefault()
+    target.focus({ preventScroll: true })
+  }
+}
+
+async function updateItem(key: string, apply: (c: Change) => void) {
   const change = byKey.value.get(key)
   if (!change)
     return
-  if (field)
-    discardField(change, field)
-  else
-    discard(change)
+  const index = changes.value.indexOf(change)
+  apply(change)
+  await nextTick()
+  // Keep the keyboard at this comparison or its nearest remaining neighbour.
+  const next = groups.value[Math.min(index, groups.value.length - 1)]
+  if (open.value && next)
+    focusSection(next.target, 'nearest')
 }
 
 async function checkFailed() {
@@ -225,7 +255,7 @@ async function sendAll() {
 <template>
   <USlideover
     v-model:open="open" :dismissible="!sending" :close="!sending" title="Review changes" :description="description"
-    :ui="{ content: 'sm:max-w-xl', wrapper: 'flex-1' }"
+    :content="{ onCloseAutoFocus: returnFocus }" :ui="{ content: 'sm:max-w-xl', wrapper: 'flex-1' }"
   >
     <template v-if="canJump" #actions>
       <JumpMenu :links="destinations" align="end" search="Find an item or setting">
@@ -280,7 +310,10 @@ async function sendAll() {
         </div>
         <DiffList :groups="groups" before-label="Previous value" after-label="Your change">
           <template #setting="{ row, group }">
-            <ULink v-if="row.to" :to="row.to" :aria-label="`Edit ${row.label} · ${group.title}`" class="text-primary underline" @click="open = false">
+            <ULink
+              v-if="row.to" :id="`${group.target}/${row.key}`" :to="row.to" :aria-label="`Edit ${row.label} · ${group.title}`"
+              class="scroll-mt-4 text-primary underline" @click="edit"
+            >
               {{ row.label }}
             </ULink>
             <template v-else>
@@ -288,21 +321,21 @@ async function sendAll() {
             </template>
           </template>
           <template #setting-actions="{ row, group }">
-            <div v-if="row.key && group.rows.length > 1" class="mt-1">
+            <div v-if="row.key && group.rows.length > 1 && !issues.get(group.key)?.inactive.includes(row.key)" class="mt-1 shrink-0 @max-[22rem]/diff:-mt-1">
               <UButton
                 size="xs" color="neutral" variant="ghost" icon="i-lucide-undo-2" class="-ms-1.5"
-                label="Discard" :aria-label="`Discard ${row.label} · ${group.title}`" @click="remove(group.key, row.key)"
+                label="Discard" :aria-label="`Discard ${row.label} · ${group.title}`" @click="updateItem(group.key, c => discardField(c, row.key!))"
               />
             </div>
           </template>
           <template #actions="{ group }">
             <UButton
               v-if="group.to" :to="group.to" size="xs" color="neutral" variant="ghost" icon="i-lucide-pencil" label="Edit"
-              :aria-label="`Edit ${group.title}`" :ui="{ leadingIcon: 'hidden @md/diff:block' }" @click="open = false"
+              :aria-label="`Edit ${group.title}`" :ui="{ leadingIcon: 'hidden @md/diff:block' }" @click="edit"
             />
             <UButton
               size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" :label="group.rows.length > 1 ? 'Discard item' : 'Discard'"
-              :ui="{ leadingIcon: 'hidden @md/diff:block' }" :aria-label="`Discard item · Discard changes to ${group.title}`" @click="remove(group.key)"
+              :ui="{ leadingIcon: 'hidden @md/diff:block' }" :aria-label="`Discard item · Discard changes to ${group.title}`" @click="updateItem(group.key, discard)"
             />
           </template>
           <template #footer="{ group }">
@@ -314,18 +347,20 @@ async function sendAll() {
               <UIcon name="i-lucide-pause" /> Not sent
             </p>
             <ReviewProblems
-              v-if="issues.has(group.key)" :issue="issues.get(group.key)!" @edit="open = false"
+              v-if="issues.has(group.key)" :issue="issues.get(group.key)!" @edit="edit"
+              @resolve="(field, keep) => updateItem(group.key, c => resolveConflict(c, field, keep))"
+              @discard="field => updateItem(group.key, c => discardField(c, field))"
             />
           </template>
         </DiffList>
-        <div v-if="risky && !writesOff" id="review-risk" tabindex="-1" class="rounded-lg focus-visible:outline-2 focus-visible:outline-primary">
-          <UAlert color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Risky changes" :ui="{ root: 'gap-2 p-3' }">
-            <template #description>
-              <p>Review the effects listed under each change before sending.</p>
-              <UCheckbox v-model="riskAccepted" class="mt-2" label="I understand the risks" />
-            </template>
-          </UAlert>
-        </div>
+        <UAlert v-if="risky && !writesOff" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Risky changes" :ui="{ root: 'gap-2 p-3' }">
+          <template #description>
+            <p id="risk-explanation">
+              Review the effects listed under each change before sending.
+            </p>
+            <UCheckbox id="review-risk" ref="riskCheck" v-model="riskAccepted" class="mt-2" label="I understand the risks" aria-describedby="risk-explanation" />
+          </template>
+        </UAlert>
       </div>
     </template>
     <template v-if="changes.length && !sending" #footer>
@@ -340,8 +375,8 @@ async function sendAll() {
           @click="focusSection(`review-${issues.keys().next().value}`)"
         />
         <UButton
-          v-else-if="needsRisk && !writesOff" size="sm" variant="soft" color="warning" icon="i-lucide-triangle-alert" trailing-icon="i-lucide-arrow-down"
-          label="Review risks before sending" @click="focusSection('review-risk')"
+          v-else-if="needsRisk && !writesOff && !riskVisible" size="sm" variant="soft" color="warning" icon="i-lucide-triangle-alert" trailing-icon="i-lucide-arrow-down"
+          label="Review risks before sending" aria-controls="review-risk" @click="focusSection('review-risk', 'center')"
         />
         <div class="flex flex-wrap items-center justify-between gap-2">
           <UButton color="neutral" variant="ghost" icon="i-lucide-trash-2" label="Discard all" @click="confirmDiscard = true" />

@@ -90,13 +90,17 @@ const ui = {
       </div>
       <UTable :data="g.rows" :columns="columns" :expanded="expanded(g.rows)" :ui="ui">
         <template #label-cell="{ row: { original: r } }">
-          <span class="@max-[22rem]/diff:font-medium @max-[22rem]/diff:text-highlighted">
-            <slot name="setting" :row="r" :group="g">
-              {{ r.label }}
-            </slot>
-          </span>
-          <span v-if="r.ref" class="block text-xs text-dimmed @max-[22rem]/diff:ms-1.5 @max-[22rem]/diff:inline">{{ r.ref }}</span>
-          <slot name="setting-actions" :row="r" :group="g" />
+          <div :class="{ '@max-[22rem]/diff:flex items-start justify-between gap-3': $slots['setting-actions'] }">
+            <div class="min-w-0">
+              <span class="@max-[22rem]/diff:font-medium @max-[22rem]/diff:text-highlighted">
+                <slot name="setting" :row="r" :group="g">
+                  {{ r.label }}
+                </slot>
+              </span>
+              <span v-if="r.ref" class="block text-xs text-dimmed @max-[22rem]/diff:ms-1.5 @max-[22rem]/diff:inline">{{ r.ref }}</span>
+            </div>
+            <slot name="setting-actions" :row="r" :group="g" />
+          </div>
         </template>
         <template #before-cell="{ row: { original: r } }">
           <span aria-hidden="true" class="hidden text-xs text-dimmed @max-[22rem]/diff:block">{{ beforeLabel ?? 'Was' }}</span>

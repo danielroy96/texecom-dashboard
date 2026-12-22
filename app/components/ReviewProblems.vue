@@ -3,8 +3,11 @@ import type { reviewIssue } from '~/composables/useChanges'
 import type { Field } from '~/utils/types'
 
 const props = defineProps<{ issue: NonNullable<ReturnType<typeof reviewIssue>> }>()
-const emit = defineEmits<{ edit: [] }>()
-const { discardField, resolveConflict } = useChanges()
+const emit = defineEmits<{
+  edit: []
+  discard: [key: string]
+  resolve: [key: string, keep: boolean]
+}>()
 const change = computed(() => props.issue.change)
 const holiday = computed(() => wholeHoliday(change.value))
 function label(field: Field) {
@@ -28,7 +31,7 @@ function editLink(field: Field) {
         <p>The panel already has your value. Nothing needs sending for this setting.</p>
         <UButton
           color="neutral" variant="outline" icon="i-lucide-check" label="Remove from review"
-          @click="resolveConflict(change, field.key, false)"
+          @click="emit('resolve', field.key, false)"
         />
       </template>
       <template v-else>
@@ -44,11 +47,11 @@ function editLink(field: Field) {
         <div class="flex flex-wrap gap-2">
           <UButton
             icon="i-lucide-server" label="Use panel value" color="neutral" variant="outline" class="max-sm:flex-1 max-sm:justify-center"
-            @click="resolveConflict(change, field.key, false)"
+            @click="emit('resolve', field.key, false)"
           />
           <UButton
             icon="i-lucide-git-compare" label="Keep my change" variant="outline" class="max-sm:flex-1 max-sm:justify-center"
-            @click="resolveConflict(change, field.key, true)"
+            @click="emit('resolve', field.key, true)"
           />
         </div>
         <p class="text-xs text-muted">
@@ -69,7 +72,7 @@ function editLink(field: Field) {
     </UAlert>
     <div v-for="key in issue.inactive" :key="key" class="flex flex-wrap items-center justify-between gap-2">
       <span>{{ change.resource.fields.find(f => f.key === key)?.label }} no longer applies.</span>
-      <UButton icon="i-lucide-undo-2" label="Discard this field" size="sm" variant="outline" @click="discardField(change, key)" />
+      <UButton icon="i-lucide-undo-2" label="Discard this field" size="sm" variant="outline" @click="emit('discard', key)" />
     </div>
     <UAlert
       v-if="issue.missing" color="warning" variant="subtle" icon="i-lucide-list-filter"

@@ -942,7 +942,7 @@ const placeholder = computed(() => reports.value
     <template v-if="resource" #actions>
       <span v-if="readNote && !ticked.length" class="hidden text-xs text-muted whitespace-nowrap" :class="fullList ? '@min-[44rem]/panel:inline' : '@lg/panel:inline'" role="status">{{ readNote }}</span>
       <template v-if="ticked.length">
-        <UButton v-if="ticked.length > 1" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
+        <UButton v-if="ticked.length > 1" id="bulk-edit-trigger" icon="i-lucide-pencil" :label="`Edit ${ticked.length} together`" @click="bulkOpen = true" />
         <UBadge v-else color="neutral" variant="subtle" label="1 selected" role="status" />
         <UButton color="neutral" variant="ghost" icon="i-lucide-x" label="Clear" aria-label="Clear selection" @click="rowSelection = {}" />
       </template>
