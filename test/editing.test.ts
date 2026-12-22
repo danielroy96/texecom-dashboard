@@ -1,6 +1,7 @@
 import type { AreaState, Field, Item, Resource } from '~/utils/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
+import { packDrafts, unpackDrafts } from '~/utils/draftStorage'
 import { toggleFlag, walkExclusion } from '~/utils/editing'
 import { ApiError } from '~/utils/errors'
 import { applies, fieldLabel, formatSchedule, namesFirst, settingPlace } from '~/utils/format'
@@ -63,6 +64,30 @@ describe('passive activity checks', () => {
 })
 
 describe('staged changes', () => {
+  it('shares settings definitions across a bulk draft and restores older tabs', () => {
+    const r = {
+      ...resource,
+      fields: [
+        {
+          ...field,
+          risk: 'Check names before sending',
+          help: 'Long description '.repeat(100),
+        },
+      ],
+    }
+    for (let number = 1; number <= 64; number++)
+      drafts.stage(r, { ...zone, number }, 'Zone', 'name', 'Other')
+    drafts.stage({ ...r, key: 'users' }, zone, 'User', 'name', 'Nick')
+    const previous = JSON.stringify(drafts.changes.value)
+    const saved = packDrafts(drafts.changes.value)
+    expect(saved.length).toBeLessThan(previous.length / 4)
+    const reloaded = unpackDrafts(saved)
+    expect(reloaded).toEqual(drafts.changes.value)
+    expect(reloaded[0]?.resource).toBe(reloaded[63]?.resource)
+    expect(reloaded[64]?.resource.key).toBe('users')
+    expect(unpackDrafts(previous)).toEqual(reloaded)
+    expect(packDrafts(unpackDrafts(previous))).toBe(saved)
+  })
   it('holds the whole send for unsupported text and keeps the draft editable', async () => {
     drafts.stage(resource, zone, 'Door', 'name', 'Café')
     drafts.stage(resource, { ...zone, number: 10 }, 'Room', 'name', 'New')

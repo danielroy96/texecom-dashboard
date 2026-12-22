@@ -5,14 +5,14 @@ import type { Field, FieldValue } from '~/utils/types'
 // Every staged change, before and after, then one button to send them all to the panel.
 
 const open = defineModel<boolean>('open', { default: false })
-const { changes, count, discard, send, risky, sending, progress, blocked, resolveConflict, stage } = useChanges()
+const { changes, count, discard, send, risky, sending, progress, blocked, resolveConflict, stage, volatileDrafts } = useChanges()
 const { info } = usePanel()
 const toast = useToast()
 const live = useLivePanel()
 const disarmNotice = useDisarmNotice()
 const riskAccepted = ref(false)
 const resultSummary = ref('')
-watch(changes, () => {
+watch(() => open.value ? changes.value : null, () => {
   riskAccepted.value = false
 }, { deep: true, flush: 'sync' })
 watch(open, () => {
@@ -193,6 +193,10 @@ async function sendAll() {
       </div>
       <UEmpty v-else-if="!changes.length" icon="i-lucide-check" title="No changes waiting" variant="naked" />
       <div v-else class="space-y-4">
+        <UAlert
+          v-if="volatileDrafts" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+          title="This browser couldn’t store your changes" description="Reloading or closing this tab will lose the remaining changes."
+        />
         <UAlert
           v-if="writesOff"
           color="neutral"

@@ -1,4 +1,5 @@
 import type { FieldValue, Item, Resource, Values } from '~/utils/types'
+import { packDrafts, unpackDrafts } from '~/utils/draftStorage'
 import { ApiError, explainError } from '~/utils/errors'
 import { applies, sameValue } from '~/utils/format'
 import { panelTextError, twoLineMessage } from '~/utils/panelText'
@@ -42,22 +43,44 @@ const savedAt = ref(0)
 // closes; they hold settings, never codes). Closing the tab or leaving the app with changes
 // unsent asks first. Signing out discards them.
 const STORE = 'texecom-dashboard-changes'
+const volatileDrafts = ref(false)
 let kept = false
+function removeSaved() {
+  try {
+    sessionStorage.removeItem(STORE)
+  }
+  catch {
+    // The browser may deny access to session storage altogether.
+  }
+}
 function keep() {
   if (kept || !import.meta.client)
     return
   kept = true
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORE) ?? '[]')
-    if (Array.isArray(saved))
-      changes.value = saved
+    const saved = sessionStorage.getItem(STORE)
+    if (saved)
+      changes.value = unpackDrafts(saved)
   }
   catch {
-    sessionStorage.removeItem(STORE)
+    removeSaved()
   }
-  watch(changes, c => c.length
-    ? sessionStorage.setItem(STORE, JSON.stringify(c))
-    : sessionStorage.removeItem(STORE), { deep: true })
+  watch(() => changes.value.length
+    ? packDrafts(changes.value)
+    : '', (saved) => {
+    try {
+      if (saved)
+        sessionStorage.setItem(STORE, saved)
+      else
+        removeSaved()
+      volatileDrafts.value = false
+    }
+    catch {
+      // A full store must not bring an older set of edits back on reload.
+      removeSaved()
+      volatileDrafts.value = true
+    }
+  })
   window.addEventListener('beforeunload', (e) => {
     if (changes.value.length)
       e.preventDefault()
@@ -331,6 +354,7 @@ export function useChanges() {
 
   return {
     changes,
+    volatileDrafts,
     sending,
     progress,
     effective,
