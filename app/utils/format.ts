@@ -1,4 +1,5 @@
 import type { Field, FieldValue, LogEntry, Resource, StateSnapshot, SystemFlag, Values, ZoneState } from './types'
+import { hasHoliday, hasTimerDays, holidayReading } from './schedules'
 
 /** The archive may have more events than the current search has covered. */
 export function logResultCount({ loaded, total, more, matches }: {
@@ -525,21 +526,16 @@ export const VIEWS: Record<string, ResourceView> = {
   control_timers: {
     group: 'Schedules',
     icon: 'i-lucide-alarm-clock',
-    description: 'Two on and off times a day for each timer, which can arm and disarm areas, lock users out and switch outputs.',
+    description: 'Set days for each on and off time. A time with no days selected will not run.',
     columns: [
-      ['a_on', 'On (A)'],
-      ['a_off', 'Off (A)'],
-      ['a_on_days', 'On days (A)'],
-      ['a_off_days', 'Off days (A)'],
-      ['b_on', 'On (B)'],
-      ['b_off', 'Off (B)'],
-      ['b_on_days', 'On days (B)'],
-      ['b_off_days', 'Off days (B)'],
+      ['a_on', 'A · On'],
+      ['a_off', 'A · Off'],
+      ['b_on', 'B · On'],
+      ['b_off', 'B · Off'],
     ],
-    inUse: v => (v.a_on_days as number[]).length > 0 || (v.a_off_days as number[]).length > 0
-      || (v.b_on_days as number[]).length > 0 || (v.b_off_days as number[]).length > 0,
-    inUseLabel: 'Has days',
-    empty: 'No control timers have days selected',
+    inUse: hasTimerDays,
+    inUseLabel: 'Scheduled',
+    empty: 'No control timers scheduled',
     title: n => `Control timer ${n}`,
   },
   holidays: {
@@ -547,16 +543,14 @@ export const VIEWS: Record<string, ResourceView> = {
     icon: 'i-lucide-calendar-off',
     description: 'Control timers skip these dates unless Holidays is selected for that time.',
     columns: [
-      ['day', 'Day'],
-      ['month', 'Month'],
-      ['year', 'Year'],
+      ['day', 'Date'],
     ],
-    inUse: v => v.day !== 0,
+    inUse: hasHoliday,
     add: 'Add a holiday',
     inUseLabel: 'Dated',
-    empty: 'No holiday dates configured',
-    title: (n, v) => v.day
-      ? `Holiday ${n} · ${String(v.day).padStart(2, '0')}/${String(v.month).padStart(2, '0')}/${String(v.year).padStart(2, '0')}`
+    empty: 'No holiday dates set',
+    title: (n, v) => hasHoliday(v)
+      ? `Holiday ${n} · ${holidayReading(v).label}`
       : `Holiday ${n}`,
   },
   messages: {

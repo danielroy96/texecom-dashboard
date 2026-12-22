@@ -19,6 +19,15 @@ const preview = computed(() => props.resource.key === 'users' && props.field.key
   : props.resource.key === 'outputs' && props.field.key === 'function'
     ? outputDraft(props.resource, props.values, props.draft)
     : undefined)
+const holiday = computed(() => props.resource.key === 'holidays'
+  ? holidayReading(props.values)
+  : undefined)
+const days = computed(() => {
+  if (props.resource.key !== 'control_timers')
+    return undefined
+  const key = `${props.field.key}_days`
+  return timerDays(props.resource.fields.find(f => f.key === key), props.values[key])
+})
 const label = computed(() => {
   const { field, values } = props
   if (!applies(field, values)) {
@@ -33,8 +42,23 @@ const label = computed(() => {
 </script>
 
 <template>
+  <template v-if="holiday">
+    <time v-if="holiday.iso" :datetime="holiday.iso" class="inline-flex flex-wrap items-baseline gap-x-2">
+      <span class="font-medium text-highlighted tabular-nums">{{ holiday.label }}</span>
+      <span class="text-muted">{{ holiday.weekday }}</span>
+    </time>
+    <UBadge v-else-if="hasHoliday(values)" color="warning" variant="subtle" :label="holiday.label" />
+    <span v-else class="text-muted">{{ holiday.label }}</span>
+  </template>
+  <span v-else-if="days && !days.active && values[field.key] === 0" class="text-muted">
+    <span aria-hidden="true">—</span><span class="sr-only">No days</span>
+  </span>
+  <span v-else-if="days" class="inline-flex flex-col" :class="{ 'text-muted': !days.active }">
+    <span class="font-medium tabular-nums" :class="{ 'text-highlighted': days.active }">{{ label }}</span>
+    <span class="text-xs text-muted">{{ days.label }}</span>
+  </span>
   <UBadge
-    v-if="field.kind === 'secret'" :color="values[field.key] ? 'success' : 'neutral'"
+    v-else-if="field.kind === 'secret'" :color="values[field.key] ? 'success' : 'neutral'"
     variant="subtle" size="sm" :label="label"
   />
   <span v-else-if="preview" class="inline-flex flex-col whitespace-normal">

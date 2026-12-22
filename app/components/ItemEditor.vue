@@ -12,6 +12,7 @@ const props = defineProps<{
   only?: string[]
   onlyChanged?: boolean
   hideSection?: boolean
+  assignment?: string
 }>()
 const emit = defineEmits<{ clear: [] }>()
 const route = useRoute()
@@ -73,12 +74,18 @@ watch(() => props.item.number, () => showStored.value = false)
 const inactive = computed(() => arc.value && !props.filter && !changedOnly.value
   ? props.resource.fields.filter(f => inactiveBecause(f, staged.value, props.resource.fields))
   : [])
+const timer = computed(() => props.resource.key === 'control_timers')
+function matchesFilter(f: Field) {
+  if (!exact.value)
+    return matches(f, props.filter ?? '')
+  if (timer.value && typeof exact.value === 'string')
+    return readingKey(props.resource.key, exact.value) === readingKey(props.resource.key, f.key)
+  return exact.value === f.key
+}
 const shownFields = computed(() => props.resource.fields
   .filter(f => showStored.value || !inactive.value.includes(f) || !sameValue(staged.value[f.key], props.item.values[f.key]))
   .filter(f => !props.only || props.only.includes(f.section ?? ''))
-  .filter(f => applies(f, staged.value) && (exact.value
-    ? exact.value === f.key
-    : matches(f, props.filter ?? '')) && (!(props.onlyChanged || changedOnly.value) || !sameValue(staged.value[f.key], props.item.values[f.key]))))
+  .filter(f => applies(f, staged.value) && matchesFilter(f) && (!(props.onlyChanged || changedOnly.value) || !sameValue(staged.value[f.key], props.item.values[f.key]))))
 const reportRisk = computed(() => sharedReportRisk(props.resource.key, shownFields.value))
 // Fields few people need (a record of what the keypad was last told) go under More, unless
 // they're what was searched for. A section whose settings share one manual reference (Zone setup
@@ -204,6 +211,21 @@ function applyPreset(name: string | undefined) {
       v-if="reportRisk" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
       title="Check report codes with the ARC" :description="reportRisk"
     />
+    <div v-if="timer" class="space-y-2 text-sm text-muted">
+      <p v-if="assignment" class="flex flex-wrap items-baseline gap-x-2">
+        <ULink to="/diagnostics#Outputs" class="text-primary underline underline-offset-2">
+          Panel assignments
+        </ULink>
+        <span class="wrap-anywhere">{{ assignment }}</span>
+      </p>
+      <p>
+        Use the panel’s 24-hour clock. Select days for each time separately.
+        Choose Holidays to run that time on
+        <ULink to="/settings/holidays" class="text-primary underline underline-offset-2">
+          holiday dates
+        </ULink> too.
+      </p>
+    </div>
     <template v-for="block in blocks" :key="block.key">
       <section v-if="!block.group" :id="sectionID('User type presets')" tabindex="-1" class="jump-target space-y-2">
         <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
@@ -223,8 +245,8 @@ function applyPreset(name: string | undefined) {
           @update:model-value="v => applyPreset(v as string)"
         />
       </section>
-      <section v-else :id="sectionID(block.group.name)" tabindex="-1" class="jump-target space-y-5">
-        <h3 v-if="!hideSection && block.group.name && (groups.length > 1 || only)" class="flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
+      <section v-else :id="sectionID(block.group.name)" tabindex="-1" class="jump-target" :class="timer ? 'grid gap-x-4 gap-y-4 @min-[28rem]/editor:grid-cols-[8rem_1fr]' : 'space-y-5'">
+        <h3 v-if="!hideSection && block.group.name && (groups.length > 1 || only)" class="col-span-full flex items-baseline justify-between gap-2 border-b border-default pb-1 text-sm font-semibold text-highlighted">
           <slot name="section-title" :section="block.group.name">
             {{ block.group.name }}
           </slot>
@@ -239,7 +261,7 @@ function applyPreset(name: string | undefined) {
             :original="item.values[field.key]"
             :values="staged"
             :saved-summary="field.key === 'function' || (resource.key === 'users' && field.key === 'type')"
-            :show-status="mixed"
+            :show-status="mixed" :schedule-group="timer"
             :hide-ref="!hideSection && !!block.group.ref && (groups.length > 1 || !!only)"
             :report-code="isReportList(resource.key)" :shared-risk="reportRisk"
             @change="v => stage(resource, item, title, field.key, v)"

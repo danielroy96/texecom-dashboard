@@ -22,6 +22,8 @@ const props = defineProps<{
   /** Leave the manual reference out (its section heading shows it). */
   hideRef?: boolean
   reportCode?: boolean
+  /** The period heading and day selection instructions are shared. */
+  scheduleGroup?: boolean
   /** Shown once above all the report codes in this editor. */
   sharedRisk?: string
 }>()
@@ -164,7 +166,7 @@ const hint = computed(() => {
 <template>
   <UFormField
     :label="field.label"
-    :description="field.help"
+    :description="scheduleGroup ? undefined : field.help"
     :help="localRisk"
     :orientation="isSwitch ? 'horizontal' : 'vertical'"
     :ui="isSwitch ? switchUI : { label: 'min-w-0 wrap-anywhere', hint: 'shrink-0 tabular-nums' }"
@@ -191,7 +193,7 @@ const hint = computed(() => {
         </UTooltip>
       </span>
     </template>
-    <template v-if="field.help" #description>
+    <template v-if="field.help && !scheduleGroup" #description>
       <span>
         <template v-for="(p, i) in helpShown" :key="i">
           <ULink v-if="p.link" :to="settingPlace(p.link.resource, p.link.field).to" class="text-primary underline underline-offset-2">{{ p.text }}</ULink>
@@ -311,6 +313,10 @@ const hint = computed(() => {
       </div>
     </div>
     <USelect v-else-if="field.kind === 'bool' && mixed" placeholder="Mixed values" :items="['Yes', 'No']" @update:model-value="v => emit('change', v === 'Yes')" />
+    <TimerDays
+      v-else-if="scheduleGroup && field.kind === 'bitmask'"
+      :field="field" :value="value" @change="v => emit('change', v)"
+    />
     <BitmaskOptions
       v-else-if="field.kind === 'bitmask'"
       :field="field"

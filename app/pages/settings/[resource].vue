@@ -26,24 +26,9 @@ const resource = computed<Resource | undefined>(() => schema.value?.resources.fi
 const view = computed(() => viewFor(String(route.params.resource)))
 // The last read of this resource shows at once; it's read again behind it when it's old.
 const { items, isLoading: loading, error: readError, refetch, readAgain: rereadSettings, readAt, stale, checking } = useConfigItems(() => resource.value?.key)
-const deviceKind = computed(() => {
-  const key = resource.value?.key
-  return key === 'keypads' || key === 'expanders'
-    ? key
-    : undefined
-})
-const network = useDiagnosticQuery('devices', {
-  enabled: () => !!deviceKind.value,
-})
-const online = useLivePanel()
-function device(number: number) {
-  return deviceKind.value
-    ? deviceReading(deviceKind.value, number, network.data.value, !!network.error.value || !online.value)
-    : undefined
-}
+const { deviceKind, device, timers, assignment, refreshReadings } = useSettingReadings(resource)
 function readAgain() {
-  if (deviceKind.value)
-    void network.refetch()
+  refreshReadings()
   return rereadSettings()
 }
 // When what's shown was read, and whether the service is reading it again behind it.
@@ -54,7 +39,8 @@ const readNote = computed(() => {
     return 'Checking the panel…'
   return `${stale.value ? 'Last read' : 'Read'} ${formatTime(readAt.value, { date: Date.now() - Date.parse(readAt.value) > 12 * 3600_000 })}`
 })
-const onlyInUse = ref(true)
+// Timers may already be assigned even without days. Show every slot on entry.
+const onlyInUse = ref(!timers.value)
 const selected = ref<Item | null>(null)
 const reports = computed(() => isReportList(resource.value?.key))
 // On a short landscape screen keep the explanation in the help
@@ -109,14 +95,17 @@ const featured = computed(() => {
   return resource.value.fields.find(f => ['primary_number', 'secondary_number'].includes(f.key)
     && items.value.some(i => String(current('arcs', i, f.key) ?? '').toLowerCase().includes(query)))
 })
-const tableFields = computed(() => settingColumns(view.value.columns, featured.value))
-const targetKey = computed(() => featured.value?.key)
+const targetKey = computed(() => featured.value && resource.value
+  ? readingKey(resource.value.key, featured.value.key)
+  : undefined)
+const tableFields = computed(() => settingColumns(view.value.columns, resource.value?.fields.find(f => f.key === targetKey.value)))
 // An unused list needs a setup action. A field link still reveals all slots.
-const showSetup = computed(() => (resource.value?.key === 'arcs' || resource.value?.key === 'suites') && onlyInUse.value && !findSetting.value
+const setupSlot = computed(() => ['arcs', 'suites', 'holidays'].includes(resource.value?.key ?? ''))
+const showSetup = computed(() => setupSlot.value && onlyInUse.value && !findSetting.value
   && !search.value && !ticked.value.length && !drafts.value.length && items.value.length > 0
   && items.value.every(i => !view.value.inUse?.(i.values)))
 watch(targetField, (field) => {
-  if (field && (resource.value?.key === 'arcs' || resource.value?.key === 'suites'))
+  if (field && setupSlot.value)
     onlyInUse.value = false
 }, { immediate: true })
 async function showAllSlots() {
@@ -203,8 +192,9 @@ const summaryWidth: Record<string, number> = {
   outputs: 560,
   keypads: 780,
   expanders: 670,
+  control_timers: 720,
 }
-const hasSummary = computed(() => !!summaryWidth[resource.value?.key ?? ''])
+const hasSummary = computed(() => resource.value?.key === 'holidays' || !!summaryWidth[resource.value?.key ?? ''])
 const stackSettings = computed(() => {
   // The optional sounder list needs room to wrap at word boundaries.
   const extra = deviceKind.value && columnVisibility.value.sounder !== false
@@ -303,7 +293,7 @@ watch(() => resource.value?.key, () => {
   selected.value = null
   rowSelection.value = {}
   search.value = ''
-  onlyInUse.value = !(['arcs', 'suites'].includes(resource.value?.key ?? '') && targetKey.value)
+  onlyInUse.value = !timers.value && !(setupSlot.value && targetKey.value)
 })
 
 watch([
@@ -395,7 +385,7 @@ const shown = computed<TableItem[]>(() => {
       linkedLabels,
       liveLabel: z
         ? zoneLiveBadge(z).label
-        : device(i.number)?.search,
+        : device(i.number)?.search ?? assignment(i.number),
     }
   })
 })
@@ -495,6 +485,15 @@ const columns = computed<TableColumn<Item>[]>(() => {
     id: f!.key,
     accessorFn: (i: TableItem) => {
       const values = i.searchValues ?? effective(r.key, i)
+      if (r.key === 'holidays')
+        return holidayReading(values).search
+      if (r.key === 'control_timers') {
+        const key = `${f!.key}_days`
+        const days = timerDays(r.fields.find(field => field.key === key), values[key])
+        return !days.active && values[f!.key] === 0
+          ? days.search
+          : `${formatValue(f!, values[f!.key])} ${days.search}`
+      }
       if (r.key === 'outputs' && f!.key === 'function') {
         const preview = outputDraft(r, values, find(r.key, i.number)?.after)
         if (preview)
@@ -523,7 +522,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
           : '—'
       }
       const shownValue = formatValue(f!, values[f!.key])
-      const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
+      const staged = changedReading(r.key, f!.key, find(r.key, row.original.number)?.after)
       const display = hasSummary.value
         ? h(SettingReading, {
             resource: r,
@@ -557,24 +556,28 @@ const columns = computed<TableColumn<Item>[]>(() => {
       class: {
         td: f!.key === 'name'
           ? 'max-w-64 whitespace-normal wrap-break-word text-highlighted'
-          : f!.key === targetKey.value || r.key === 'arcs' || deviceKind.value
+          : f!.key === targetKey.value || r.key === 'arcs' || deviceKind.value || timers.value || r.key === 'holidays'
             ? 'max-w-64 whitespace-normal wrap-anywhere @max-[23rem]/table:max-w-32'
             : '',
       },
     },
   }))
-  if (deviceKind.value) {
+  if (deviceKind.value || timers.value) {
     fieldColumns.splice(fieldColumns.findIndex(c => c.id === 'name') + 1, 0, {
       id: 'live',
-      header: 'Network',
+      header: timers.value ? 'Assignments' : 'Network',
       meta: {
-        class: { td: 'min-w-28 max-w-40 whitespace-normal' },
+        class: {
+          td: timers.value ? 'min-w-32 max-w-56 wrap-anywhere whitespace-normal' : 'min-w-28 max-w-40 whitespace-normal',
+        },
       },
-      accessorFn: (i: TableItem) => i.liveLabel ?? device(i.number)?.search ?? '',
+      accessorFn: (i: TableItem) => i.liveLabel ?? device(i.number)?.search ?? assignment(i.number) ?? '',
       enableSorting: false,
-      cell: ({ row }) => h(DeviceReading, {
-        reading: device(row.original.number)!,
-      }),
+      cell: ({ row }) => timers.value
+        ? h('span', { class: 'line-clamp-3' }, assignment(row.original.number))
+        : h(DeviceReading, {
+            reading: device(row.original.number)!,
+          }),
     })
   }
   // Zones: what each sees right now, as on the overview, next to its name.
@@ -732,19 +735,21 @@ const columns = computed<TableColumn<Item>[]>(() => {
   ]
 })
 
-const columnItems = computed(() => tableFields.value
-  .filter(([key]) => resource.value?.fields.some(f => f.key === key))
-  .map(([key, header]) => ({
-    label: header,
-    type: 'checkbox' as const,
-    checked: columnVisibility.value[key] !== false,
-    disabled: targetKey.value === key || (codeColumns.value.length === 1 && codeColumns.value[0]?.field.key === key),
-    description: targetKey.value === key
-      ? 'Shown for this search'
-      : undefined,
-    onUpdateChecked: (v: boolean) => (userColumns.value = { ...userColumns.value, [key]: v }),
-    onSelect: (e: Event) => e.preventDefault(),
-  })))
+const columnItems = computed(() => resource.value?.key === 'holidays'
+  ? []
+  : tableFields.value
+      .filter(([key]) => resource.value?.fields.some(f => f.key === key))
+      .map(([key, header]) => ({
+        label: header,
+        type: 'checkbox' as const,
+        checked: columnVisibility.value[key] !== false,
+        disabled: targetKey.value === key || (timers.value && visibleFields.value.length === 1 && visibleFields.value[0]?.field.key === key) || (codeColumns.value.length === 1 && codeColumns.value[0]?.field.key === key),
+        description: targetKey.value === key
+          ? 'Shown for this search'
+          : undefined,
+        onUpdateChecked: (v: boolean) => (userColumns.value = { ...userColumns.value, [key]: v }),
+        onSelect: (e: Event) => e.preventDefault(),
+      })))
 
 const related = useCommunicationsLinks()
 // A second menu beside this one can fall outside the screen on a phone.
@@ -854,9 +859,15 @@ const placeholder = computed(() => reports.value
     :fit-table="!!resource && !single"
     :title="resource ? resourceLabel(resource) : 'Settings'"
     :icon="view.icon"
-    :description="((reports || grouped) && short) || (showSetup && resource?.key === 'suites') ? undefined : findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
+    :description="((reports || grouped || timers) && short) || (showSetup && resource?.key !== 'arcs') ? undefined : findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
   >
-    <template v-if="deviceKind && !findSetting && !short" #description>
+    <template v-if="timers && !findSetting && !short" #description>
+      {{ view.description }}
+      <ULink class="text-primary underline underline-offset-2" to="/settings/holidays">
+        Holiday dates
+      </ULink>
+    </template>
+    <template v-else-if="deviceKind && !findSetting && !short" #description>
       {{ view.description }}
       <ULink class="text-primary underline underline-offset-2" to="/diagnostics#Network-devices">
         Network diagnostics
@@ -958,12 +969,12 @@ const placeholder = computed(() => reports.value
       <UEmpty
         v-else-if="showSetup"
         :icon="view.icon" :title="view.empty"
-        :description="resource.key === 'suites' ? 'An arm suite lets you arm several areas together. Select at least one area for each suite.' : `All ${items.length} ARC protocols are disabled. You can still view the stored settings.`"
+        :description="resource.key === 'holidays' ? view.description : resource.key === 'suites' ? 'An arm suite lets you arm several areas together. Select at least one area for each suite.' : `All ${items.length} ARC protocols are disabled. You can still view the stored settings.`"
         class="shrink-0"
       >
         <template #actions>
-          <UButton v-if="free" icon="i-lucide-plus" :label="resource.key === 'suites' ? view.add : `Set up ARC ${free.number}`" @click="selected = free" />
-          <UButton icon="i-lucide-eye" :label="resource.key === 'suites' ? 'Show all suites' : 'Show all ARCs'" color="neutral" variant="outline" @click="showAllSlots" />
+          <UButton v-if="free" icon="i-lucide-plus" :label="resource.key === 'arcs' ? `Set up ARC ${free.number}` : view.add" @click="selected = free" />
+          <UButton icon="i-lucide-eye" :label="resource.key === 'suites' ? 'Show all suites' : resource.key === 'holidays' ? 'Show all slots' : 'Show all ARCs'" color="neutral" variant="outline" @click="showAllSlots" />
         </template>
       </UEmpty>
       <UCard v-else :ui="listTableCardUI">
@@ -1059,7 +1070,7 @@ const placeholder = computed(() => reports.value
               :columns="visibleFields" :values="effective(resource.key, row.original)"
               :draft="find(resource.key, row.original.number)?.after" :target="targetKey"
               :zone="resource.key === 'zones' ? state?.zones[String(row.original.number)] : undefined"
-              :device="device(row.original.number)"
+              :device="device(row.original.number)" :assignment="assignment(row.original.number)"
             />
           </template>
           <template v-if="stacked && resource.names" #item-header>
@@ -1127,7 +1138,7 @@ const placeholder = computed(() => reports.value
               <AreaOptions :area="selected.number" class="pt-4" />
             </template>
           </UTabs>
-          <ItemEditor v-else-if="selected" :resource="resource" :item="selected" :filter="findSetting" @clear="clearFind" />
+          <ItemEditor v-else-if="selected" :resource="resource" :item="selected" :filter="findSetting" :assignment="assignment(selected.number)" @clear="clearFind" />
         </template>
       </USlideover>
     </template>

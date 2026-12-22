@@ -19,6 +19,8 @@ export function settingNumber(key: string, input: string) {
     users: /^(?:user\s+|#)(\d+)$/i,
     suites: /^(?:(?:arm )?suite\s+|#)(\d+)$/i,
     keypads: /^(?:(?:keypad|rkp)\s+|#)(\d+)$/i,
+    control_timers: /^(?:(?:control )?timer\s+|#)(\d+)$/i,
+    holidays: /^(?:holiday\s+|#)(\d+)$/i,
     expanders: /^(?:expander\s+|#)(\d+)$/i,
   }
   const number = identifiers[key]?.exec(query)?.[1]

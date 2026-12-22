@@ -18,6 +18,12 @@ export interface Change {
   after: Values
 }
 
+// Older saved drafts can contain a single part of a date. Keep the
+// per-field review for those until the user chooses a complete date.
+export function wholeHoliday(change: Change) {
+  return change.resource.key === 'holidays' && ['day', 'month', 'year'].every(k => k in change.before && k in change.after)
+}
+
 export interface SendResult {
   change: Change
   ok: boolean
@@ -98,7 +104,9 @@ export function useChanges() {
   const { api } = useApi()
   keep()
 
-  const count = computed(() => changes.value.reduce((n, c) => n + Object.keys(c.after).length, 0))
+  const count = computed(() => changes.value.reduce((n, c) => n + (wholeHoliday(c)
+    ? 1
+    : Object.keys(c.after).length), 0))
 
   function find(resource: string, number: number) {
     return changes.value.find(c => keyOf(c.resource.key, c.number) === keyOf(resource, number))
@@ -142,6 +150,40 @@ export function useChanges() {
       changes.value = changes.value.filter(c => c !== change)
   }
 
+  // A holiday is a single packed value. Compare all three parts on send,
+  // so a concurrent month edit cannot silently move a day to another month.
+  function stageHoliday(resource: Resource, item: Item, after: { day: number, month: number, year: number }) {
+    if (sending.value || resource.key !== 'holidays')
+      return
+    const existing = find(resource.key, item.number)
+    const before = Object.fromEntries(Object.keys(after).map(k => [k, existing?.before[k] ?? item.values[k]!]))
+    if (Object.keys(after).every(k => sameValue(item.values[k], (after as Values)[k]))) {
+      if (existing)
+        discard(existing)
+      return
+    }
+    if (existing) {
+      existing.before = before
+      existing.after = after
+      if (existing.observed) {
+        existing.observed = {
+          ...before,
+          ...existing.observed,
+        }
+      }
+      existing.failure = undefined
+    }
+    else {
+      changes.value.push({
+        resource,
+        number: item.number,
+        title: `Holiday ${item.number}`,
+        before,
+        after,
+      })
+    }
+  }
+
   /** The value to show for a field: the staged one if there is one. */
   function current(resource: string, item: Item, field: string): FieldValue | undefined {
     const c = find(resource, item.number)
@@ -160,6 +202,16 @@ export function useChanges() {
   function resolveConflict(change: Change, key: string, keepMine: boolean) {
     if (!change.observed || sending.value)
       return
+    if (wholeHoliday(change)) {
+      if (!keepMine || Object.keys(change.after).every(k => sameValue(change.after[k], change.observed?.[k])))
+        discard(change)
+      else
+        change.before = change.observed
+      change.observed = undefined
+      change.failure = undefined
+      savedAt.value = Date.now()
+      return
+    }
     if (keepMine && !sameValue(change.after[key], change.observed[key])) {
       change.before[key] = change.observed[key]!
     }
@@ -255,6 +307,7 @@ export function useChanges() {
     count,
     risky,
     stage,
+    stageHoliday,
     current,
     discard,
     clearOnSignOut: () => { changes.value = [] },

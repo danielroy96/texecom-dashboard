@@ -62,6 +62,32 @@ describe('passive activity checks', () => {
 })
 
 describe('staged changes', () => {
+  it('checks and resolves a holiday as one date, even for a day-only edit', async () => {
+    const holiday = { ...resource, key: 'holidays' }
+    const original = { day: 24, month: 12, year: 26 }
+    const item = { number: 1, values: original }
+    const selected = { ...original, day: 25 }
+    const observed = { ...original, month: 11 }
+    drafts.stageHoliday(holiday, item, selected)
+    expect(drafts.count.value).toBe(1)
+    api.mockRejectedValueOnce(new ApiError(409, 'conflict', {
+      current: { values: observed },
+    }))
+    await drafts.send()
+    expect(api.mock.calls[0]![1].body).toMatchObject({ expect: original, values: selected })
+    expect(drafts.blocked.value).toBe(true)
+    const date = drafts.find('holidays', 1)!
+    drafts.resolveConflict(date, 'month', true)
+    expect(drafts.blocked.value).toBe(false)
+    expect(date.before).toEqual(observed)
+    expect(date.after).toEqual(selected)
+    date.observed = original
+    drafts.resolveConflict(date, 'month', false)
+    expect(drafts.count.value).toBe(0)
+    drafts.stageHoliday(holiday, item, selected)
+    drafts.stageHoliday(holiday, item, original)
+    expect(drafts.count.value).toBe(0)
+  })
   it('edits mixed flags independently and restores earlier drafts in either order', () => {
     const flags = {
       ...resource,

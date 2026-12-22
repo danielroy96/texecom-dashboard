@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { DiffGroup } from './DiffList.vue'
+
 // Every staged change, before and after, then one button to send them all to the panel.
 
 const open = defineModel<boolean>('open', { default: false })
@@ -28,7 +30,9 @@ const writesOff = computed(() => info.value && !info.value.writes)
 const canSend = computed(() => !writesOff.value && live.value && !sending.value && !blocked.value && (!risky.value || riskAccepted.value))
 
 const issues = computed(() => changes.value.map((change) => {
-  const keys = conflicts(change)
+  const keys = wholeHoliday(change)
+    ? conflicts(change).slice(0, 1)
+    : conflicts(change)
   return {
     change,
     fields: change.resource.fields.filter(f => keys.includes(f.key)),
@@ -43,7 +47,28 @@ function fieldOf(resourceKey: string, key: string) {
 const keyOf = (c: { resource: { key: string }, number: number }) => `${c.resource.key}/${c.number}`
 
 /** The changes as before-and-after boxes, each with a link to where its setting is edited. */
-const groups = computed(() => changes.value.map((c) => {
+const groups = computed<Array<DiffGroup & { target: string }>>(() => changes.value.map((c) => {
+  if (wholeHoliday(c)) {
+    return {
+      key: keyOf(c),
+      target: `review-${keyOf(c)}`,
+      title: `Holiday ${c.number}`,
+      to: {
+        path: '/settings/holidays',
+        query: {
+          item: String(c.number),
+        },
+      },
+      rows: [
+        {
+          label: 'Holiday date',
+          before: holidayReading(c.before).label,
+          after: holidayReading(c.after).label,
+          risk: c.resource.fields.find(f => f.risk)?.risk,
+        },
+      ],
+    }
+  }
   const keys = Object.keys(c.after)
   const first = keys.length === 1 && fieldOf(c.resource.key, keys[0]!)
   return {
@@ -177,24 +202,24 @@ async function sendAll() {
           />
           <div v-for="f in fields" :key="f.key" class="space-y-2 text-sm">
             <h3 class="font-semibold text-highlighted">
-              {{ fieldLabel(f) }}
+              {{ wholeHoliday(c) ? 'Holiday date' : fieldLabel(f) }}
             </h3>
             <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 [&>dt]:text-xs">
               <dt class="text-muted">
                 When editing began
               </dt>
-              <dd>{{ formatValue(f, c.before[f.key]) }}</dd>
+              <dd>{{ wholeHoliday(c) ? holidayReading(c.before).label : formatValue(f, c.before[f.key]) }}</dd>
               <dt class="text-muted">
                 Now on panel
               </dt>
               <dd class="font-medium text-highlighted">
-                {{ formatValue(f, c.observed?.[f.key]) }}
+                {{ wholeHoliday(c) && c.observed ? holidayReading(c.observed).label : formatValue(f, c.observed?.[f.key]) }}
               </dd>
               <dt class="text-muted">
                 Your change
               </dt>
               <dd class="font-medium text-highlighted">
-                {{ formatValue(f, c.after[f.key]) }}
+                {{ wholeHoliday(c) ? holidayReading(c.after).label : formatValue(f, c.after[f.key]) }}
               </dd>
             </dl>
             <div class="flex flex-wrap gap-2">
