@@ -1,61 +1,82 @@
 <script setup lang="ts">
 import type { DiffGroup } from './DiffList.vue'
-import type { Field, FieldValue } from '~/utils/types'
+import type { Change } from '~/composables/useChanges'
 
 // Every staged change, before and after, then one button to send them all to the panel.
 
 const open = defineModel<boolean>('open', { default: false })
-const { changes, count, discard, send, risky, sending, progress, blocked, resolveConflict, stage, volatileDrafts } = useChanges()
+const { changes, count, discard, send, risky, sending, progress, blocked, issues, discardField, volatileDrafts } = useChanges()
 const { info } = usePanel()
+const { readAgain } = useConfig()
+const checking = ref(false)
+const checked = ref(false)
+const readError = ref('')
 const toast = useToast()
 const live = useLivePanel()
 const disarmNotice = useDisarmNotice()
 const riskAccepted = ref(false)
-const resultSummary = ref('')
+const batch = ref<{ key: string, title: string }[]>([])
 watch(() => open.value ? changes.value : null, () => {
   riskAccepted.value = false
 }, { deep: true, flush: 'sync' })
+watch(count, (n) => {
+  if (!n && !sending.value)
+    open.value = false
+})
 watch(open, () => {
   riskAccepted.value = false
-  resultSummary.value = ''
+  checked.value = false
+  batch.value = []
+  readError.value = ''
 })
-const batch = ref<{ key: string, title: string }[]>([])
 const statusBadges = {
-  Waiting: { color: 'neutral', icon: 'i-lucide-hourglass' },
-  Sending: { color: 'primary', icon: 'i-lucide-loader-circle' },
-  Saved: { color: 'success', icon: 'i-lucide-check' },
-  Failed: { color: 'error', icon: 'i-lucide-circle-x' },
+  'Not sent': { color: 'neutral', icon: 'i-lucide-pause' },
+  'Waiting': { color: 'neutral', icon: 'i-lucide-hourglass' },
+  'Sending': { color: 'primary', icon: 'i-lucide-loader-circle' },
+  'Saved': { color: 'success', icon: 'i-lucide-check' },
+  'Failed': { color: 'error', icon: 'i-lucide-circle-x' },
 } as const
 const finished = computed(() => Object.values(progress.value).filter(s => s === 'Failed' || s === 'Saved').length)
 
 const writesOff = computed(() => info.value && !info.value.writes)
-const canSend = computed(() => !writesOff.value && live.value && !disarmNotice.value && !sending.value && !blocked.value && (!risky.value || riskAccepted.value))
-
-const issues = computed(() => changes.value.map((change) => {
-  const keys = wholeHoliday(change)
-    ? conflicts(change).slice(0, 1)
-    : conflicts(change)
-  return {
-    change,
-    fields: change.resource.fields.filter(f => keys.includes(f.key)),
-    inactive: inactiveKeys(change),
-    invalid: textIssues(change),
-  }
-}).filter(i => i.change.failure || i.fields.length || i.inactive.length || i.invalid.length))
-
-function reading(resource: string, field: Field | undefined, value: FieldValue | undefined) {
-  if (!field)
-    return String(value)
-  return twoLineMessage(resource, field)
-    ? messageReading(value)
-    : formatValue(field, value)
-}
-
-function fieldOf(resourceKey: string, key: string) {
-  return changes.value.find(c => c.resource.key === resourceKey)?.resource.fields.find(f => f.key === key)
-}
-
-const keyOf = (c: { resource: { key: string }, number: number }) => `${c.resource.key}/${c.number}`
+const lock = computed(() => {
+  if (writesOff.value)
+    return 'Sending changes is turned off on the alarm service.'
+  if (!live.value)
+    return 'Waiting for current panel status before sending.'
+  if (disarmNotice.value)
+    return `${disarmNotice.value} Disarm all areas before sending.`
+  return ''
+})
+const needsRisk = computed(() => risky.value && !riskAccepted.value)
+const canSend = computed(() => changes.value.length && !lock.value && !sending.value && !checking.value && !blocked.value && !needsRisk.value)
+const keyOf = (c: Change) => `${c.resource.key}/${c.number}`
+const byKey = computed(() => new Map(changes.value.map(c => [
+  keyOf(c),
+  c,
+] as const)))
+const failed = computed(() => changes.value.filter(c => c.failure))
+// A later read (including an automatic panel update) can confirm a lost
+// reply. Summarise the outstanding items using their latest comparison.
+const resultSummary = computed(() => {
+  if (!batch.value.length || sending.value)
+    return ''
+  const saved = batch.value.filter(entry => progress.value[entry.key] === 'Saved').length
+  const pending = changes.value.filter(c => progress.value[keyOf(c)] === 'Not sent').length
+  const refused = changes.value.filter(c => progress.value[keyOf(c)] === 'Failed')
+  const observed = refused.filter(c => c.observed)
+  const matched = observed.filter(c => Object.keys(c.after).every(k => onPanel(c, k))).length
+  const errors = refused.filter(c => c.failure && !c.observed).length
+  const changed = observed.length - matched
+  return [
+    saved && `${saved} saved`,
+    errors && `${errors} failed`,
+    matched && `${matched} already on panel`,
+    changed && `${changed} changed on panel`,
+    pending && `${pending} not sent`,
+  ].filter(Boolean).join(' · ')
+})
+const current = computed(() => batch.value.find(entry => progress.value[entry.key] === 'Sending'))
 
 /** The changes as before-and-after boxes, each with a link to where its setting is edited. */
 const groups = computed<Array<DiffGroup & { target: string }>>(() => changes.value.map((c) => {
@@ -81,7 +102,7 @@ const groups = computed<Array<DiffGroup & { target: string }>>(() => changes.val
     }
   }
   const keys = Object.keys(c.after)
-  const first = keys.length === 1 && fieldOf(c.resource.key, keys[0]!)
+  const first = keys.length === 1 && c.resource.fields.find(f => f.key === keys[0])
   return {
     key: keyOf(c),
     target: `review-${keyOf(c)}`,
@@ -90,8 +111,9 @@ const groups = computed<Array<DiffGroup & { target: string }>>(() => changes.val
       ? settingPlace(c.resource, first, c.number).to
       : undefined,
     rows: keys.map((k) => {
-      const f = fieldOf(c.resource.key, k)
+      const f = c.resource.fields.find(field => field.key === k)
       return {
+        key: k,
         label: f
           ? fieldLabel(f)
           : k,
@@ -99,8 +121,8 @@ const groups = computed<Array<DiffGroup & { target: string }>>(() => changes.val
         to: f && !first
           ? settingPlace(c.resource, f, c.number).to
           : undefined,
-        before: reading(c.resource.key, f, c.before[k]),
-        after: reading(c.resource.key, f, c.after[k]),
+        before: reviewValue(c.resource.key, f, c.before[k]),
+        after: reviewValue(c.resource.key, f, c.after[k]),
         risk: f?.risk,
       }
     }),
@@ -117,13 +139,47 @@ const description = computed(() => {
     return 'Keep this tab open until sending finishes. Submitted changes cannot be cancelled.'
   if (!changes.value.length)
     return undefined
-  if (resultSummary.value && issues.value.length)
-    return resultSummary.value
-  return canJump.value
-    ? `${count.value} changes · ${changes.value.length} items`
-    : 'Nothing reaches the panel until you send it.'
+  return `${count.value} ${count.value === 1
+    ? 'change'
+    : 'changes'} · ${changes.value.length} ${changes.value.length === 1
+    ? 'item'
+    : 'items'}`
 })
-const changeOf = (key: string) => changes.value.find(c => keyOf(c) === key)
+
+function focusSection(id: string) {
+  const el = document.getElementById(id)
+  el?.focus({ preventScroll: true })
+  el?.scrollIntoView({ block: 'start' })
+}
+
+function remove(key: string, field?: string) {
+  const change = byKey.value.get(key)
+  if (!change)
+    return
+  if (field)
+    discardField(change, field)
+  else
+    discard(change)
+}
+
+async function checkFailed() {
+  if (checking.value || !live.value)
+    return
+  checking.value = true
+  checked.value = false
+  readError.value = ''
+  try {
+    for (const resource of new Set(failed.value.map(c => c.resource.key)))
+      await readAgain(resource)
+    checked.value = true
+  }
+  catch (err) {
+    readError.value = explainError(err)
+  }
+  finally {
+    checking.value = false
+  }
+}
 
 const confirmDiscard = ref(false)
 function discardAll() {
@@ -135,17 +191,20 @@ function discardAll() {
 async function sendAll() {
   if (!canSend.value)
     return
-  resultSummary.value = ''
+  readError.value = ''
+  checked.value = false
   batch.value = changes.value.map(c => ({
     key: keyOf(c),
     title: c.title,
   }))
-  const results = await send(riskAccepted.value)
+  const pending = send(riskAccepted.value, () => !lock.value)
+  await nextTick()
+  focusSection('review-progress')
+  const results = await pending
   const saved = results.filter(r => r.ok).length
-  if (saved < results.length) {
-    resultSummary.value = saved
-      ? `${saved} of ${results.length} items saved. Review the remaining changes.`
-      : 'No changes confirmed. Check the messages below.'
+  if (saved < batch.value.length && changes.value.length) {
+    await nextTick()
+    focusSection('review-result')
   }
   else if (saved) {
     toast.add({
@@ -175,13 +234,16 @@ async function sendAll() {
     </template>
     <template #body>
       <div v-if="sending" class="space-y-3">
-        <UProgress
-          :model-value="finished" :max="batch.length"
-          :get-value-label="() => 'Sending settings'" :get-value-text="(value, total) => `${value} of ${total} complete`"
-        />
-        <p role="status" class="text-sm text-muted tabular-nums">
-          Sending changes · {{ finished }} of {{ batch.length }} complete
-        </p>
+        <div id="review-progress" tabindex="-1" class="sticky top-0 z-1 space-y-2 bg-default pb-3 text-sm outline-none">
+          <UProgress
+            :model-value="finished" :max="batch.length"
+            :get-value-label="() => 'Sending settings'" :get-value-text="(value, total) => `${value} of ${total} complete`"
+          />
+          <p role="status" class="flex flex-wrap justify-between gap-1 tabular-nums">
+            <span class="font-medium wrap-anywhere text-highlighted">Sending {{ current?.title }}</span>
+            <span class="text-muted">{{ finished }} of {{ batch.length }} complete</span>
+          </p>
+        </div>
         <div v-for="entry in batch" :key="entry.key" class="flex items-start justify-between gap-2 text-sm wrap-anywhere">
           <span class="py-0.5">{{ entry.title }}</span>
           <UBadge
@@ -197,104 +259,95 @@ async function sendAll() {
           v-if="volatileDrafts" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
           title="This browser couldn’t store your changes" description="Reloading or closing this tab will lose the remaining changes."
         />
-        <UAlert
-          v-if="writesOff"
-          color="neutral"
-          variant="subtle"
-          icon="i-lucide-lock"
-          title="Changes are turned off on the service"
-          description="Sending changes is turned off in the alarm service's settings, so these can be reviewed but not sent yet."
-        />
-        <UAlert v-if="!live" title="Waiting for current panel status before sending" color="warning" icon="i-lucide-unplug" />
-        <UAlert
-          v-else-if="!writesOff && disarmNotice" color="warning" variant="subtle" icon="i-lucide-lock"
-          :title="disarmNotice" description="You can send these changes once all areas are disarmed."
-        />
-        <div v-for="{ change: c, fields, inactive, invalid } in issues" :key="keyOf(c)" class="space-y-3 wrap-anywhere">
+        <div v-if="resultSummary || failed.length || checked" id="review-result" tabindex="-1" role="status" class="space-y-2 outline-none">
           <UAlert
-            v-if="c.failure || fields.length" :title="c.title" :description="c.failure || 'The panel value has changed. Review it before sending.'"
-            color="error" variant="subtle" icon="i-lucide-circle-x"
+            v-if="checked" title="Panel values checked" color="info" variant="subtle" icon="i-lucide-list-checks"
+            description="Review the remaining changes below before sending." :ui="{ root: 'gap-2 p-3' }"
           />
-          <div v-for="f in fields" :key="f.key" class="space-y-2 text-sm">
-            <h3 class="font-semibold text-highlighted">
-              {{ wholeHoliday(c) ? 'Holiday date' : fieldLabel(f) }}
-            </h3>
-            <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 [&>dt]:text-xs">
-              <dt class="text-muted">
-                When editing began
-              </dt>
-              <dd class="whitespace-pre-wrap">
-                {{ wholeHoliday(c) ? holidayReading(c.before).label : reading(c.resource.key, f, c.before[f.key]) }}
-              </dd>
-              <dt class="text-muted">
-                Now on panel
-              </dt>
-              <dd class="font-medium whitespace-pre-wrap text-highlighted">
-                {{ wholeHoliday(c) && c.observed ? holidayReading(c.observed).label : reading(c.resource.key, f, c.observed?.[f.key]) }}
-              </dd>
-              <dt class="text-muted">
-                Your change
-              </dt>
-              <dd class="font-medium whitespace-pre-wrap text-highlighted">
-                {{ wholeHoliday(c) ? holidayReading(c.after).label : reading(c.resource.key, f, c.after[f.key]) }}
-              </dd>
-            </dl>
-            <div class="flex flex-wrap gap-2">
-              <UButton icon="i-lucide-server" label="Use panel value" color="neutral" variant="outline" class="max-sm:w-full max-sm:justify-center" @click="resolveConflict(c, f.key, false)" />
-              <UButton
-                icon="i-lucide-git-compare" label="Review my change against the new value" class="max-w-full max-sm:w-full max-sm:justify-center"
-                :ui="{ label: 'text-center whitespace-normal text-balance' }"
-                @click="resolveConflict(c, f.key, true)"
-              />
-            </div>
-          </div>
           <UAlert
-            v-for="{ field, error } in invalid" :key="field.key" color="error" variant="subtle" icon="i-lucide-type"
-            :title="`${c.title} · ${fieldLabel(field)}`" :description="error"
+            v-else :title="resultSummary || 'Some changes weren’t confirmed'" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+            description="Only the remaining changes are shown below. Check them before sending again."
+            :ui="{ root: 'gap-2 p-3', title: 'text-balance' }"
           >
-            <template #actions>
+            <template v-if="failed.length" #actions>
               <UButton
-                :to="settingPlace(c.resource, field, c.number).to"
-                :aria-label="`Edit ${fieldLabel(field)}`" label="Edit" icon="i-lucide-pencil"
-                color="neutral" variant="outline" size="sm" @click="open = false"
+                label="Check panel values" icon="i-lucide-refresh-cw" size="sm" color="neutral" variant="outline"
+                :disabled="!live" :loading="checking" @click="checkFailed"
               />
             </template>
           </UAlert>
-          <div v-for="k in inactive" :key="k" class="flex flex-wrap items-center gap-2 text-sm">
-            {{ c.title }} · {{ fieldOf(c.resource.key, k)?.label }} no longer applies.
-            <UButton icon="i-lucide-trash-2" label="Discard this field" variant="outline" @click="stage(c.resource, { number: c.number, values: { ...c.dependencies, ...c.before } }, c.title, k, c.before[k]!)" />
-          </div>
+          <UAlert v-if="readError" color="error" variant="subtle" icon="i-lucide-circle-x" title="Couldn’t check panel values" :description="readError" />
         </div>
-        <DiffList :groups="groups" before-label="When editing began" after-label="After sending">
-          <template #setting="{ row }">
-            <ULink v-if="row.to" :to="row.to" class="text-primary underline" @click="open = false">
+        <DiffList :groups="groups" before-label="Previous value" after-label="Your change">
+          <template #setting="{ row, group }">
+            <ULink v-if="row.to" :to="row.to" :aria-label="`Edit ${row.label} · ${group.title}`" class="text-primary underline" @click="open = false">
               {{ row.label }}
             </ULink>
             <template v-else>
               {{ row.label }}
             </template>
           </template>
+          <template #setting-actions="{ row, group }">
+            <div v-if="row.key && group.rows.length > 1" class="mt-1">
+              <UButton
+                size="xs" color="neutral" variant="ghost" icon="i-lucide-undo-2" class="-ms-1.5"
+                label="Discard" :aria-label="`Discard ${row.label} · ${group.title}`" @click="remove(group.key, row.key)"
+              />
+            </div>
+          </template>
           <template #actions="{ group }">
-            <UButton v-if="group.to" :to="group.to" size="xs" color="neutral" variant="ghost" icon="i-lucide-pencil" label="Edit" :aria-label="`Edit ${group.title}`" :ui="{ leadingIcon: 'hidden @xs/diff:block' }" @click="open = false" />
-            <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" label="Discard item" :ui="{ leadingIcon: 'hidden @xs/diff:block' }" :aria-label="`Discard item · Discard changes to ${group.title}`" @click="changeOf(group.key) && discard(changeOf(group.key)!)" />
+            <UButton
+              v-if="group.to" :to="group.to" size="xs" color="neutral" variant="ghost" icon="i-lucide-pencil" label="Edit"
+              :aria-label="`Edit ${group.title}`" :ui="{ leadingIcon: 'hidden @md/diff:block' }" @click="open = false"
+            />
+            <UButton
+              size="xs" color="neutral" variant="ghost" icon="i-lucide-trash-2" :label="group.rows.length > 1 ? 'Discard item' : 'Discard'"
+              :ui="{ leadingIcon: 'hidden @md/diff:block' }" :aria-label="`Discard item · Discard changes to ${group.title}`" @click="remove(group.key)"
+            />
+          </template>
+          <template #footer="{ group }">
+            <p v-if="byKey.get(group.key)?.failure" class="flex items-start gap-2 border-t border-default bg-error/5 px-3 py-2 text-sm wrap-anywhere text-error sm:px-4">
+              <UIcon name="i-lucide-circle-x" class="mt-0.5 shrink-0" />
+              {{ byKey.get(group.key)?.failure }}
+            </p>
+            <p v-else-if="batch.length && progress[group.key] === 'Not sent'" class="flex items-center gap-2 border-t border-default px-3 py-2 text-sm text-muted sm:px-4">
+              <UIcon name="i-lucide-pause" /> Not sent
+            </p>
+            <ReviewProblems
+              v-if="issues.has(group.key)" :issue="issues.get(group.key)!" @edit="open = false"
+            />
           </template>
         </DiffList>
-        <UAlert v-if="risky && !writesOff" color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Risky changes" :ui="{ root: 'gap-2 p-3' }">
-          <template #description>
-            <p>Review the effects listed under each change.</p>
-            <UCheckbox v-model="riskAccepted" class="mt-2" label="I understand the risks" />
-          </template>
-        </UAlert>
+        <div v-if="risky && !writesOff" id="review-risk" tabindex="-1" class="rounded-lg focus-visible:outline-2 focus-visible:outline-primary">
+          <UAlert color="warning" variant="subtle" icon="i-lucide-triangle-alert" title="Risky changes" :ui="{ root: 'gap-2 p-3' }">
+            <template #description>
+              <p>Review the effects listed under each change before sending.</p>
+              <UCheckbox v-model="riskAccepted" class="mt-2" label="I understand the risks" />
+            </template>
+          </UAlert>
+        </div>
       </div>
     </template>
     <template v-if="changes.length && !sending" #footer>
-      <div class="flex w-full flex-wrap items-center justify-between gap-2">
-        <UButton color="neutral" variant="ghost" icon="i-lucide-trash-2" label="Discard all" @click="confirmDiscard = true" />
+      <div class="w-full space-y-2">
+        <p v-if="lock" role="status" class="flex items-start gap-2 text-sm text-muted">
+          <UIcon :name="live ? 'i-lucide-lock' : 'i-lucide-unplug'" class="mt-0.5 shrink-0" />
+          {{ lock }}
+        </p>
         <UButton
-          v-if="!writesOff" icon="i-lucide-send" label="Send to panel"
-          :disabled="!canSend"
-          @click="sendAll"
+          v-if="blocked" size="sm" variant="soft" color="warning" icon="i-lucide-triangle-alert" trailing-icon="i-lucide-arrow-up-right"
+          :label="`Review ${issues.size} ${issues.size === 1 ? 'item' : 'items'} needing attention`" :ui="{ label: 'whitespace-normal text-start' }"
+          @click="focusSection(`review-${issues.keys().next().value}`)"
         />
+        <UButton
+          v-else-if="needsRisk && !writesOff" size="sm" variant="soft" color="warning" icon="i-lucide-triangle-alert" trailing-icon="i-lucide-arrow-down"
+          label="Review risks before sending" @click="focusSection('review-risk')"
+        />
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <UButton color="neutral" variant="ghost" icon="i-lucide-trash-2" label="Discard all" @click="confirmDiscard = true" />
+          <UButton v-if="writesOff" color="neutral" variant="outline" label="Done" @click="open = false" />
+          <UButton v-else icon="i-lucide-send" label="Send to panel" :disabled="!canSend" @click="sendAll" />
+        </div>
       </div>
     </template>
   </USlideover>

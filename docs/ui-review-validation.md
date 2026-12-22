@@ -98,3 +98,17 @@ See the tests for [panel connections](../test/panelConnection.test.ts) and [cach
 | Stage an individual edit before opening Edit together. Undo a bulk edit after a read reorders the rows. | Earlier edits and the original expected values stay with their item numbers. Fresh panel readings of other fields stay intact. See the [editing tests](../test/editing.test.ts). |
 | Show all outputs and select all 102. Open Selected, then toggle User test and open the list of affected outputs. Undo without sending. | Both long lists support keyboard scrolling. Review all counts the staged settings across the dashboard. |
 | Reload with the 102 outputs staged. Repeat with the previous storage format. Simulate a full session store on the next edit. | Both formats restore the settings. A failed save clears the outdated copy, retains all current edits in memory and warns before a reload can lose them. |
+
+## Review and send
+
+| Check | Expected result |
+|---|---|
+| In Edit together for zones 9–11, choose Chime 1 and toggle Remote test. Discard just Remote test for each zone in Review. | The count drops from six changes to three. Only Chime appears in the requests. |
+| Delay the first reply and return a busy response for the second request. Try Escape while sending. | The drawer stays open during the send. The first item is saved, the second reports the busy action and the third stays unsent. Checking the panel and retrying sends only the remaining pair. Restore all three to Off and read back. |
+| With intercepted replies, signal an exit delay while the first request is in progress. Then signal disarmed, followed by a lost connection. | The other two requests stay unsent. The footer explains why sending is blocked. Disarming enables a manual retry. Losing the link disables it again. |
+| Lose a reply after the simulator accepts a change. Allow an automatic update, then repeat with a stale response and use Check panel values. | Review identifies the matching value on the panel. Remove from review clears it without another write. |
+| Set different chime tones for Front Door in two browser sessions. Send from one. | The other shows the previous, current and proposed values. Use panel value drops the draft. Keep my change updates the comparison and requires a separate Send. Restore Off. |
+| Change the group of the first two panel outputs from Area to Door control. Follow Choose door. | The incompatible numbers block sending and the link opens the applicable setting on the right output. Discard without writing. |
+| Change two disabled ARC protocols to Fast Format. Accept the risk, discard one ARC, then accept and reopen Review. | Both changing the selection and reopening Review require a new acknowledgement. Discard without writing. |
+
+The busy reply and lost responses were simulated in the browser. The successful writes, readbacks and competing edits used the simulated panel. The [editing tests](../test/editing.test.ts) also cover service interruptions, partially written settings, changed dependencies and the expected values sent on retry.

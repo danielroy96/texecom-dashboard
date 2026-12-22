@@ -6,6 +6,7 @@ import type { TableColumn } from '@nuxt/ui'
 // (a tick), actions after it (Undo, a link to the setting) and a footer (why a send failed).
 
 export interface DiffRow {
+  key?: string
   label: string
   to?: DiffGroup['to']
   /** Its manual reference, shown small. */
@@ -90,11 +91,12 @@ const ui = {
       <UTable :data="g.rows" :columns="columns" :expanded="expanded(g.rows)" :ui="ui">
         <template #label-cell="{ row: { original: r } }">
           <span class="@max-[22rem]/diff:font-medium @max-[22rem]/diff:text-highlighted">
-            <slot name="setting" :row="r">
+            <slot name="setting" :row="r" :group="g">
               {{ r.label }}
             </slot>
           </span>
           <span v-if="r.ref" class="block text-xs text-dimmed @max-[22rem]/diff:ms-1.5 @max-[22rem]/diff:inline">{{ r.ref }}</span>
+          <slot name="setting-actions" :row="r" :group="g" />
         </template>
         <template #before-cell="{ row: { original: r } }">
           <span aria-hidden="true" class="hidden text-xs text-dimmed @max-[22rem]/diff:block">{{ beforeLabel ?? 'Was' }}</span>

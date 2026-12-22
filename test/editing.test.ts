@@ -218,7 +218,7 @@ describe('staged changes', () => {
     let finish!: () => void
     api.mockReturnValueOnce(new Promise<void>((resolve) => {
       finish = resolve
-    })).mockRejectedValueOnce(new ApiError(423, 'locked'))
+    })).mockRejectedValueOnce(new ApiError(400, 'Invalid field'))
     for (const number of [9, 10, 11])
       drafts.stage(resource, { ...zone, number }, 'Zone', 'name', 'New')
     const pending = drafts.send()
@@ -234,6 +234,92 @@ describe('staged changes', () => {
     expect(drafts.progress.value['zones/10']).toBe('Failed')
     await drafts.send()
     expect(api.mock.calls[3]?.[0]).toBe('config/zones/10')
+    expect(drafts.count.value).toBe(0)
+  })
+  it.each([0, 401, 403, 423, 429, 502, 503])('pauses the rest of a batch on a service-wide failure (%i)', async (status) => {
+    api.mockResolvedValueOnce({}).mockRejectedValueOnce(new ApiError(status, 'Request failed'))
+    for (const number of [9, 10, 11])
+      drafts.stage(resource, { ...zone, number }, 'Zone', 'name', 'New')
+    const results = await drafts.send()
+    expect(results.map(r => r.ok)).toEqual([true, false])
+    expect(drafts.progress.value).toEqual({ 'zones/9': 'Saved', 'zones/10': 'Failed', 'zones/11': 'Not sent' })
+    expect(drafts.count.value).toBe(2)
+    await drafts.send()
+    expect(api.mock.calls.map(c => c[0])).toEqual([
+      'config/zones/9',
+      'config/zones/10',
+      'config/zones/10',
+      'config/zones/11',
+    ])
+  })
+  it('checks live status between items and leaves the unattempted draft intact', async () => {
+    let live = true
+    api.mockImplementationOnce(async () => {
+      live = false
+    })
+    for (const number of [9, 10])
+      drafts.stage(resource, { ...zone, number }, 'Zone', 'name', 'New')
+    await drafts.send(false, () => live)
+    expect(api).toHaveBeenCalledTimes(1)
+    expect(drafts.progress.value['zones/10']).toBe('Not sent')
+    expect(drafts.find('zones', 10)?.failure).toBeUndefined()
+  })
+  it('shows a busy reply instead of asking for a conflict decision and stops sending', async () => {
+    api.mockRejectedValueOnce(new ApiError(409, 'busy', { code: 'busy', busy_with: 'reading settings' }))
+    for (const number of [9, 10])
+      drafts.stage(resource, { ...zone, number }, 'Zone', 'name', 'New')
+    await drafts.send()
+    expect(api).toHaveBeenCalledTimes(1)
+    expect(drafts.find('zones', 9)?.failure).toContain('reading settings')
+    expect(drafts.blocked.value).toBe(false)
+  })
+  it('keeps a verified partial write out of the next request', async () => {
+    const item = {
+      ...zone,
+      values: { name: 'Door', chime: 0 },
+    }
+    const r = {
+      ...resource,
+      fields: [
+        field,
+        { ...field, key: 'chime', kind: 'int' as const },
+      ],
+    }
+    drafts.stage(r, item, 'Door', 'name', 'Hall')
+    drafts.stage(r, item, 'Door', 'chime', 2)
+    api.mockRejectedValueOnce(new ApiError(502, 'partial', {
+      written: ['chime'],
+    }))
+    await drafts.send()
+    const change = drafts.find('zones', 9)!
+    expect(change.observed).toEqual({ chime: 2, name: 'Door' })
+    expect(drafts.blocked.value).toBe(true)
+    drafts.resolveConflict(change, 'chime', false)
+    await drafts.send()
+    expect(api.mock.calls[1]![1].body).toMatchObject({
+      values: { name: 'Hall' },
+    })
+    expect(api.mock.calls[1]![1].body.expect).toEqual({ name: 'Door' })
+  })
+  it('retires a lost-reply warning when the panel confirms the value and never resends it', async () => {
+    const { notePanelValues, onPanel } = await import('~/composables/useChanges')
+    drafts.stage(resource, zone, 'Door', 'name', 'Hall')
+    api.mockRejectedValueOnce(new ApiError(0, 'Lost reply'))
+    await drafts.send()
+    const change = drafts.find('zones', 9)!
+    expect(change.failure).toMatch(/No reply/)
+    notePanelValues('zones', [
+      {
+        ...zone,
+        values: { name: 'Hall' },
+      },
+    ])
+    expect(change.failure).toBeUndefined()
+    expect(onPanel(change, 'name')).toBe(true)
+    expect(drafts.blocked.value).toBe(true)
+    drafts.resolveConflict(change, 'name', false)
+    await drafts.send()
+    expect(api).toHaveBeenCalledTimes(1)
     expect(drafts.count.value).toBe(0)
   })
   it('requires a deliberate conflict decision before replacing expect', async () => {
@@ -277,6 +363,50 @@ describe('staged changes', () => {
     expect(drafts.blocked.value).toBe(true)
     await drafts.send()
     expect(api).not.toHaveBeenCalled()
+    notePanelValues('zones', [zone])
+    expect(drafts.blocked.value).toBe(false)
+    expect(drafts.find('zones', 9)?.after).toEqual({ name: 'Mine' })
+  })
+  it('checks a stored type when the output group changes, including after a fresh read', async () => {
+    const { notePanelValues } = await import('~/composables/useChanges')
+    const type = {
+      ...field,
+      kind: 'enum' as const,
+      key: 'area_type',
+      when: { field: 'group', equals: 2 },
+      options: [
+        { label: 'Bell', value: 4 },
+      ],
+    }
+    const r = {
+      ...resource,
+      key: 'outputs',
+      fields: [
+        type,
+        { ...field, key: 'group' },
+      ],
+    }
+    const item = {
+      number: 2,
+      values: { group: 1, area_type: 99 },
+    }
+    drafts.stage(r, item, 'Output', 'group', 2)
+    expect(drafts.blocked.value).toBe(true)
+    expect(await drafts.send()).toEqual([])
+    notePanelValues('outputs', [
+      {
+        number: 2,
+        values: { group: 1, area_type: 4 },
+      },
+    ])
+    expect(drafts.blocked.value).toBe(false)
+    drafts.discard()
+    drafts.stage(r, {
+      number: 2,
+      values: { group: 2, area_type: 99 },
+    }, 'Output', 'area_type', 4)
+    notePanelValues('outputs', [item])
+    expect(drafts.blocked.value).toBe(true)
   })
   it('blocks a hidden staged output and recognises keyswitch exclusions', () => {
     const type = {
