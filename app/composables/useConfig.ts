@@ -128,6 +128,18 @@ export function useConfigItems(resource: MaybeRefOrGetter<string | undefined>) {
     }
   })
   const items = computed(() => query.data.value?.items ?? [])
+  // A fast background check can finish before the first events stream opens.
+  // If its notification never arrives, look in the shared cache once more.
+  // A busy panel can still be checking. Leave further updates to its events.
+  watch(() => query.data.value?.checking && !query.error.value && toValue(resource), (key, _, onCleanup) => {
+    if (!key)
+      return
+    const timer = setTimeout(() => {
+      if (!query.isLoading.value)
+        void query.refetch()
+    }, 2000)
+    onCleanup(() => clearTimeout(timer))
+  }, { immediate: true })
   return {
     ...query,
     items,

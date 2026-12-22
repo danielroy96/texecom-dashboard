@@ -58,6 +58,7 @@ describe('shared panel settings', () => {
       api,
       load,
       schema,
+      openSettings: (key: string) => app.runWithContext(() => scope.run(() => useConfigItems(key))!),
       openDevices: () => app.runWithContext(() => scope.run(() => useDiagnosticQuery('devices'))!),
       stop() {
         scope.stop()
@@ -65,6 +66,50 @@ describe('shared panel settings', () => {
       },
     }
   }
+
+  it('recovers a missed background check once, shared between views, without forcing a panel read', async ({ onTestFinished }) => {
+    vi.useFakeTimers()
+    onTestFinished(() => vi.useRealTimers())
+    const { api, openSettings, stop } = setup()
+    onTestFinished(stop)
+    const old = { stale: true, checking: true, items: [] }
+    api.mockResolvedValueOnce(old).mockResolvedValueOnce({
+      items: [
+        {
+          number: 1,
+          values: { entry_time: 45 },
+        },
+      ],
+    })
+    const a = openSettings('areas')
+    const b = openSettings('areas')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(a.checking.value).toBe(true)
+    expect(api).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(b.stale.value).toBe(false)
+    expect(a.items.value[0]?.values.entry_time).toBe(45)
+    expect(api.mock.calls.map(args => args[0])).toEqual(['config/areas?stale=1', 'config/areas?stale=1'])
+  })
+
+  it('does not poll a busy panel or repeat a successful config event', async ({ onTestFinished }) => {
+    vi.useFakeTimers()
+    onTestFinished(() => vi.useRealTimers())
+    const { api, config, openSettings, stop } = setup()
+    onTestFinished(stop)
+    api.mockResolvedValue({ stale: true, checking: true, items: [] })
+    const areas = openSettings('areas')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(api).toHaveBeenCalledTimes(2)
+    expect(areas.checking.value).toBe(true)
+    const zones = openSettings('zones')
+    await vi.advanceTimersByTimeAsync(10)
+    api.mockResolvedValue({ items: [] })
+    config.changed('zones')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(zones.checking.value).toBe(false)
+    expect(api).toHaveBeenCalledTimes(4)
+  })
 
   it('follows a new test call schedule after Read again and forgets it at sign-out', async ({ onTestFinished }) => {
     const { linked, config, api, stop } = setup()
