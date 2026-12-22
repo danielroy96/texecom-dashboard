@@ -17,6 +17,7 @@ const inactive = computed(() => new Map(props.resource.key === 'arcs'
 const stored = computed(() => editable.value.filter(f => inactive.value.get(f.key) === records.value.length))
 const fields = computed(() => editable.value.filter(f => showStored.value || !stored.value.includes(f)
   || props.items.some((item, i) => !sameValue(item.values[f.key], records.value[i]?.[f.key]))))
+const reportRisk = computed(() => sharedReportRisk(props.resource.key, fields.value))
 const changed = computed(() => initial.some((v, i) => props.resource.fields.some(f => !sameValue(v[f.key], records.value[i]?.[f.key]))))
 function differs(f: Field) {
   return records.value.some(v => !sameValue(v[f.key], records.value[0]?.[f.key]))
@@ -76,6 +77,10 @@ function undo() {
       color="warning" variant="subtle" icon="i-lucide-list-filter"
       :title="`Changes include ${hidden.size} ${hidden.size === 1 ? 'item' : 'items'} hidden by the current filters.`"
     />
+    <UAlert
+      v-if="reportRisk" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+      title="Check report codes with the ARC" :description="reportRisk"
+    />
     <section v-for="group in sections(fields)" :key="group.name" class="space-y-5">
       <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}
@@ -101,6 +106,7 @@ function undo() {
         </fieldset>
         <FieldControl
           v-else :field="field" :value="records[0]?.[field.key]" :mixed="differs(field)" :original="records[0]?.[field.key]" :times-near="Number(initial[0]?.[field.key])"
+          :report-code="isReportList(resource.key)" :shared-risk="reportRisk"
           @change="v => set(field, () => v)"
         />
         <USwitch

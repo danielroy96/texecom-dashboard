@@ -74,6 +74,7 @@ const shownFields = computed(() => props.resource.fields
   .filter(f => applies(f, staged.value) && (exact.value
     ? exact.value === f.key
     : matches(f, props.filter ?? '')) && (!(props.onlyChanged || changedOnly.value) || !sameValue(staged.value[f.key], props.item.values[f.key]))))
+const reportRisk = computed(() => sharedReportRisk(props.resource.key, shownFields.value))
 // Fields few people need (a record of what the keypad was last told) go under More, unless
 // they're what was searched for. A section whose settings share one manual reference (Zone setup
 // (5.1)) shows it once, by its heading, unless it only repeats the heading.
@@ -187,6 +188,10 @@ function applyPreset(name: string | undefined) {
         <UButton :disabled="!plan.length" icon="i-lucide-clipboard-paste" label="Stage these changes" @click="doPaste" />
       </template>
     </UModal>
+    <UAlert
+      v-if="reportRisk" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+      title="Check report codes with the ARC" :description="reportRisk"
+    />
     <template v-for="block in blocks" :key="block.key">
       <section v-if="!block.group" class="space-y-2">
         <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
@@ -222,6 +227,7 @@ function applyPreset(name: string | undefined) {
             :saved-summary="field.key === 'function' || (resource.key === 'users' && field.key === 'type')"
             :show-status="mixed"
             :hide-ref="!hideSection && !!block.group.ref && (groups.length > 1 || !!only)"
+            :report-code="isReportList(resource.key)" :shared-risk="reportRisk"
             @change="v => stage(resource, item, title, field.key, v)"
           />
           <UAlert
@@ -247,6 +253,7 @@ function applyPreset(name: string | undefined) {
             :value="current(resource.key, item, field.key)"
             :original="item.values[field.key]"
             :values="staged"
+            :report-code="isReportList(resource.key)" :shared-risk="reportRisk"
             @change="v => stage(resource, item, title, field.key, v)"
           />
         </div>

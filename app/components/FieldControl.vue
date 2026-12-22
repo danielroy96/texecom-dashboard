@@ -21,6 +21,9 @@ const props = defineProps<{
   showStatus?: boolean
   /** Leave the manual reference out (its section heading shows it). */
   hideRef?: boolean
+  reportCode?: boolean
+  /** Shown once above all the report codes in this editor. */
+  sharedRisk?: string
 }>()
 const emit = defineEmits<{ change: [value: FieldValue] }>()
 
@@ -56,7 +59,13 @@ const optionUI = {
 }
 // Long lists (zone types, output types) get a search.
 const searchable = computed(() => options.value.length > 8)
-// What the chosen option does, for a list of choices.
+const optionSearch = computed(() => ({
+  'placeholder': props.reportCode ? 'Code or description' : 'Search',
+  'aria-label': `Search ${fieldLabel(props.field)}`,
+}))
+const localRisk = computed(() => props.field.writable && props.field.risk !== props.sharedRisk
+  ? props.field.risk
+  : undefined)
 const chosenHelp = computed(() => !props.mixed && props.field.kind === 'enum'
   ? props.field.option_help?.[String(props.value)]
   : undefined)
@@ -134,7 +143,7 @@ const hint = computed(() => {
   <UFormField
     :label="field.label"
     :description="field.help"
-    :help="field.writable ? field.risk : undefined"
+    :help="localRisk"
     :orientation="isSwitch ? 'horizontal' : 'vertical'"
     :ui="isSwitch ? switchUI : { label: 'min-w-0 wrap-anywhere', hint: 'shrink-0 tabular-nums' }"
     :error="field.unit === 'hhmm' && !mixed && !schedule ? 'Enter a valid 24-hour time' : undefined"
@@ -213,10 +222,18 @@ const hint = computed(() => {
         :items="options"
         :ui="optionUI"
         value-key="value"
-        :search-input="{ placeholder: 'Search' }"
+        :search-input="optionSearch"
         class="w-full"
         @update:model-value="(v: unknown) => emit('change', v as number)"
-      />
+      >
+        <template v-if="reportCode" #default>
+          <span v-if="mixed" class="text-muted">Mixed values</span>
+          <ReportCode v-else :label="formatValue(field, value)" />
+        </template>
+        <template v-if="reportCode" #item-label="{ item }">
+          <ReportCode :label="item.label" />
+        </template>
+      </USelectMenu>
       <USelect
         v-else
         :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
@@ -281,12 +298,12 @@ const hint = computed(() => {
       Was {{ formatValue(field, original) }}.
       <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-undo-2" label="Undo" @click="emit('change', original as FieldValue)" />
     </p>
-    <template v-if="field.writable && field.risk" #help>
+    <template v-if="localRisk" #help>
       <UAlert
         color="warning"
         variant="subtle"
         icon="i-lucide-triangle-alert"
-        :description="field.risk"
+        :description="localRisk"
         :ui="{ root: 'gap-2 p-3', icon: 'size-4', description: 'text-xs leading-relaxed' }"
       />
     </template>
