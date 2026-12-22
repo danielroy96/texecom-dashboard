@@ -36,7 +36,13 @@ export function dayBounds(day: string, zone: string): Bounds {
 
 /** The panel's own wall-clock time ("2026-12-03 19:35:54") as a moment (ms). */
 export function panelMoment(time: string, zone: string) {
-  return parseDateTime(time.replace(' ', 'T')).toDate(zone).getTime()
+  try {
+    return parseDateTime(time.replace(' ', 'T')).toDate(zone).getTime()
+  }
+  catch {
+    // An unset panel clock can leave entries without a usable calendar date.
+    return NaN
+  }
 }
 
 /** Marks for the hour axis: midnight to midnight, every few hours. */
@@ -56,24 +62,39 @@ export function hourMarks(day: string, zone: string, every = 3) {
   ]
 }
 
+type AreaState = Armed | 'disarmed'
+
+function stateAfter(e: LogEntry, previous: AreaState): AreaState {
+  if (e.group === DISARMED)
+    return 'disarmed'
+  return PART_CODES.has(e.code) || (e.code === REARM && previous === 'part')
+    ? 'part'
+    : 'armed'
+}
+
 const has = (e: LogEntry, area: number) => (e.areas & (1 << (area - 1))) !== 0
 
 /**
  * When an area was armed in the day, from the log's entries (newest first, as the service gives
  * them, starting some days before). With nothing to say how the day began it's unknown until the
- * first arm or disarm: a first disarm means it was armed. `current` is the area's state now, for
- * a log with nothing about it at all.
+ * first arm or disarm: a first disarm means it was armed. Use a live state only
+ * to detect a missing transition, never to fill in a day with no log.
  */
-export function armedSpans(entries: LogEntry[], area: number, zone: string, bounds: Bounds, now: number, current?: Armed | 'disarmed'): ArmedSpan[] {
+export function armedSpans(entries: LogEntry[], area: number, zone: string, bounds: Bounds, now: number, current?: AreaState): ArmedSpan[] {
   const changes = entries
     .filter(e => has(e, area) && (e.group === ARMED || e.group === DISARMED))
+    .map(e => ({
+      ...e,
+      at: panelMoment(e.panel_time, zone),
+    }))
+    .filter(e => Number.isFinite(e.at) && e.at < Math.min(bounds.to, now))
     .reverse()
   const end = Math.min(bounds.to, now)
-  let state: Armed | 'disarmed' = changes.length
+  let state: AreaState = changes.length
     ? changes[0]!.group === DISARMED
       ? 'armed'
       : 'disarmed'
-    : current ?? 'unknown'
+    : 'unknown'
   let since = bounds.from
   const spans: ArmedSpan[] = []
   const close = (at: number) => {
@@ -83,16 +104,15 @@ export function armedSpans(entries: LogEntry[], area: number, zone: string, boun
     since = Math.max(since, Math.min(at, end))
   }
   for (const e of changes) {
-    const next = e.group === DISARMED
-      ? 'disarmed'
-      : PART_CODES.has(e.code) || (e.code === REARM && state === 'part')
-        ? 'part'
-        : 'armed'
+    const next = stateAfter(e, state)
     if (next === state)
       continue
-    close(panelMoment(e.panel_time, zone))
+    close(e.at)
     state = next
   }
+  // A live state can disprove the last stretch but cannot date the missing change.
+  if (current && state !== current && now >= bounds.from && now < bounds.to)
+    state = 'unknown'
   close(end)
   return spans
 }
@@ -110,8 +130,10 @@ export function dayMarks(entries: LogEntry[], zone: string, bounds: Bounds) {
   return entries
     .flatMap((entry) => {
       const kind = MARKS[entry.group]
+      if (!kind)
+        return []
       const at = panelMoment(entry.panel_time, zone)
-      return kind && at >= bounds.from && at < bounds.to
+      return at >= bounds.from && at < bounds.to
         ? [
             { entry, kind, at },
           ]
@@ -125,18 +147,21 @@ export function activeSpans(states: HistoryState[], bounds: Bounds, now: number)
   const end = Math.min(bounds.to, now)
   const on: Span[] = []
   const unknown: Bounds[] = []
-  if (!states.length || states[0]!.lu * 1000 > bounds.from + 60_000) {
+  const ordered = states.filter(s => Number.isFinite(s?.lu)).sort((a, b) => a.lu - b.lu)
+  if (end <= bounds.from)
+    return { on, unknown }
+  if (!ordered.length || ordered[0]!.lu * 1000 > bounds.from) {
     unknown.push({
       from: bounds.from,
-      to: states.length
-        ? Math.min(states[0]!.lu * 1000, end)
+      to: ordered.length
+        ? Math.min(ordered[0]!.lu * 1000, end)
         : end,
     })
   }
-  states.forEach((state, i) => {
+  ordered.forEach((state, i) => {
     const from = Math.max(state.lu * 1000, bounds.from)
-    const to = Math.min((states[i + 1]?.lu ?? Infinity) * 1000, end)
-    if (to < from || from >= end)
+    const to = Math.min((ordered[i + 1]?.lu ?? Infinity) * 1000, end)
+    if (to <= from || from >= end)
       return
     if (state.s === 'on')
       on.push({ from, to, count: 1 })
@@ -144,6 +169,18 @@ export function activeSpans(states: HistoryState[], bounds: Bounds, now: number)
       unknown.push({ from, to })
   })
   return { on, unknown }
+}
+
+/** Read the last recorded instant at the right edge of a half-open interval. */
+export function inspectionTime(at: number, bounds: Bounds, until: number) {
+  const end = Math.min(bounds.to, until)
+  return at < bounds.from || at > end || end <= bounds.from
+    ? null
+    : Math.min(at, end - 1)
+}
+
+export function containsTime(span: Bounds, at: number) {
+  return span.from <= at && at < span.to
 }
 
 /** Joins spans with less than `gap` ms between them: they'd draw on top of each other. */

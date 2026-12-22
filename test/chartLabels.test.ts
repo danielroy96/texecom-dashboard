@@ -14,6 +14,7 @@ describe('time labels in a changing chart width', () => {
     expect(chartLabels(day, 0)).toEqual([])
     expect(chartLabels(day, 52).map(t => t.label)).toEqual(['00:00'])
     expect(chartLabels(day, 184).map(t => t.label)).toEqual(['00:00', '12:00', '24:00'])
+    expect(chartLabels(day, 256).map(t => t.label)).toEqual(day.map(t => t.label))
     expect(chartLabels(day, 420).map(t => t.label)).toEqual(day.map(t => t.label))
   })
 

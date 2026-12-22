@@ -12,7 +12,7 @@ export function chartLabels<T extends ChartTick>(ticks: T[], width: number) {
   const gap = 8
   const labels = ticks.flatMap((tick) => {
     // Tabular 12px type, with a little room for month names.
-    const size = tick.label.length * 8
+    const size = tick.label.length * 8 - (tick.label.match(/:/g)?.length ?? 0) * 4
     if (!tick.label || size > width || !(tick.x >= 0 && tick.x <= 1))
       return []
     const anchor = tick.x * width

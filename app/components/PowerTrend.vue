@@ -109,6 +109,8 @@ const error = computed(() => entities.error.value ?? query.error.value)
 const loading = computed(() => entities.isLoading.value || query.isLoading.value)
 
 function refetch() {
+  if (!entities.available)
+    return
   void (known.value
     ? query.refetch()
     : entities.refetch())
@@ -123,11 +125,15 @@ defineExpose({ refetch })
         <CardTitle icon="i-lucide-chart-line">
           Power over time
         </CardTitle>
-        <USelect v-model="range" :items="ranges" size="sm" aria-label="Time to show" class="w-28" />
+        <USelect v-if="entities.available" v-model="range" :items="ranges" size="sm" aria-label="Time to show" class="w-28" />
       </div>
     </template>
     <UEmpty
-      v-if="error && !shown" icon="i-lucide-chart-line" variant="naked" size="sm" title="No history to show" :description="error.message"
+      v-if="!entities.available" icon="i-lucide-chart-line" variant="naked" size="sm" title="Voltage history needs Home Assistant"
+      description="Sign in with Home Assistant to see recorded panel supply and battery voltages."
+    />
+    <UEmpty
+      v-else-if="error && !shown" icon="i-lucide-chart-line" variant="naked" size="sm" title="No history to show" :description="error.message"
       :actions="[{ label: 'Retry', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loading, onClick: refetch }]"
     />
     <UEmpty

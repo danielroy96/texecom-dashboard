@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import type { DateValue } from '@internationalized/date'
-import type { Armed, Bounds } from '~/utils/dayTimeline'
+import type { Bounds } from '~/utils/dayTimeline'
 import type { LogEntry } from '~/utils/types'
 import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
-import { useQuery } from '@pinia/colada'
+import { useElementSize } from '@vueuse/core'
 
 // A day at a glance: when each area was armed, over when each zone was active, with alarms and
 // faults marked. Arming and alarms come from the panel's log, which the alarm service keeps; the
 // zones come from Home Assistant, because the panel doesn't log them.
 
-const { state, info, log } = usePanel()
-const live = useLivePanel()
-const areaName = useAreaName()
+const { state, info } = usePanel()
 const route = useRoute()
 const router = useRouter()
 const now = useNow()
@@ -57,202 +55,195 @@ const title = computed(() => new Intl.DateTimeFormat('en-GB', {
 
 const bounds = computed(() => dayBounds(day.value, zone.value))
 const marks = computed(() => hourMarks(day.value, zone.value))
-const until = computed(() => Math.min(bounds.value.to, minute.value))
+const { loading, logError, zoneError, zoneNote, panel, recorder, areas, events, rows, until, refresh } = useDayTimeline(day, zone, bounds)
+const showZones = computed(() => rows.value.some(r => r.known))
 
-// ------------------------------------------------------------------ the panel's log
-
-const PAGES = 10
-const logQuery = useQuery(() => {
-  const chosen = day.value
-  return {
-    key: [CONFIG_KEY, 'timeline', 'log', chosen],
-    query: async () => {
-      const dates = {
-        from: parseDate(chosen).subtract({ days: LOOK_BACK_DAYS }).toString(),
-        to: chosen,
-      }
-      const entries: LogEntry[] = []
-      let cursor = ''
-      for (let i = 0; i < PAGES; i++) {
-        const page = await log('system', {
-          ...dates,
-          limit: 200,
-          ...(cursor && { cursor }),
-        })
-        entries.push(...page.entries)
-        cursor = page.archive
-          ? page.next ?? ''
-          : ''
-        if (!cursor)
-          break
-      }
-      return entries.filter(e => e.panel_time.slice(0, 10) <= chosen)
-    },
-    staleTime: 0,
-    enabled: !!info.value,
-  }
-})
-const entries = computed(() => logQuery.data.value ?? [])
-
-const CURRENT: Record<string, Armed | 'disarmed'> = {
-  disarmed: 'disarmed',
-  arming: 'disarmed',
-  armed_away: 'armed',
-  armed_home: 'part',
+// Don't keep polling a tab in the background. Catch up as soon as it becomes visible again.
+function catchUp() {
+  if (isToday.value && !document.hidden && !loading.value)
+    refresh()
 }
-const areas = computed(() => areasInUse(state.value).map(a => ({
-  n: a.n,
-  name: areaName(a.n),
-  spans: logQuery.data.value
-    ? armedSpans(entries.value, a.n, zone.value, bounds.value, until.value, isToday.value && live.value
-        ? CURRENT[a.state ?? '']
-        : undefined)
-    : [],
-})))
-const events = computed(() => dayMarks(entries.value, zone.value, bounds.value))
-
-// ------------------------------------------------------------------ the zones, from Home Assistant
-
-const { history } = useHomeAssistant()
-const entities = useAlarmEntities()
-const zones = computed(() => Object.entries(state.value?.zones ?? {}).map(([n, z]) => ({
-  n: Number(n),
-  name: z.name || `Zone ${n}`,
-  areas: z.areas,
-  entity: entities.data.value?.[zoneEntity(Number(n))],
-})))
-const historyQuery = useQuery(() => {
-  const ids = zones.value.flatMap(z => z.entity ?? [])
-  const { from, to } = bounds.value
-  return {
-    key: [
-      CONFIG_KEY,
-      'ha',
-      'day',
-      day.value,
-      ids.join(),
-    ],
-    query: () => history(ids, from, Math.min(to, Date.now())),
-    staleTime: 60_000,
-    enabled: ids.length > 0,
-  }
-})
-const zoneError = computed(() => (entities.error.value ?? historyQuery.error.value)?.message ?? null)
-/** Spans closer than this draw as one: about two pixels on a wide screen. */
-const JOIN = 4 * 60_000
-const rows = computed(() => zones.value.map((z) => {
-  const states = historyQuery.data.value && z.entity
-    ? historyQuery.data.value[z.entity] ?? []
-    : null
-  const { on, unknown } = states
-    ? activeSpans(states, bounds.value, until.value)
-    : { on: [], unknown: [] }
-  return {
-    ...z,
-    on,
-    unknown,
-    drawn: mergeSpans(on, JOIN),
-    known: !!states?.some(s => s.s === 'on' || s.s === 'off'),
-    armed: areas.value.filter(a => z.areas & (1 << (a.n - 1))).flatMap(a => a.spans.filter(s => s.state !== 'unknown')),
-  }
-}))
-
-function readAgain() {
-  void logQuery.refetch()
-  void (entities.error.value
-    ? entities.refetch()
-    : historyQuery.refetch())
-}
-const loading = computed(() => logQuery.isLoading.value || entities.isLoading.value || historyQuery.isLoading.value)
-// Today carries on while the page is open.
-watch(() => Math.floor(now.value / 300_000), () => {
-  if (isToday.value && !document.hidden)
-    readAgain()
-})
-
-// ------------------------------------------------------------------ drawing
+watch(() => Math.floor(now.value / 300_000), catchUp)
+onMounted(() => document.addEventListener('visibilitychange', catchUp))
+onUnmounted(() => document.removeEventListener('visibilitychange', catchUp))
 
 const ARMED = {
   armed: { label: 'Armed', icon: AREA_STATES.armed_away!.icon, class: 'bg-secondary text-inverted' },
   part: { label: 'Part armed', icon: AREA_STATES.armed_home!.icon, class: 'bg-secondary/25 text-secondary ring ring-inset ring-secondary/50' },
-  unknown: { label: 'Not known', icon: AREA_STATES.unknown!.icon, class: 'bg-elevated text-muted ring ring-inset ring-default' },
+  unknown: { label: 'Not known', icon: AREA_STATES.unknown!.icon, class: 'bg-elevated text-muted ring ring-inset ring-accented' },
 } as const
 
-const share = (at: number) => (at - bounds.value.from) / (bounds.value.to - bounds.value.from) * 100
-const place = (s: Bounds) => ({ left: `${share(s.from)}%`, width: `${share(s.to) - share(s.from)}%` })
-const formats = computed(() => ({
-  clock: new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone.value }),
-}))
-function clock(at: number) {
-  return at >= bounds.value.to
-    ? '24:00'
-    : formats.value.clock.format(at)
+const track = useTemplateRef('track')
+const { width } = useElementSize(track)
+const duration = computed(() => bounds.value.to - bounds.value.from)
+const share = (at: number) => (at - bounds.value.from) / duration.value
+const ticks = computed(() => marks.value.filter((_, i) => width.value >= 480 || i % 2 === 0).map(m => ({
+  label: m.label,
+  x: share(m.at),
+})))
+const pixels = (s: Bounds) => width.value * (s.to - s.from) / duration.value
+function place(s: Bounds, min = 2) {
+  return {
+    left: `min(${share(s.from) * 100}%, 100% - ${min}px)`,
+    width: `max(${(s.to - s.from) / duration.value * 100}%, ${min}px)`,
+  }
+}
+const formats = computed(() => {
+  const time = { hour: '2-digit', minute: '2-digit', timeZone: zone.value } as const
+  return {
+    clock: new Intl.DateTimeFormat('en-GB', time),
+    exact: new Intl.DateTimeFormat('en-GB', {
+      ...time,
+      second: '2-digit',
+      ...(duration.value > 24 * 3_600_000
+        ? { timeZoneName: 'short' }
+        : {}),
+    }),
+  }
+})
+function clock(at: number, exact = false) {
+  if (at >= bounds.value.to)
+    return '24:00'
+  return (exact ? formats.value.exact : formats.value.clock).format(at)
 }
 function times(s: Bounds) {
-  return clock(s.from) === clock(s.to)
-    ? clock(s.from)
-    : `${clock(s.from)}–${clock(s.to)}`
+  return `${clock(s.from, true)}–${clock(s.to, true)}`
 }
-function summary(row: (typeof rows.value)[number]) {
-  return row.on.length
-    ? `${row.on.length}× · last ${clock(row.on.at(-1)!.from)}`
-    : row.known ? 'Quiet' : 'No history'
+function zoneLabel(row: (typeof rows.value)[number]) {
+  return row.name === `Zone ${row.n}`
+    ? row.name
+    : `${row.name} · Zone ${row.n}`
 }
 
-// The pointer, or the arrow keys, pick a moment; the line above the drawing says what was going on.
-const track = useTemplateRef('track')
-const at = ref<number | null>(null)
-function follow(e: PointerEvent) {
-  const box = track.value!.getBoundingClientRect()
-  const x = (e.clientX - box.left) / box.width
-  at.value = x < 0 || x > 1
+// Hover to inspect. Tap, select a record, or use the keyboard to keep a time
+// selected while reading other rows. Never turn vertical scrolling into a tap.
+const hover = ref<number | null>(null)
+const pin = ref<number | null>(null)
+const at = computed(() => pin.value ?? hover.value)
+const trackProps = computed(() => ({
+  ticks: ticks.value,
+  cursor: at.value === null
     ? null
-    : bounds.value.from + x * (bounds.value.to - bounds.value.from)
+    : share(at.value),
+  end: share(until.value),
+}))
+function position(e: MouseEvent) {
+  const box = track.value?.getBoundingClientRect()
+  if (!box?.width || !(e.target instanceof Element) || !e.target.closest('[data-track]'))
+    return null
+  const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
+  return bounds.value.from + x * duration.value
+}
+function selectTime(time: number | null) {
+  hover.value = null
+  pin.value = time
+}
+function selectTrack(e: MouseEvent) {
+  const t = position(e)
+  if (t === null)
+    return
+  const exact = e.target instanceof Element
+    ? e.target.closest<HTMLElement>('[data-at]')?.dataset.at
+    : undefined
+  selectTime(exact
+    ? Number(exact)
+    : t)
 }
 function step(minutes: number) {
-  const from = at.value ?? until.value
-  at.value = Math.max(bounds.value.from, Math.min(until.value, from + minutes * 60_000))
+  const start = Math.min(at.value ?? until.value, until.value)
+  selectTime(Math.max(bounds.value.from, Math.min(until.value, start + minutes * 60_000)))
 }
-watch(day, () => {
-  at.value = null
-})
+watch(day, () => selectTime(null))
 
-const NEAR = 3 * 60_000
-const reading = computed(() => {
-  const t = at.value
+const inspecting = computed(() => at.value !== null)
+const later = computed(() => at.value !== null && at.value > until.value)
+const panelTime = computed(() => at.value !== null && panel.value
+  ? inspectionTime(at.value, bounds.value, panel.value.read)
+  : null)
+const recordedTime = computed(() => at.value !== null && recorder.value
+  ? inspectionTime(at.value, bounds.value, recorder.value.end)
+  : null)
+
+function areaReading(a: (typeof areas.value)[number]) {
+  if (!inspecting.value) {
+    const periods = a.spans.filter(s => s.state !== 'unknown')
+    return periods.length
+      ? `${periods.length}× · last ${clock(periods.at(-1)!.from)}`
+      : a.spans.length ? 'Not known' : 'Disarmed'
+  }
+  const t = panelTime.value
   if (t === null)
-    return null
-  if (t > until.value) {
-    return {
-      time: clock(t),
-      areas: [],
-      zones: [],
-      events: [],
-      later: true,
-    }
+    return later.value ? 'Later' : 'Not known'
+  const span = a.spans.find(s => containsTime(s, t))
+  return span ? ARMED[span.state].label : 'Disarmed'
+}
+function zoneReading(row: (typeof rows.value)[number]) {
+  if (!row.known)
+    return 'No history'
+  if (!inspecting.value) {
+    return row.on.length
+      ? `${row.on.length}× · last ${clock(row.on.at(-1)!.from)}`
+      : row.unknown.length ? 'Gaps in history' : 'Quiet'
   }
-  const near = (s: Bounds) => t >= s.from - NEAR && t <= s.to + NEAR
-  return {
-    time: clock(t),
-    later: false,
-    areas: areas.value.map((a) => {
-      const span = a.spans.find(s => t >= s.from && t < s.to)
-      return `${a.name}: ${(span
-        ? ARMED[span.state].label
-        : 'Disarmed').toLowerCase()}`
-    }),
-    events: events.value.filter(m => Math.abs(m.at - t) <= 2 * NEAR).map(m => ({
-      key: `${m.at}-${m.entry.code}-${m.entry.parameter}`,
-      kind: m.kind,
-      text: `${clock(m.at)} ${eventText(m.entry)}`,
-    })),
-    zones: rows.value.flatMap((r) => {
-      const spans = r.on.filter(near)
-      return spans.length
-        ? `${r.name} ${times({ from: spans[0]!.from, to: spans.at(-1)!.to })}`
-        : []
-    }),
-  }
+  const t = recordedTime.value
+  if (later.value)
+    return 'Later'
+  if (t === null || row.unknown.some(s => containsTime(s, t)))
+    return 'Not known'
+  return row.on.some(s => containsTime(s, t))
+    ? 'Active'
+    : 'Secure'
+}
+
+// Keep separate clock times for adjacent activations even when they are less
+// than two pixels apart on the display.
+const displayed = computed(() => rows.value.map(r => ({
+  ...r,
+  drawn: mergeSpans(r.on, Math.min(4 * 60_000, 2 * duration.value / Math.max(1, width.value))),
+})))
+const groups = computed(() => clusters(events.value.map((e, id) => ({ ...e, id })), bounds.value.from, bounds.value.to, 46 / Math.max(1, width.value)))
+const nearby = computed(() => {
+  const time = at.value
+  if (time === null || later.value)
+    return []
+  return groups.value.filter(g => g.items.some(e => Math.abs(e.at - time) <= 60_000)).flatMap(g => g.items)
+})
+const jumps = computed(() => [
+  ...events.value.map((e, i) => ({
+    value: `event-${i}`,
+    at: e.at,
+    label: `${clock(e.at, true)} · ${eventText(e.entry)}`,
+    description: e.kind === 'alarm'
+      ? 'Alarm or tamper'
+      : 'Fault',
+  })),
+  ...areas.value.flatMap(a => a.spans.filter(s => s.state !== 'unknown').map(s => ({
+    value: `area-${a.n}-${s.from}`,
+    at: s.from,
+    label: `${times(s)} · ${a.name}`,
+    description: ARMED[s.state].label,
+  }))),
+  ...rows.value.flatMap(r => r.on.map(s => ({
+    value: `zone-${r.n}-${s.from}`,
+    at: s.from,
+    label: times(s),
+    description: `${zoneLabel(r)} · Active`,
+  }))),
+].sort((a, b) => a.at - b.at))
+const eventSearch = { 'aria-label': 'Search the day', 'placeholder': 'Time, zone, area or event' }
+function jump(id: string) {
+  const match = jumps.value.find(j => j.value === id)
+  if (match)
+    selectTime(match.at)
+}
+const spoken = computed(() => {
+  if (at.value === null || later.value)
+    return ''
+  return [
+    ...areas.value.map(a => `${a.name} ${areaReading(a)}`),
+    ...nearby.value.map(e => eventText(e.entry)),
+    ...rows.value.filter(r => zoneReading(r) === 'Active').map(r => `${r.name} active`),
+  ].join(', ')
 })
 function eventText(e: LogEntry) {
   const name = state.value?.zones[e.parameter]?.name
@@ -282,7 +273,7 @@ function eventText(e: LogEntry) {
             <UButton label="Yesterday" variant="soft" class="flex-1 justify-center" @click="go(parseDate(todayIs).subtract({ days: 1 }).toString()); close()" />
           </template>
           <template #default="{ close }">
-            <UCalendar v-model="picked" locale="en-GB" weekday-format="short" :max-value="parseDate(todayIs)" @update:model-value="close()" />
+            <UCalendar v-model="picked" :week-starts-on="1" locale="en-GB" weekday-format="short" :max-value="parseDate(todayIs)" @update:model-value="close()" />
           </template>
         </CalendarPopover>
         <UButton icon="i-lucide-chevron-right" color="neutral" variant="outline" aria-label="Day after" title="Day after" :disabled="isToday" @click="move(1)" />
@@ -292,125 +283,120 @@ function eventText(e: LogEntry) {
       </h2>
     </template>
     <template #actions>
-      <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read the day again" :loading="loading" @click="readAgain" />
+      <PanelAction icon="i-lucide-refresh-cw" label="Read again" hint="Read the day again" :loading="loading" @click="refresh(true)" />
     </template>
 
     <UAlert
-      v-if="logQuery.error.value" color="error" variant="subtle" icon="i-lucide-circle-x"
-      title="Couldn’t read the panel’s log" :description="logQuery.error.value.message"
+      v-if="logError" color="error" variant="subtle" icon="i-lucide-circle-x"
+      :title="panel ? 'Showing the last panel log' : 'Couldn’t read the panel log'" :description="logError"
+    />
+    <UAlert
+      v-else-if="panel?.partial" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
+      title="Partial panel history" description="Only the latest 2,000 log entries were read. Earlier events may be missing."
     />
     <UAlert
       v-if="zoneError" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
-      title="Zone activity is unavailable" :description="zoneError"
+      :title="recorder ? 'Showing the last zone history' : 'Zone activity unavailable'" :description="zoneError"
     />
+    <p v-else-if="zoneNote" class="flex items-center gap-2 text-sm text-muted">
+      <UIcon name="i-lucide-info" class="size-4 shrink-0" /> {{ zoneNote }}
+    </p>
 
-    <UCard>
-      <div class="space-y-4">
-        <div class="flex min-h-12 flex-wrap items-start gap-x-4 gap-y-1 text-sm" aria-live="polite">
-          <template v-if="reading">
-            <span class="text-base font-semibold text-highlighted tabular-nums">{{ reading.time }}</span>
-            <span v-if="reading.later" class="pt-0.5 text-muted">Still to come</span>
-            <span v-for="a in reading.areas" :key="a" class="pt-0.5">{{ a }}</span>
-            <span v-for="e in reading.events" :key="e.key" class="pt-0.5 font-medium" :class="e.kind === 'alarm' ? 'text-error' : 'text-warning'">{{ e.text }}</span>
-            <span v-for="z in reading.zones" :key="z" class="pt-0.5 text-muted tabular-nums">{{ z }}</span>
-          </template>
-          <p v-else class="text-muted">
-            Point at any time to see what was going on.
-          </p>
-        </div>
-
-        <div
-          class="grid touch-pan-y grid-cols-[minmax(5rem,9rem)_minmax(0,1fr)] gap-x-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary @min-[44rem]/panel:grid-cols-[minmax(5rem,11rem)_minmax(0,1fr)_8rem]"
-          tabindex="0" role="group" aria-label="The day’s timeline. Use the left and right arrow keys to move through it."
-          @pointermove="follow" @pointerdown="follow" @pointerleave="e => { if (e.pointerType === 'mouse') at = null }"
-          @keydown.left.prevent="step(-10)" @keydown.right.prevent="step(10)" @keydown.esc="at = null" @blur="at = null"
+    <USkeleton v-if="!panel && !recorder && loading" class="h-56" />
+    <UCard v-if="panel || showZones" class="@container/day" :ui="{ body: 'space-y-4' }">
+      <div class="flex flex-wrap items-center gap-2">
+        <USelectMenu
+          v-if="jumps.length" :items="jumps" value-key="value" :model-value="jumps.find(j => j.at === pin)?.value"
+          aria-label="Go to event" :search-input="eventSearch" :filter-fields="['label', 'description']"
+          class="max-w-64 min-w-0 flex-1 basis-28" :virtualize="jumps.length > 100"
+          :ui="{ content: 'w-[min(21rem,calc(100vw-2rem))]', itemLabel: 'whitespace-normal wrap-anywhere', itemDescription: 'whitespace-normal wrap-anywhere' }"
+          @update:model-value="id => id && jump(id)"
         >
-          <!-- The hours, the time picked and now, drawn once behind every row. -->
-          <div ref="track" class="pointer-events-none relative col-start-2 row-start-1 h-5" :style="{ gridRow: '1' }">
-            <span
-              v-for="(m, i) in marks" :key="m.at" class="absolute text-xs text-muted tabular-nums"
-              :class="[i === 0 ? '' : i === marks.length - 1 ? '-translate-x-full' : '-translate-x-1/2', { 'hidden @min-[60rem]/panel:block': i % 2 }]"
-              :style="{ left: `${share(m.at)}%` }"
-            >{{ m.label }}</span>
-          </div>
-          <div class="pointer-events-none relative col-start-2" :style="{ gridRow: `2 / span ${areas.length + rows.length + 3}` }" aria-hidden="true">
-            <span v-for="m in marks" :key="m.at" class="absolute inset-y-0 w-px bg-(--ui-border)" :style="{ left: `${share(m.at)}%` }" />
-          </div>
-          <div class="pointer-events-none relative z-10 col-start-2" :style="{ gridRow: `2 / span ${areas.length + rows.length + 3}` }" aria-hidden="true">
-            <span v-if="isToday" class="absolute inset-y-0 w-px bg-primary" :style="{ left: `${share(until)}%` }" />
-            <span v-if="at !== null" class="absolute inset-y-0 w-px bg-inverted" :style="{ left: `${share(at)}%` }" />
-          </div>
-
-          <template v-for="(a, i) in areas" :key="`a${a.n}`">
-            <div class="flex items-center py-1.5 text-sm font-medium wrap-anywhere text-highlighted" :style="{ gridColumn: 1, gridRow: 2 + i }">
-              {{ a.name }}
-            </div>
-            <div class="relative my-1 min-h-7" :style="{ gridColumn: 2, gridRow: 2 + i }">
-              <div
-                v-for="s in a.spans" :key="s.from" class="absolute inset-y-0 flex min-w-0.5 items-center gap-1 overflow-hidden rounded-sm text-xs font-medium"
-                :class="[ARMED[s.state].class, { 'px-1.5': share(s.to) - share(s.from) > 6 }]" :style="place(s)"
-              >
-                <template v-if="share(s.to) - share(s.from) > 6">
-                  <UIcon :name="ARMED[s.state].icon" class="size-3.5 shrink-0" />
-                  <span class="truncate">{{ ARMED[s.state].label }}</span>
-                </template>
-                <span class="sr-only">{{ ARMED[s.state].label }} {{ times(s) }}</span>
-              </div>
-            </div>
+          Go to event
+          <template #empty>
+            No matching events
           </template>
-
-          <div class="flex items-center py-1.5 text-sm font-medium text-highlighted" :style="{ gridColumn: 1, gridRow: 2 + areas.length }">
-            Alarms and faults
-          </div>
-          <div class="relative my-1 min-h-7" :style="{ gridColumn: 2, gridRow: 2 + areas.length }">
-            <span
-              v-for="(m, i) in events" :key="i" class="absolute top-1/2 flex size-5 -translate-1/2 items-center justify-center rounded-full bg-default ring-2 ring-bg"
-              :class="m.kind === 'alarm' ? 'text-error' : 'text-warning'" :style="{ left: `${share(m.at)}%` }"
-            >
-              <UIcon :name="m.kind === 'alarm' ? 'i-lucide-siren' : 'i-lucide-triangle-alert'" class="size-4" />
-              <span class="sr-only">{{ clock(m.at) }} {{ eventText(m.entry) }}</span>
-            </span>
-          </div>
-          <div class="hidden items-center text-xs text-muted tabular-nums @min-[44rem]/panel:flex" :style="{ gridColumn: 3, gridRow: 2 + areas.length }">
-            {{ events.length || 'None' }}
-          </div>
-
-          <div class="my-2 border-t border-default" :style="{ gridColumn: '1 / -1', gridRow: 3 + areas.length }" />
-
-          <template v-for="(r, i) in rows" :key="`z${r.n}`">
-            <div class="flex items-center py-1 text-sm wrap-anywhere" :style="{ gridColumn: 1, gridRow: 4 + areas.length + i }">
-              {{ r.name }}
-            </div>
-            <div class="relative my-1 min-h-5" :style="{ gridColumn: 2, gridRow: 4 + areas.length + i }">
-              <span v-for="s in r.armed" :key="`a${s.from}`" class="absolute -inset-y-1 bg-secondary/10" :style="place(s)" />
-              <span v-for="s in r.unknown" :key="`u${s.from}`" class="absolute inset-y-1.5 rounded-sm bg-accented" :style="place(s)" />
-              <span v-for="s in r.drawn" :key="s.from" class="absolute inset-y-0 min-w-1 rounded-xs bg-chart-1" :style="place(s)" />
-              <span class="sr-only">{{ summary(r) }}</span>
-            </div>
-            <div class="hidden items-center text-xs text-muted tabular-nums @min-[44rem]/panel:flex" :style="{ gridColumn: 3, gridRow: 4 + areas.length + i }" aria-hidden="true">
-              {{ historyQuery.isLoading.value && !r.known ? '…' : summary(r) }}
-            </div>
-          </template>
+        </USelectMenu>
+        <div class="flex min-h-8 items-center gap-1.5 text-sm tabular-nums" role="status">
+          <span v-if="at !== null" class="font-semibold text-highlighted">{{ clock(at, true) }}</span>
+          <span v-if="later" class="sr-only">After last read</span>
+          <span v-if="pin !== null" class="sr-only">{{ spoken }}</span>
+          <UButton v-if="pin !== null" icon="i-lucide-x" size="sm" color="neutral" variant="ghost" aria-label="Clear selected time" @click="selectTime(null)" />
         </div>
-
-        <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+      </div>
+      <p class="text-xs text-muted">
+        Select a time or marker, or use the arrow keys. {{ zone }}{{ isToday ? ` · Read to ${clock(until)}` : '' }}
+      </p>
+      <div
+        tabindex="0" role="group" aria-label="Day timeline. Left or right moves five minutes. Hold Shift for one minute. Home and End jump to the first and last readings. Escape clears the selection."
+        class="touch-pan-y space-y-3 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+        @pointermove="e => { if (e.pointerType === 'mouse' && pin === null) hover = position(e) }"
+        @pointerleave="hover = null" @click="selectTrack"
+        @keydown.left.prevent="step($event.shiftKey ? -1 : -5)" @keydown.right.prevent="step($event.shiftKey ? 1 : 5)"
+        @keydown.home.prevent="selectTime(bounds.from)" @keydown.end.prevent="selectTime(until)" @keydown.esc="selectTime(null)"
+      >
+        <div ref="track" class="cursor-crosshair @min-[32rem]/day:ms-44" data-track>
+          <ChartTimeAxis :marks="ticks" />
+        </div>
+        <DayTrack v-for="a in areas" :key="a.n" v-bind="trackProps" :label="a.name" :summary="areaReading(a)">
+          <div
+            v-for="s in a.spans" :key="s.from" class="absolute inset-y-0 flex items-center justify-center gap-1 rounded-sm text-xs font-medium"
+            :class="ARMED[s.state].class" :style="place(s)" :data-at="pixels(s) < 15 ? s.from : undefined"
+          >
+            <UIcon v-if="pixels(s) >= 20" :name="ARMED[s.state].icon" class="size-3.5 shrink-0" />
+            <span v-if="pixels(s) >= 28 + 7 * ARMED[s.state].label.length" aria-hidden="true">{{ ARMED[s.state].label }}</span>
+            <span class="sr-only">{{ ARMED[s.state].label }} {{ times(s) }}</span>
+          </div>
+        </DayTrack>
+        <DayTrack v-if="panel" v-bind="trackProps" label="Alarms and faults" :summary="events.length ? String(events.length) : 'None recorded'">
+          <button
+            v-for="g in groups" :key="g.items[0]!.id" type="button"
+            class="absolute top-1/2 z-20 grid size-7 -translate-1/2 cursor-pointer place-items-center rounded-full bg-default text-xs font-semibold ring ring-accented hover:ring-primary focus-visible:outline-2 focus-visible:outline-primary"
+            :class="g.items.some(e => e.kind === 'alarm') ? 'text-error' : 'text-warning'"
+            :aria-label="`${g.items.length} ${g.items.length === 1 ? 'event' : 'events'} at ${clock(g.items[0]!.at, true)}`"
+            :title="`${clock(g.items[0]!.at, true)} · ${eventText(g.items[0]!.entry)}`"
+            :style="{ left: `clamp(14px, ${g.x * 100}%, 100% - 14px)` }"
+            @click.stop="selectTime(g.items[0]!.at)"
+          >
+            <span v-if="g.items.length > 1">{{ g.items.length > 99 ? '99+' : g.items.length }}</span>
+            <UIcon v-else :name="g.items[0]!.kind === 'alarm' ? 'i-lucide-siren' : 'i-lucide-triangle-alert'" class="size-4" />
+          </button>
+        </DayTrack>
+        <ul v-if="pin !== null && nearby.length" class="max-h-44 space-y-1 overflow-auto rounded-md bg-muted p-2 text-sm" aria-label="Events at this marker">
+          <li v-for="e in nearby" :key="e.id">
+            <UButton variant="ghost" color="neutral" size="sm" class="w-full text-start" :icon="e.kind === 'alarm' ? 'i-lucide-siren' : 'i-lucide-triangle-alert'" :aria-pressed="pin === e.at" @click="selectTime(e.at)">
+              <span class="font-normal whitespace-normal tabular-nums">{{ clock(e.at, true) }} · {{ eventText(e.entry) }}</span>
+            </UButton>
+          </li>
+        </ul>
+        <template v-if="showZones">
+          <USeparator v-if="panel" />
+          <DayTrack v-for="r in displayed" :key="`zone-${r.n}`" v-bind="trackProps" :label="zoneLabel(r)" :summary="zoneReading(r)">
+            <span v-for="(s, i) in r.armed" :key="`a${i}`" class="absolute inset-y-0 bg-secondary/10" :style="place(s)" />
+            <span v-for="s in r.unknown" :key="`u${s.from}`" class="absolute inset-y-3 rounded-sm bg-(--ui-text-muted)/55" :style="place(s)" />
+            <span v-for="s in r.drawn" :key="s.from" class="absolute inset-y-1 rounded-xs bg-chart-1" :style="place(s, 4)" :data-at="pixels(s) < 14 ? s.from : undefined" />
+          </DayTrack>
+        </template>
+      </div>
+      <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+        <template v-if="panel">
           <li class="flex items-center gap-1.5">
             <span class="size-3 rounded-xs bg-secondary" />Armed
           </li>
           <li class="flex items-center gap-1.5">
             <span class="size-3 rounded-xs bg-secondary/25 ring ring-secondary/50 ring-inset" />Part armed
           </li>
-          <li class="flex items-center gap-1.5">
-            <span class="size-3 rounded-xs bg-chart-1" />Zone active
-          </li>
-          <li class="flex items-center gap-1.5">
-            <span class="h-2 w-3 rounded-xs bg-accented" />Not known
-          </li>
-        </ul>
-      </div>
+        </template>
+        <li v-if="showZones" class="flex items-center gap-1.5">
+          <span class="size-3 rounded-xs bg-chart-1" />Zone active
+        </li>
+        <li class="flex items-center gap-1.5">
+          <span class="h-2 w-3 rounded-xs bg-(--ui-text-muted)/55" />Not known
+        </li>
+      </ul>
     </UCard>
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-      <p>Arming, alarms and faults are from the panel’s log. Zone activity is from Home Assistant, which usually keeps about 10 days.</p>
+      <p>Arming, alarms and faults come from the panel log. Zone activity depends on the history kept by Home Assistant.</p>
       <UButton to="/log" label="Event logs" variant="link" size="sm" trailing-icon="i-lucide-arrow-right" class="px-0" />
     </div>
   </PagePanel>

@@ -1,6 +1,6 @@
 import type { LogEntry } from '~/utils/types'
 import { describe, expect, it } from 'vitest'
-import { activeSpans, armedSpans, dayBounds, dayMarks, hourMarks, mergeSpans, panelMoment } from '~/utils/dayTimeline'
+import { activeSpans, armedSpans, containsTime, dayBounds, dayMarks, hourMarks, inspectionTime, mergeSpans, panelMoment } from '~/utils/dayTimeline'
 import { alarmEntities, zoneEntity } from '~/utils/homeAssistant'
 
 const LONDON = 'Europe/London'
@@ -96,15 +96,34 @@ describe('when an area was armed', () => {
     ])
   })
 
-  it('says it doesn’t know when the log has nothing, unless the area’s state now is known', () => {
-    expect(armedSpans([], 1, LONDON, bounds, late)).toEqual([
+  it('does not project the current state onto a whole day with no matching log', () => {
+    const unknown = [
       { from: bounds.from, to: bounds.to, state: 'unknown' },
-    ])
-    expect(armedSpans([], 1, LONDON, bounds, late, 'disarmed')).toEqual([])
+    ]
+    expect(armedSpans([], 1, LONDON, bounds, late)).toEqual(unknown)
+    expect(armedSpans([], 1, LONDON, bounds, late, 'disarmed')).toEqual(unknown)
     expect(armedSpans([
       event('09:00:00', 37, 6, 2),
-    ], 1, LONDON, bounds, late, 'part')).toEqual([
-      { from: bounds.from, to: bounds.to, state: 'part' },
+    ], 1, LONDON, bounds, late, 'part')).toEqual(unknown)
+  })
+
+  it('marks a missing transition as unknown only on the current day', () => {
+    const log = [
+      event('09:00:00', 37, 6),
+    ]
+    expect(armedSpans(log, 1, LONDON, bounds, at('12:00:00'), 'disarmed')).toEqual([
+      {
+        from: at('09:00:00'),
+        to: at('12:00:00'),
+        state: 'unknown',
+      },
+    ])
+    expect(armedSpans(log, 1, LONDON, bounds, late, 'disarmed')).toEqual([
+      {
+        from: at('09:00:00'),
+        to: bounds.to,
+        state: 'armed',
+      },
     ])
   })
 
@@ -132,6 +151,32 @@ describe('when an area was armed', () => {
       },
     ])
   })
+})
+
+it('ignores invalid and future log entries without inventing a previous state', () => {
+  const invalid = event('00:00:00', 37, 5, 1, '2026-00-00')
+  expect(armedSpans([
+    event('23:00:00', 37, 5),
+    invalid,
+  ], 1, LONDON, bounds, at('06:00:00'))).toEqual([
+    {
+      from: bounds.from,
+      to: at('06:00:00'),
+      state: 'unknown',
+    },
+  ])
+  expect(dayMarks([
+    { ...invalid, group: 1 },
+  ], LONDON, bounds)).toEqual([])
+})
+
+it('reads the final instant of a day or incomplete interval but never a future state', () => {
+  const noon = at('12:00:00')
+  const span = { from: bounds.from, to: noon }
+  expect(containsTime(span, noon)).toBe(false)
+  expect(containsTime(span, inspectionTime(noon, bounds, noon)!)).toBe(true)
+  expect(inspectionTime(noon + 1, bounds, noon)).toBeNull()
+  expect(inspectionTime(bounds.to, bounds, bounds.to)).toBe(bounds.to - 1)
 })
 
 it('marks the day’s own alarms and faults, oldest first', () => {
@@ -208,6 +253,33 @@ describe('when a zone was active', () => {
       {
         from: bounds.from,
         to: at('06:00:00'),
+      },
+    ])
+  })
+
+  it('keeps short initial gaps and ignores out-of-order or missing timestamps', () => {
+    const history = activeSpans([
+      {
+        s: 'off',
+        lu: s('00:00:55'),
+      },
+      { s: 'on', lu: NaN },
+      {
+        s: 'on',
+        lu: s('00:00:30'),
+      },
+    ], bounds, bounds.to)
+    expect(history.unknown).toEqual([
+      {
+        from: bounds.from,
+        to: at('00:00:30'),
+      },
+    ])
+    expect(history.on).toEqual([
+      {
+        from: at('00:00:30'),
+        to: at('00:00:55'),
+        count: 1,
       },
     ])
   })

@@ -31,7 +31,7 @@ async function ask<T>(message: { type: string, [key: string]: unknown }): Promis
     effectScope(true).run(() => watch(status, s => s === 'signed-out' && close(), { flush: 'sync' }))
   }
   clearTimeout(idle)
-  const opening = link ??= createConnection({ auth, setupRetry: 0 })
+  const opening = link ??= createConnection({ auth, setupRetry: 0, connectTimeout: ANSWER_MS })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const connection = await opening
@@ -61,11 +61,14 @@ async function ask<T>(message: { type: string, [key: string]: unknown }): Promis
 
 /** Which entity is which: the service's unique IDs (without "texecom_") to entity IDs. */
 export function useAlarmEntities() {
-  return useQuery(() => ({
+  const available = !!homeAssistantAuth()
+  const query = useQuery(() => ({
+    enabled: available,
     key: [CONFIG_KEY, 'ha', 'entities'],
     query: async () => alarmEntities(await ask<RegistryEntry[]>({ type: 'config/entity_registry/list' })),
     staleTime: 10 * 60_000,
   }))
+  return { ...query, available }
 }
 
 export function useHomeAssistant() {
