@@ -2,7 +2,7 @@
 import type { ExitTiming } from '~/utils/exitTimer'
 import type { ArmMode, ArmResult, OpenZone } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
-import { ARMING_MODE, entryPhase, exitSeconds, exitStatus } from '~/utils/exitTimer'
+import { ARMING_MODE, entryDelays, entryPhase, exitSeconds, exitStatus } from '~/utils/exitTimer'
 import { partArmNames } from '~/utils/partArm'
 
 // Each area's state, and (when the service allows it, gateway.control) buttons to arm, part arm
@@ -17,7 +17,17 @@ const { api } = useApi()
 const { info, state, onConfigRead } = usePanel()
 const config = useConfig()
 const toast = useToast()
-const areaName = useAreaName()
+// A command and its confirmation refer to the panel, even during a staged rename.
+const areaSettings = useConfigItems('areas')
+function areaValues(n: number) {
+  return areaSettings.items.value.find(item => item.number === n)?.values
+}
+function areaName(n: number) {
+  const name = String(areaValues(n)?.name ?? '').trim()
+  return name
+    ? `Area ${areaLetter(n)} · ${name}`
+    : `Area ${areaLetter(n)}`
+}
 
 const live = useLivePanel()
 const disarmNotice = useDisarmNotice()
@@ -159,7 +169,7 @@ function exitLeft(area: number) {
   const end = exitEnds.value[area]
   return end === undefined
     ? null
-    : Math.max(0, Math.ceil((end - now.value) / 1000))
+    : Math.min(exitTotals.value[area]!, Math.max(0, Math.ceil((end - now.value) / 1000)))
 }
 
 // ------------------------------------------------------------------ entry countdown
@@ -167,24 +177,19 @@ function exitLeft(area: number) {
 // When the entry delay starts, someone has to disarm before it runs out. The panel says "entry"
 // through both delays, so the time each has comes from the area's settings: which one started it
 // from the door that's open. As with the exit, only a start seen here can be counted from.
-const entries = ref<Record<number, { at: number, delays: [number, number] | null }>>({})
+const entries = ref<Record<number, { at: number, door?: 1 | 2 }>>({})
 
-async function startEntry(area: number) {
-  const at = Date.now()
-  const second = Object.values(state.value?.zones ?? {})
-    .some(z => z.areas & (1 << (area - 1)) && z.active === true && z.type_name === 'Entry/Exit 2')
-  entries.value[area] = { at, delays: null }
-  try {
-    const values = (await config.items('areas')).find(i => i.number === area)?.values
-    const delays = [
-      Number(values?.[second ? 'entry_2_time' : 'entry_time']),
-      Number(values?.second_entry_time),
-    ] as [number, number]
-    if (entries.value[area]?.at === at && delays.every(n => n >= 0 && n <= 999))
-      entries.value[area] = { at, delays }
-  }
-  catch {
-    // no times: the ring still says to disarm
+function startEntry(area: number) {
+  const doors = Object.values(state.value?.zones ?? {})
+    .filter(z => z.areas & (1 << (area - 1)) && z.active && !z.bypassed && (z.type === 1 || z.type === 2))
+  const type = doors.length === 1
+    ? doors[0]?.type
+    : undefined
+  entries.value[area] = {
+    at: Date.now(),
+    door: type === 1 || type === 2
+      ? type
+      : undefined,
   }
 }
 
@@ -199,8 +204,8 @@ watch(() => live.value
     const was = before?.find(([m]) => m === n)?.[1]
     if (st !== 'pending')
       delete entries.value[n]
-    else if (was && was !== 'pending')
-      void startEntry(n)
+    else if (was === 'armed_away' || was === 'armed_home')
+      startEntry(n)
   }
 })
 
@@ -210,8 +215,11 @@ function countdown(area: number, status: string | null) {
     return null
   if (status === 'pending') {
     const entry = entries.value[area]
-    const phase = entry?.delays
-      ? entryPhase(entry.delays, (now.value - entry.at) / 1000)
+    const delays = entry && !areaSettings.error.value && !areaSettings.stale.value
+      ? entryDelays(areaValues(area), entry.door)
+      : null
+    const phase = entry && delays
+      ? entryPhase(delays, (now.value - entry.at) / 1000)
       : null
     if (!phase) {
       return {
@@ -219,21 +227,21 @@ function countdown(area: number, status: string | null) {
         total: null,
         tone: 'warning' as const,
         title: 'Disarm now',
-        text: 'The entry delay is running.',
+        text: 'Entry delay in progress. Time left unknown.',
       }
     }
     return {
       left: phase.left,
       total: phase.total,
-      tone: phase.second
+      tone: phase.second || !phase.left
         ? 'error' as const
         : 'warning' as const,
       title: 'Disarm now',
       text: !phase.left
-        ? 'The entry delay has run out.'
+        ? 'Entry time elapsed. Check the keypad.'
         : phase.second
-          ? 'The entry delay has run out. The full alarm starts when this does.'
-          : 'The entry delay is running.',
+          ? 'Second entry delay. Full alarm follows.'
+          : 'Estimated entry time left.',
     }
   }
   const left = status === 'arming'
@@ -245,7 +253,7 @@ function countdown(area: number, status: string | null) {
         total: exitTotals.value[area] ?? null,
         tone: 'warning' as const,
         title: 'Leave now',
-        text: `${areaName(area)} arms when this runs out.`,
+        text: 'Estimated exit time left.',
       }
     : null
 }
@@ -317,7 +325,7 @@ function armItems(area: number) {
     })),
     [
       {
-        label: 'Compare what each watches…',
+        label: 'Compare part arms…',
         icon: 'i-lucide-grid-3x3',
         onSelect: () => { comparing.value = area },
       },
@@ -663,8 +671,8 @@ async function disarm(code: string) {
     </UModal>
 
     <UModal
-      :open="comparing !== null" :title="comparing ? `What each part arm watches: ${areaName(comparing)}` : ''"
-      description="Check before you choose one." :ui="{ content: 'sm:max-w-2xl' }"
+      :open="comparing !== null" :title="comparing ? `Part arms · ${areaName(comparing)}` : ''"
+      description="Compare the zones watched by each arm mode." :ui="{ content: 'sm:max-w-2xl' }"
       @update:open="v => { if (!v) comparing = null }"
     >
       <template #body>

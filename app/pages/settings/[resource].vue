@@ -1231,12 +1231,14 @@ const placeholder = computed(() => reports.value
             v-if="selected && resource.key === 'areas'"
             :items="areaTabs"
             variant="link"
+            class="@container/area-tabs"
+            :ui="{ leadingIcon: 'hidden @min-[25rem]/area-tabs:block', trigger: '@max-[25rem]/area-tabs:px-1.5 @max-[25rem]/area-tabs:text-xs', label: 'whitespace-normal' }"
           >
             <template #area>
               <ItemEditor :resource="resource" :item="selected" :filter="findSetting" class="pt-4" @clear="clearFind" />
             </template>
             <template #coverage>
-              <PartArmCoverage :area="selected.number" class="pt-4" />
+              <PartArmCoverage :area="selected.number" preview class="pt-4" />
             </template>
             <template #options>
               <AreaOptions :area="selected.number" class="pt-4" />

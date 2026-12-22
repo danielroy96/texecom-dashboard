@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ARMING_MODE, entryPhase, exitSeconds, exitStatus } from '~/utils/exitTimer'
+import { ARMING_MODE, entryDelays, entryPhase, exitSeconds, exitStatus } from '~/utils/exitTimer'
 
 describe('exitSeconds', () => {
   const t = (mode: number) => ({ mode, exitTime: 30, settle: 8 })
@@ -38,6 +38,17 @@ describe('exitStatus', () => {
 })
 
 describe('the entry countdown', () => {
+  it('distinguishes Entry 2 from the second entry delay without assuming which door opened', () => {
+    const times = { entry_time: 30, entry_2_time: 45, second_entry_time: 15 }
+    expect(entryDelays(times, 1)).toEqual([30, 15])
+    expect(entryDelays(times, 2)).toEqual([45, 15])
+    expect(entryDelays(times, undefined)).toBeNull()
+    expect(entryDelays({ ...times, entry_2_time: 30 }, undefined)).toEqual([30, 15])
+    expect(entryDelays({ ...times, entry_time: 65535 }, 1)).toBeNull()
+    expect(entryDelays({ ...times, second_entry_time: false }, 1)).toBeNull()
+    expect(entryDelays(undefined, 1)).toBeNull()
+  })
+
   it('counts the entry delay, then the second one', () => {
     expect(entryPhase([45, 30], 0)).toEqual({ left: 45, total: 45, second: false })
     expect(entryPhase([45, 30], 44.2)).toEqual({ left: 1, total: 45, second: false })

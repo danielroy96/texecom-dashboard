@@ -1,7 +1,49 @@
 import { describe, expect, it } from 'vitest'
-import { coverage, coverageRows, partArmNames } from '~/utils/partArm'
+import { coverage, coverageRows, partArmNames, watched } from '~/utils/partArm'
 
 describe('what each kind of arming watches', () => {
+  it('uses the part arm Entry/Exit 2 attribute and Custom alarm Monitor 24 hr', () => {
+    const guard = {
+      type: 3,
+      attributes_1: [7],
+    }
+    expect(coverage(guard, 'full')).toBe('alarm')
+    expect(coverage(guard, 'part2')).toBe('entry')
+    expect(coverage({
+      ...guard,
+      attributes_1: [7, 4],
+    }, 'part2')).toBe('out')
+    expect(coverage({
+      type: 19,
+      custom_attributes: [6],
+    }, 'part3')).toBe('always')
+    expect(coverage({
+      type: 19,
+      custom_attributes: [4, 5],
+    }, 'part3')).toBe('alarm')
+  })
+
+  it('distinguishes omissions on the panel from programmed part omits', () => {
+    const zones = [
+      {
+        number: 10,
+        values: {
+          name: 'Landing',
+          areas: [1],
+          type: 3,
+          attributes_1: [3],
+        },
+      },
+    ]
+    const panel = coverageRows(zones, 1, new Set([10]))[0]!
+    const stored = coverageRows(zones, 1)[0]!
+    expect(panel.modes.part1).toBe('omitted')
+    expect(stored.modes.part1).toBe('out')
+    expect(watched(panel.modes.full)).toBe(false)
+    expect(watched(stored.modes.part1)).toBe(false)
+    expect(watched(stored.modes.full)).toBe(true)
+  })
+
   it('leaves out only the zones with that part’s attribute', () => {
     const pir = {
       type: 3,

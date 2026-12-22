@@ -1,3 +1,5 @@
+import type { Values } from './types'
+
 // How long an area's exit lasts, by its arming mode (areas.arming_mode, 0-based in the
 // installation manual's order). Only Timed exit and Deferred run out the area's exit delay.
 // Entry/Exit arms once the exit door has closed and the exit settle time (system timer 00) has
@@ -51,6 +53,23 @@ export function exitStatus(left: number, active: string[]): string {
   return active.length
     ? `Finishing arming: waiting for ${active.join(', ')}`
     : 'Finishing arming'
+}
+
+/**
+ * Entry 2 is a different door. Second entry is the extra time after either door's delay.
+ * If the door can't be identified, only count when both delays are the same.
+ */
+export function entryDelays(values: Values | undefined, door: 1 | 2 | undefined): [number, number] | null {
+  if (!values || (!door && values.entry_time !== values.entry_2_time))
+    return null
+  const first = values[door === 2
+    ? 'entry_2_time'
+    : 'entry_time']
+  const second = values.second_entry_time
+  const valid = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 999
+  return valid(first) && valid(second)
+    ? [first, second]
+    : null
 }
 
 /**
