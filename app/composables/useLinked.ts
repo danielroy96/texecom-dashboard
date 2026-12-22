@@ -31,5 +31,14 @@ export function useLinked() {
       : option.label
   }
 
-  return { value, optionLabel }
+  // Enum readings use the same name as the picker. Keep stored values that
+  // aren't in this panel's list visible, even if their name is unavailable.
+  function reading(field: Field, v: FieldValue | undefined) {
+    const option = field.kind === 'enum' && field.option_names && field.options?.find(o => o.value === v)
+    return option
+      ? optionLabel(field, option)
+      : formatValue(field, v)
+  }
+
+  return { value, optionLabel, reading }
 }

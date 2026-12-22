@@ -9,6 +9,7 @@ const props = defineProps<{
   draft?: Values
   target?: string
   zone?: ZoneState
+  device?: ReturnType<typeof deviceReading>
 }>()
 
 const showName = computed(() => props.columns.some(c => c.field.key === 'name'))
@@ -23,7 +24,8 @@ const details = computed(() => props.columns.filter(({ field }) => field.key !==
 <template>
   <div class="space-y-1.5 wrap-anywhere">
     <div class="flex flex-wrap items-center gap-1.5 font-medium text-highlighted">
-      <span :class="{ 'text-primary': target === 'name' }">{{ title }}</span>
+      <span :class="{ 'text-primary': target === 'name' }">{{ device?.name ? `${title} · ${device.name}` : title }}</span>
+      <DeviceReading v-if="device" :reading="device" inline />
       <UBadge v-if="live" v-bind="live" variant="subtle" size="sm" />
       <UBadge v-if="draft" label="Pending" size="sm" color="warning" variant="subtle" />
     </div>

@@ -33,7 +33,9 @@ const copyNote = computed(() => props.resource.key === 'users'
   ? 'Names, codes, tags and keyfobs are excluded.'
   : arc.value
     ? 'Includes stored options for other protocols. Phone numbers, account number and client ID are excluded.'
-    : 'Names aren\'t copied.')
+    : props.resource.key === 'keypads'
+      ? 'Zone mappings are included. Check each input’s zone number before sending.'
+      : 'Names aren\'t copied.')
 function doCopy() {
   copy(props.resource, props.item, title.value)
   toast.add({ title: `Copied ${title.value}'s settings`, description: copyNote.value, icon: 'i-lucide-copy' })
@@ -187,7 +189,7 @@ function applyPreset(name: string | undefined) {
         />
       </div>
     </div>
-    <UModal v-model:open="previewOpen" :title="`Paste settings into ${title}`" :description="arc || resource.key === 'users' ? copyNote : 'Includes all applicable copied settings, even when a filter is active.'">
+    <UModal v-model:open="previewOpen" :title="`Paste settings into ${title}`" :description="arc || resource.key === 'users' || resource.key === 'keypads' ? copyNote : 'Includes all applicable copied settings, even when a filter is active.'">
       <template #body>
         <DiffList v-if="plan.length" :groups="[{ key: 'preview', title, rows: plan.map(p => ({ label: fieldLabel(p.field), before: formatValue(p.field, p.before), after: formatValue(p.field, p.value), risk: p.field.risk })) }]" before-label="Current draft" after-label="After paste" />
         <p v-else>

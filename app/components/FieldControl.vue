@@ -68,8 +68,15 @@ const enumPlaceholder = computed(() => {
     return `Choose ${fieldLabel(props.field).toLowerCase()}`
   return undefined
 })
+const zoneInput = computed(() => (props.field.key === 'zone_1' || props.field.key === 'zone_2')
+  && props.field.option_names && props.field.kind === 'enum')
+const mappedZone = computed(() => zoneInput.value && !props.mixed
+  ? props.field.option_names?.[String(props.value)]?.number
+  : undefined)
 const optionSearch = computed(() => ({
-  'placeholder': props.reportCode ? 'Code or description' : 'Search',
+  'placeholder': props.reportCode
+    ? 'Code or description'
+    : zoneInput.value ? 'Zone number or name' : 'Search',
   'aria-label': `Search ${fieldLabel(props.field)}`,
 }))
 const localRisk = computed(() => props.field.writable && props.field.risk !== props.sharedRisk
@@ -127,6 +134,12 @@ const helpShown = computed(() => helpParts(shortHelp.value && !showAllHelp.value
 // Common times, one click each, for timers. They follow the panel's value, not the edit, so they
 // stay put while someone tries them.
 const chips = computed(() => commonTimes(props.field, props.timesNear ?? props.original))
+const volumeLevels = computed(() => props.field.key === 'volume' && props.field.min === 1 && props.field.max === 8
+  ? Array.from({ length: 8 }, (_, i) => ({
+      label: String(i + 1),
+      value: i + 1,
+    }))
+  : undefined)
 const schedule = computed(() => {
   const v = Number(props.value)
   return props.mixed || formatSchedule(v).startsWith('Invalid')
@@ -215,7 +228,7 @@ const hint = computed(() => {
     />
     <div v-else-if="!field.writable" class="text-sm text-default">
       <UBadge v-if="field.kind === 'secret'" :color="value ? 'success' : 'neutral'" variant="subtle" :label="formatValue(field, value)" />
-      <span v-else>{{ formatValue(field, value) }}</span>
+      <span v-else>{{ linked.reading(field, value) }}</span>
     </div>
     <UInput
       v-else-if="field.kind === 'text'"
@@ -255,6 +268,13 @@ const hint = computed(() => {
     <UInputTime
       v-else-if="field.unit === 'hhmm'" :model-value="schedule" :hour-cycle="24" granularity="minute" locale="en-GB"
       :aria-label="fieldLabel(field)" @update:model-value="v => v && 'hour' in v && emit('change', v.hour * 100 + v.minute)"
+    />
+    <URadioGroup
+      v-else-if="volumeLevels"
+      :aria-label="fieldLabel(field)" :model-value="mixed ? undefined : value as number"
+      :items="volumeLevels" variant="table" orientation="horizontal" indicator="hidden"
+      class="max-w-sm" :ui="{ item: 'flex-1 justify-center px-0 py-2 tabular-nums' }"
+      @update:model-value="v => emit('change', Number(v))"
     />
     <div v-else-if="field.kind === 'int'" class="@container/timer">
       <div class="flex flex-col items-start gap-2 @min-[28rem]/timer:flex-row @min-[28rem]/timer:items-center">
@@ -300,11 +320,22 @@ const hint = computed(() => {
     <ULink v-if="field.key === 'attributes_2'" to="/tests" class="text-sm text-primary">
       View area soak tests
     </ULink>
+    <div v-if="mappedZone" class="mt-2 space-y-2">
+      <UAlert
+        v-if="changed || !values" color="warning" variant="subtle" icon="i-lucide-cable"
+        title="Check the zone wiring"
+        :description="`Only one input can use zone ${mappedZone}. Check its programming after remapping.`"
+      />
+      <ULink :to="zoneSettings(mappedZone)" class="inline-flex items-center gap-1 text-sm text-primary">
+        View zone {{ mappedZone }} settings
+        <UIcon name="i-lucide-arrow-right" />
+      </ULink>
+    </div>
     <p v-if="chosenHelp" class="mt-1.5 text-xs text-muted">
       {{ chosenHelp }}
     </p>
     <p v-if="changed && field.writable" class="col-span-full mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-      Was {{ formatValue(field, original) }}.
+      Was {{ linked.reading(field, original) }}.
       <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-undo-2" label="Undo" @click="emit('change', original as FieldValue)" />
     </p>
     <template v-if="localRisk" #help>

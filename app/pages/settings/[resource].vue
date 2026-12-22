@@ -11,6 +11,8 @@ import { refDebounced, useElementSize, useMediaQuery } from '@vueuse/core'
 const route = useRoute()
 const router = useRouter()
 const { schema, state } = usePanel()
+const DeviceReading = resolveComponent('DeviceReading')
+const linked = useLinked()
 const SettingReading = resolveComponent('SettingReading')
 const ArcSetting = resolveComponent('ArcSetting')
 const ReportCode = resolveComponent('ReportCode')
@@ -23,7 +25,27 @@ const { current, find, effective } = useChanges()
 const resource = computed<Resource | undefined>(() => schema.value?.resources.find(r => r.key === route.params.resource))
 const view = computed(() => viewFor(String(route.params.resource)))
 // The last read of this resource shows at once; it's read again behind it when it's old.
-const { items, isLoading: loading, error: readError, refetch, readAgain, readAt, stale, checking } = useConfigItems(() => resource.value?.key)
+const { items, isLoading: loading, error: readError, refetch, readAgain: rereadSettings, readAt, stale, checking } = useConfigItems(() => resource.value?.key)
+const deviceKind = computed(() => {
+  const key = resource.value?.key
+  return key === 'keypads' || key === 'expanders'
+    ? key
+    : undefined
+})
+const network = useDiagnosticQuery('devices', {
+  enabled: () => !!deviceKind.value,
+})
+const online = useLivePanel()
+function device(number: number) {
+  return deviceKind.value
+    ? deviceReading(deviceKind.value, number, network.data.value, !!network.error.value || !online.value)
+    : undefined
+}
+function readAgain() {
+  if (deviceKind.value)
+    void network.refetch()
+  return rereadSettings()
+}
 // When what's shown was read, and whether the service is reading it again behind it.
 const readNote = computed(() => {
   if (!readAt.value)
@@ -160,6 +182,9 @@ watch([
     ...(key === 'arcs'
       ? { reports: false, primary_number: !phone.value }
       : {}),
+    ...(deviceKind.value
+      ? { sounder: false }
+      : {}),
     ...userColumns.value,
     ...(targetKey.value
       ? { [targetKey.value]: true }
@@ -176,9 +201,17 @@ const summaryWidth: Record<string, number> = {
   suites: 490,
   users: 680,
   outputs: 560,
+  keypads: 780,
+  expanders: 670,
 }
 const hasSummary = computed(() => !!summaryWidth[resource.value?.key ?? ''])
-const stackSettings = computed(() => tableWidth.value < (summaryWidth[resource.value?.key ?? ''] ?? 0))
+const stackSettings = computed(() => {
+  // The optional sounder list needs room to wrap at word boundaries.
+  const extra = deviceKind.value && columnVisibility.value.sounder !== false
+    ? 180
+    : 0
+  return tableWidth.value < (summaryWidth[resource.value?.key ?? ''] ?? 0) + extra
+})
 const visibleFields = computed(() => reports.value || hasSummary.value
   ? tableFields.value.flatMap(([key, header]) => {
       const field = resource.value?.fields.find(f => f.key === key)
@@ -313,7 +346,7 @@ const { groupingOptions, expandedOptions, bankTableBody } = outputBankOptions<It
 
 // An area's options (kept per option, as lists of areas) get a tab on the area's own page.
 const hasAreaOptions = computed(() => !!schema.value?.resources.some(r => r.key === 'area_options'))
-type TableItem = Item & { searchValues?: Item['values'], liveLabel?: string }
+type TableItem = Item & { searchValues?: Item['values'], liveLabel?: string, linkedLabels?: Record<string, string> }
 const shown = computed<TableItem[]>(() => {
   const inUse = view.value.inUse
   // TanStack caches accessor values per row. Rebuild the search index when a draft
@@ -346,15 +379,23 @@ const shown = computed<TableItem[]>(() => {
   return visible.map((i) => {
     const draft = find(r.key, i.number)
     const z = r.key === 'zones' && state.value?.zones[String(i.number)]
+    const searchValues = {
+      ...i.values,
+      ...draft?.after,
+    }
+    const linkedLabels = r.key === 'keypads'
+      ? Object.fromEntries(r.fields.filter(f => f.option_names && f.kind === 'enum').map(f => [
+          f.key,
+          linked.reading(f, searchValues[f.key]),
+        ]))
+      : undefined
     return {
       ...i,
-      searchValues: {
-        ...i.values,
-        ...draft?.after,
-      },
+      searchValues,
+      linkedLabels,
       liveLabel: z
         ? zoneLiveBadge(z).label
-        : undefined,
+        : device(i.number)?.search,
     }
   })
 })
@@ -465,7 +506,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
           return preview
       }
       if (applies(f!, values))
-        return formatValue(f!, values[f!.key])
+        return i.linkedLabels?.[f!.key] ?? formatValue(f!, values[f!.key])
       return f!.key === 'wiring' && values.wireless
         ? 'Wireless'
         : ''
@@ -516,12 +557,26 @@ const columns = computed<TableColumn<Item>[]>(() => {
       class: {
         td: f!.key === 'name'
           ? 'max-w-64 whitespace-normal wrap-break-word text-highlighted'
-          : f!.key === targetKey.value || r.key === 'arcs'
+          : f!.key === targetKey.value || r.key === 'arcs' || deviceKind.value
             ? 'max-w-64 whitespace-normal wrap-anywhere @max-[23rem]/table:max-w-32'
             : '',
       },
     },
   }))
+  if (deviceKind.value) {
+    fieldColumns.splice(fieldColumns.findIndex(c => c.id === 'name') + 1, 0, {
+      id: 'live',
+      header: 'Network',
+      meta: {
+        class: { td: 'min-w-28 max-w-40 whitespace-normal' },
+      },
+      accessorFn: (i: TableItem) => i.liveLabel ?? device(i.number)?.search ?? '',
+      enableSorting: false,
+      cell: ({ row }) => h(DeviceReading, {
+        reading: device(row.original.number)!,
+      }),
+    })
+  }
   // Zones: what each sees right now, as on the overview, next to its name.
   if (r.key === 'zones') {
     fieldColumns.splice(fieldColumns.findIndex(c => c.id === 'name') + 1, 0, {
@@ -771,6 +826,15 @@ const emptyTitle = computed(() => {
     ? view.value.empty
     : `No ${noun.value}`
 })
+const editorTitle = computed(() => {
+  if (!selected.value || !resource.value)
+    return ''
+  const name = device(selected.value.number)?.name
+  const title = itemTitle(resource.value, selected.value.number, selected.value.values)
+  return name
+    ? `${title} · ${name}`
+    : title
+})
 const searchLabel = computed(() => resource.value?.key === 'arcs'
   ? 'Search ARCs'
   : `Search ${noun.value}`)
@@ -792,6 +856,12 @@ const placeholder = computed(() => reports.value
     :icon="view.icon"
     :description="((reports || grouped) && short) || (showSetup && resource?.key === 'suites') ? undefined : findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
   >
+    <template v-if="deviceKind && !findSetting && !short" #description>
+      {{ view.description }}
+      <ULink class="text-primary underline underline-offset-2" to="/diagnostics#Network-devices">
+        Network diagnostics
+      </ULink>
+    </template>
     <template v-if="resource && !showSetup" #filters>
       <FilterInput v-if="single" v-model="findSetting" label="Find a setting" />
       <template v-else>
@@ -989,6 +1059,7 @@ const placeholder = computed(() => reports.value
               :columns="visibleFields" :values="effective(resource.key, row.original)"
               :draft="find(resource.key, row.original.number)?.after" :target="targetKey"
               :zone="resource.key === 'zones' ? state?.zones[String(row.original.number)] : undefined"
+              :device="device(row.original.number)"
             />
           </template>
           <template v-if="stacked && resource.names" #item-header>
@@ -1039,7 +1110,7 @@ const placeholder = computed(() => reports.value
 
       <USlideover
         v-model:open="editorOpen"
-        :title="selected ? itemTitle(resource, selected.number, selected.values) : ''"
+        :title="editorTitle"
         :description="resource.key === 'users' ? 'Settings are staged. Code changes take effect immediately.' : 'Changes are staged until you review and send them.'"
         :ui="{ content: 'sm:max-w-xl' }"
       >

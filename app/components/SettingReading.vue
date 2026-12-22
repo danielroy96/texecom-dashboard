@@ -28,7 +28,7 @@ const label = computed(() => {
   }
   if (field.key === 'name' && values.name === '')
     return 'Unnamed'
-  return formatValue(field, values[field.key])
+  return linked.reading(field, values[field.key])
 })
 </script>
 

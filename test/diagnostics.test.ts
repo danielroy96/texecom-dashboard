@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeSensors, backupRoutes, compareWirelessHealth, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesActivity, matchesWireless, messageAge, networkDeviceInUse, radioJamming, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRoutes, compareWirelessHealth, deviceBadges, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesActivity, matchesWireless, messageAge, networkDeviceInUse, radioJamming, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
 
 describe('network device visibility', () => {
@@ -10,6 +10,25 @@ describe('network device visibility', () => {
     expect(networkDeviceInUse({ ...absent, present: true }, false)).toBe(true)
     expect(networkDeviceInUse({ ...absent, confirmed: true }, false)).toBe(true)
     expect(networkDeviceInUse(absent, true)).toBe(false)
+  })
+
+  it('distinguishes empty slots from unavailable readings, unconfirmed devices and simultaneous faults', () => {
+    const empty = { ...absent, missing: false, tamper: false }
+    expect(deviceBadges(null)).toEqual([
+      { label: 'Unknown', color: 'neutral' },
+    ])
+    expect(deviceBadges(empty)).toEqual([
+      { label: 'Not fitted', color: 'neutral' },
+    ])
+    expect(deviceBadges({ ...empty, fitted: true })[0]?.label).toBe('Not present')
+    expect(deviceBadges({ ...empty, present: true })[0]?.label).toBe('Unconfirmed')
+    expect(deviceBadges({ ...empty, present: true, confirmed: true })[0]?.label).toBe('Present')
+    expect(deviceBadges({
+      ...empty,
+      confirmed: true,
+      missing: true,
+      tamper: true,
+    }).map(b => b.label)).toEqual(['Lost', 'Tamper'])
   })
 
   it('only uses the fallback when live status is unavailable', () => {

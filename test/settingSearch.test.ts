@@ -16,6 +16,10 @@ describe('keypad identifiers', () => {
     expect(settingNumber('zones', '#12')).toBe(12)
     expect(settingNumber('suites', 'Arm suite 3')).toBe(3)
     expect(settingNumber('suites', 'Zone 3')).toBeUndefined()
+    expect(settingNumber('keypads', 'RKP 02')).toBe(2)
+    expect(settingNumber('keypads', 'Keypad 1')).toBe(1)
+    expect(settingNumber('keypads', 'Zone 3')).toBeUndefined()
+    expect(settingNumber('expanders', 'Expander 03')).toBe(3)
   })
 })
 

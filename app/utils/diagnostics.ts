@@ -1,4 +1,4 @@
-import type { DeviceStatus, OutputLocation, Outputs, RicochetStatus, WirelessDiagnostics, WirelessReceiver, ZoneDiagnostics } from './types'
+import type { DeviceDiagnostics, DeviceStatus, OutputLocation, Outputs, RicochetStatus, WirelessDiagnostics, WirelessReceiver, ZoneDiagnostics } from './types'
 import { areaList } from './format'
 
 // A present device may be awaiting Confirm Devices. A confirmed one
@@ -7,6 +7,49 @@ export function networkDeviceInUse(status: Pick<DeviceStatus, 'fitted' | 'presen
   return status
     ? status.fitted || status.present || status.confirmed
     : known
+}
+
+// Settings are a snapshot. An unavailable read must never make a device
+// appear to have been removed. Keep a keypad's configured name in that case.
+export function deviceReading(kind: 'keypads' | 'expanders', number: number, data: DeviceDiagnostics | undefined, unavailable: boolean) {
+  const device = data?.[kind].find(d => d.number === number)
+  const name = kind === 'keypads'
+    ? device?.name.trim()
+    : undefined
+  const status = data?.status_mapped && !data.status_error && !unavailable
+    ? device?.status
+    : null
+  const badges = deviceBadges(status)
+  return {
+    name,
+    badges,
+    search: [
+      name,
+      ...badges.map(b => b.label),
+    ].filter(Boolean).join(' '),
+  }
+}
+
+export function deviceBadges(status?: Pick<DeviceStatus, 'fitted' | 'present' | 'confirmed' | 'missing' | 'tamper'> | null) {
+  const badges: { label: string, color: 'success' | 'warning' | 'error' | 'neutral' }[] = []
+  if (!status) {
+    badges.push({ label: 'Unknown', color: 'neutral' })
+  }
+  else {
+    if (status.missing)
+      badges.push({ label: 'Lost', color: 'error' })
+    else if (!networkDeviceInUse(status, false) && !status.tamper)
+      badges.push({ label: 'Not fitted', color: 'neutral' })
+    else if (!status.present)
+      badges.push({ label: 'Not present', color: 'warning' })
+    else if (!status.confirmed)
+      badges.push({ label: 'Unconfirmed', color: 'warning' })
+    else if (!status.tamper)
+      badges.push({ label: 'Present', color: 'success' })
+    if (status.tamper)
+      badges.push({ label: 'Tamper', color: 'error' })
+  }
+  return badges
 }
 
 // A dashboard warning on the keypad's 0–100 scale. A weak link or slow

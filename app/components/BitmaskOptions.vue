@@ -35,8 +35,10 @@ const layout = computed(() => {
   return 'grid grid-cols-1 @min-[20rem]/editor:grid-cols-2 gap-x-3 gap-y-2'
 })
 
-const cardLayout = computed(() => ['udl_options', 'digi_options'].includes(props.field.key)
-  ? 'grid grid-cols-1 @min-[34rem]/editor:grid-cols-2 gap-2'
+const cardLayout = computed(() => ['udl_options', 'digi_options', 'options'].includes(props.field.key)
+  ? props.field.key === 'options'
+    ? 'grid grid-cols-1 @min-[30rem]/editor:grid-cols-2 gap-2'
+    : 'grid grid-cols-1 @min-[34rem]/editor:grid-cols-2 gap-2'
   : 'flex flex-col gap-y-2')
 const optionUI = { wrapper: 'min-w-0 wrap-anywhere', description: 'mt-0.5 text-xs leading-relaxed' }
 </script>

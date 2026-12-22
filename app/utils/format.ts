@@ -453,23 +453,27 @@ export const VIEWS: Record<string, ResourceView> = {
   keypads: {
     group: 'Devices',
     icon: 'i-lucide-calculator', // the nearest there is to a screen over a number pad
-    description: 'Each keypad\'s areas, panic and quick-arm options, zones and sounds.',
+    description: 'Check keypad areas, alarm keys and zone mappings.',
     columns: [
       ['areas', 'Areas'],
       ['options', 'Options'],
+      ['zone_1', 'Input 1'],
+      ['zone_2', 'Input 2'],
       ['volume', 'Volume'],
+      ['sounder', 'Sounder'],
     ],
     title: n => `Keypad ${n}`,
   },
   expanders: {
     group: 'Devices',
     icon: 'i-lucide-circuit-board',
-    description: 'Zone expanders on the keypad network: where they are, their areas, speaker and auxiliary input.',
+    description: 'Check expander locations, areas and auxiliary inputs.',
     columns: [
       ['name', 'Location'],
       ['areas', 'Areas'],
       ['aux_input', 'Aux input'],
       ['volume', 'Volume'],
+      ['sounder', 'Sounder'],
     ],
     title: named('Expander'),
   },

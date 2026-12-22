@@ -85,6 +85,12 @@ function undo() {
       v-if="reportRisk" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
       title="Check report codes with the ARC" :description="reportRisk"
     />
+    <UAlert
+      v-if="resource.key === 'keypads' && items.length > 1 && fields.some(f => f.key === 'zone_1')"
+      color="warning" variant="subtle" icon="i-lucide-cable"
+      title="Check zone mappings individually"
+      description="A change to a keypad zone here assigns the same zone number to every selected keypad. Each input needs its own system zone."
+    />
     <section v-for="group in sections(fields)" :key="group.name" class="space-y-5">
       <h3 v-if="group.name" class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}

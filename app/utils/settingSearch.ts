@@ -14,14 +14,14 @@ export function settingNumber(key: string, input: string) {
         : id.charCodeAt(0) - 'A'.charCodeAt(0) + 1
     }
   }
-  const pattern = key === 'zones'
-    ? /^(?:zone\s+|#)(\d+)$/i
-    : key === 'users'
-      ? /^(?:user\s+|#)(\d+)$/i
-      : key === 'suites'
-        ? /^(?:(?:arm )?suite\s+|#)(\d+)$/i
-        : undefined
-  const number = pattern?.exec(query)?.[1]
+  const identifiers: Record<string, RegExp> = {
+    zones: /^(?:zone\s+|#)(\d+)$/i,
+    users: /^(?:user\s+|#)(\d+)$/i,
+    suites: /^(?:(?:arm )?suite\s+|#)(\d+)$/i,
+    keypads: /^(?:(?:keypad|rkp)\s+|#)(\d+)$/i,
+    expanders: /^(?:expander\s+|#)(\d+)$/i,
+  }
+  const number = identifiers[key]?.exec(query)?.[1]
   return number
     ? Number(number)
     : undefined
