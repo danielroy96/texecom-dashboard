@@ -136,10 +136,12 @@ const { width } = useElementSize(() => table.value?.$el)
 const tableWidth = refDebounced(width, 30)
 const phone = computed(() => tableWidth.value < 440)
 const compact = computed(() => tableWidth.value < 780)
+const bank = ref('*')
 const userColumns = ref<Record<string, boolean>>({})
 const columnVisibility = ref<Record<string, boolean>>({})
 watch(() => resource.value?.key, () => {
   userColumns.value = {}
+  bank.value = '*'
   assignedOnly.value = false
   sorting.value = []
 })
@@ -173,6 +175,7 @@ const summaryWidth: Record<string, number> = {
   areas: 620,
   suites: 490,
   users: 680,
+  outputs: 560,
 }
 const hasSummary = computed(() => !!summaryWidth[resource.value?.key ?? ''])
 const stackSettings = computed(() => tableWidth.value < (summaryWidth[resource.value?.key ?? ''] ?? 0))
@@ -191,10 +194,12 @@ const codeColumns = computed(() => reports.value
   : [])
 const settingSort = computed(() => [
   {
-    value: 'number',
-    label: resource.value?.key === 'areas'
-      ? 'Area'
-      : 'Number',
+    value: resource.value?.names ? 'item' : 'number',
+    label: resource.value?.names
+      ? 'Output'
+      : resource.value?.key === 'areas'
+        ? 'Area'
+        : 'Number',
     desc: false,
   },
   ...visibleFields.value.map(({ field, header }) => ({ value: field.key, label: header, desc: false })),
@@ -274,6 +279,7 @@ watch([
   resource,
   targetKey,
   assignedOnly,
+  bank,
 ], () => table.value?.$el.scrollTo(0, 0))
 watch(targetKey, (_, before) => {
   // Dropping a temporary column must also drop its sort.
@@ -284,6 +290,27 @@ function clearFind() {
   findSetting.value = ''
 }
 
+// Banks of items (outputs: Panel output 1, Digi output 3...) are grouped by bank.
+const bankName = (name: string) => name.replace(/\s*\d+$/, '')
+const bankOf = (r: Resource, n: number) => bankName(r.names?.[n - r.first] ?? '')
+const grouped = computed(() => resource.value?.key === 'outputs' && !!resource.value.names)
+const bankSearch = { 'aria-label': 'Find a bank', 'placeholder': 'Find a bank' }
+const bankLabelText = computed(() => bank.value === '*'
+  ? 'All banks'
+  : `${bank.value}s`)
+const bankItems = computed(() => {
+  const r = resource.value
+  const names = new Set(r?.names?.map(bankName))
+  return [
+    { label: 'All banks', value: '*' },
+    ...Array.from(names, name => ({ label: `${name}s`, value: name })),
+  ]
+})
+const grouping = computed(() => grouped.value
+  ? ['bank']
+  : [])
+const { groupingOptions, expandedOptions, bankTableBody } = outputBankOptions<Item>()
+
 // An area's options (kept per option, as lists of areas) get a tab on the area's own page.
 const hasAreaOptions = computed(() => !!schema.value?.resources.some(r => r.key === 'area_options'))
 type TableItem = Item & { searchValues?: Item['values'], liveLabel?: string }
@@ -291,9 +318,12 @@ const shown = computed<TableItem[]>(() => {
   const inUse = view.value.inUse
   // TanStack caches accessor values per row. Rebuild the search index when a draft
   // or a live zone label changes while a filter is active.
-  const visible = onlyInUse.value && inUse
-    ? items.value.filter(i => inUse(i.values) || !!find(resource.value!.key, i.number))
+  const subset = grouped.value && bank.value !== '*'
+    ? items.value.filter(i => bankOf(resource.value!, i.number) === bank.value)
     : items.value
+  const visible = onlyInUse.value && inUse
+    ? subset.filter(i => inUse(i.values) || !!find(resource.value!.key, i.number))
+    : subset
   if (exactNumber.value !== undefined)
     return visible.filter(i => i.number === exactNumber.value)
   if (reports.value && resource.value) {
@@ -328,14 +358,6 @@ const shown = computed<TableItem[]>(() => {
     }
   })
 })
-
-// Banks of items (outputs: Panel output 1, Digi output 3...) are grouped by bank.
-const bankOf = (r: Resource, n: number) => r.names?.[n - r.first]?.replace(/\s*\d+$/, '')
-const grouped = computed(() => resource.value?.key === 'outputs' && !!resource.value.names)
-const grouping = computed(() => grouped.value
-  ? ['bank']
-  : [])
-const { groupingOptions, expandedOptions, bankTableBody } = outputBankOptions<Item>()
 
 // Native focus scrolling can leave a sort button behind the pinned columns.
 // Only adjust keyboard focus so a pointer press never moves its target.
@@ -432,6 +454,11 @@ const columns = computed<TableColumn<Item>[]>(() => {
     id: f!.key,
     accessorFn: (i: TableItem) => {
       const values = i.searchValues ?? effective(r.key, i)
+      if (r.key === 'outputs' && f!.key === 'function') {
+        const preview = outputDraft(r, values, find(r.key, i.number)?.after)
+        if (preview)
+          return preview
+      }
       if (r.key === 'users' && f!.key === 'type') {
         const preview = userPresetDraft(r, values, find(r.key, i.number)?.after)
         if (preview)
@@ -456,8 +483,6 @@ const columns = computed<TableColumn<Item>[]>(() => {
       }
       const shownValue = formatValue(f!, values[f!.key])
       const staged = find(r.key, row.original.number)?.after[f!.key] !== undefined
-      if (f!.key === 'function' && find(r.key, row.original.number))
-        return `${shownValue} (on panel)`
       const display = hasSummary.value
         ? h(SettingReading, {
             resource: r,
@@ -581,7 +606,12 @@ const columns = computed<TableColumn<Item>[]>(() => {
             ? sortHeader(r.key === 'zone_reports'
                 ? 'Zone type'
                 : 'Event')
-            : 'Output',
+            : sortHeader('Output'),
+          ...(grouped.value
+            ? {
+                sortingFn: (a: { original: Item }, b: { original: Item }) => a.original.number - b.original.number,
+              }
+            : {}),
           cell: ({ row }: { row: any }) => row.getIsGrouped()
             ? bankLabel(row)
             : itemTitle(r, row.original.number, row.original.values),
@@ -589,7 +619,7 @@ const columns = computed<TableColumn<Item>[]>(() => {
           meta: {
             class: {
               th: '@max-[23rem]/table:ps-3',
-              td: stackCodes.value ? 'whitespace-normal wrap-anywhere text-highlighted ps-3 pe-1' : 'text-highlighted @max-md/table:min-w-36 @max-md/table:max-w-36 @max-md/table:whitespace-normal @max-[23rem]/table:min-w-30 @max-[23rem]/table:max-w-30 @max-[23rem]/table:ps-3 @max-[23rem]/table:pe-2',
+              td: stacked.value ? 'whitespace-normal wrap-anywhere text-highlighted ps-3 pe-1' : 'text-highlighted @max-md/table:min-w-36 @max-md/table:max-w-36 @max-md/table:whitespace-normal @max-[23rem]/table:min-w-30 @max-[23rem]/table:max-w-30 @max-[23rem]/table:ps-3 @max-[23rem]/table:pe-2',
             },
           },
         }
@@ -730,6 +760,8 @@ const emptyTitle = computed(() => {
     return 'Nothing to show until the panel can be read'
   if (reports.value && assignedOnly.value && !search.value)
     return 'No codes assigned in these columns'
+  if (grouped.value && bank.value !== '*')
+    return search.value ? 'No matching outputs in this bank' : 'No outputs in use in this bank'
   if (search.value) {
     return resource.value?.key === 'arcs'
       ? 'No matching ARCs'
@@ -758,7 +790,7 @@ const placeholder = computed(() => reports.value
     :fit-table="!!resource && !single"
     :title="resource ? resourceLabel(resource) : 'Settings'"
     :icon="view.icon"
-    :description="(reports && short) || (showSetup && resource?.key === 'suites') ? undefined : findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
+    :description="((reports || grouped) && short) || (showSetup && resource?.key === 'suites') ? undefined : findSetting && !single ? 'Select a row to view the matching setting.' : view.description"
   >
     <template v-if="resource && !showSetup" #filters>
       <FilterInput v-if="single" v-model="findSetting" label="Find a setting" />
@@ -865,6 +897,19 @@ const placeholder = computed(() => reports.value
         </template>
       </UEmpty>
       <UCard v-else :ui="listTableCardUI">
+        <div v-if="grouped" class="flex flex-wrap items-center justify-between gap-2 border-b border-default p-3 short:py-1.5">
+          <USelectMenu
+            v-model="bank" :items="bankItems" value-key="value" :aria-label="`Output bank · ${bankLabelText}`"
+            :search-input="bankSearch"
+            icon="i-lucide-list-filter" size="sm" class="min-w-0 flex-1 max-w-60"
+            :ui="{ content: 'min-w-56', itemLabel: 'whitespace-normal' }"
+          />
+          <UButton
+            to="/diagnostics#Outputs" label="Live outputs" aria-label="Live outputs in Diagnostics"
+            icon="i-lucide-activity" trailing-icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="sm"
+            :ui="{ label: 'hidden @min-[24rem]/panel:inline', trailingIcon: 'hidden @min-[24rem]/panel:block' }"
+          />
+        </div>
         <div v-if="reports" class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-default p-3 short:py-1.5">
           <UFieldGroup size="sm" role="group" aria-label="Report code columns" class="@max-[33rem]/panel:w-full @max-[33rem]/panel:*:flex-1 @max-[33rem]/panel:*:justify-center">
             <UButton
@@ -926,7 +971,7 @@ const placeholder = computed(() => reports.value
             td: [
               'empty:p-0 not-data-[pinned=left]:px-3 not-data-[pinned=left]:@max-md/table:px-2 @max-[23rem]/table:last:px-1',
               '@max-md/table:max-w-44 @max-md/table:whitespace-normal @max-md/table:wrap-break-word',
-              resource.names && !stackCodes && 'max-w-52 whitespace-normal',
+              resource.names && !stacked && 'max-w-52 whitespace-normal',
               reports && 'align-top py-3 short:py-2',
               stacked && 'whitespace-normal max-w-none py-3 short:py-2',
             ],
@@ -946,11 +991,18 @@ const placeholder = computed(() => reports.value
               :zone="resource.key === 'zones' ? state?.zones[String(row.original.number)] : undefined"
             />
           </template>
-          <template v-if="stackCodes" #item-header>
-            <ReadingSort v-model="sorting" :items="codeSort" label="Sort report codes by" />
+          <template v-if="stacked && resource.names" #item-header>
+            <ReadingSort v-model="sorting" :items="stackCodes ? codeSort : settingSort" :label="stackCodes ? 'Sort report codes by' : 'Sort outputs by'" />
           </template>
-          <template v-if="stackCodes" #item-cell="{ row }">
+          <template v-if="stacked && resource.names" #item-cell="{ row }">
+            <span v-if="row.getIsGrouped()" class="text-xs font-semibold tracking-wide text-muted uppercase">{{ row.getValue('bank') }}s</span>
+            <SettingSummary
+              v-else-if="stackSettings" :resource="resource" :number="row.original.number"
+              :columns="visibleFields" :values="effective(resource.key, row.original)"
+              :draft="find(resource.key, row.original.number)?.after" :target="targetKey"
+            />
             <ReportSummary
+              v-else
               :title="itemTitle(resource, row.original.number, row.original.values)"
               :columns="codeColumns" :values="effective(resource.key, row.original)"
               :draft="find(resource.key, row.original.number)?.after" :target="targetKey"
@@ -962,11 +1014,12 @@ const placeholder = computed(() => reports.value
               :title="emptyTitle"
               variant="naked"
             >
-              <template v-if="!loading && !panelBusy.busy.value && !error && (search || assignedOnly || (view.inUse && onlyInUse))" #actions>
+              <template v-if="!loading && !panelBusy.busy.value && !error && (search || assignedOnly || bank !== '*' || (view.inUse && onlyInUse))" #actions>
+                <UButton v-if="grouped && bank !== '*'" size="sm" icon="i-lucide-list-filter" label="Show all banks" color="neutral" variant="outline" @click="bank = '*'" />
                 <UButton v-if="reports && !showingCodes('')" size="sm" icon="i-lucide-columns-3" label="Show all codes" color="neutral" variant="outline" @click="chooseCodes('')" />
                 <UButton v-if="assignedOnly" size="sm" icon="i-lucide-eye" label="Include unassigned" color="neutral" variant="outline" @click="assignedOnly = false" />
                 <UButton v-if="search" size="sm" icon="i-lucide-x" label="Reset search" color="neutral" variant="outline" @click="search = ''" />
-                <UButton v-if="view.inUse && onlyInUse" size="sm" icon="i-lucide-eye" :label="search ? 'Search all rows' : 'Show all'" color="neutral" variant="outline" @click="onlyInUse = false" />
+                <UButton v-if="view.inUse && onlyInUse" size="sm" icon="i-lucide-eye" :label="grouped ? 'Include unused' : search ? 'Search all rows' : 'Show all'" color="neutral" variant="outline" @click="onlyInUse = false" />
               </template>
             </UEmpty>
           </template>

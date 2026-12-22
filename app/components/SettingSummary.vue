@@ -16,7 +16,8 @@ const title = computed(() => itemTitle(props.resource, props.number, showName.va
   ? props.values
   : {}))
 const live = computed(() => props.zone && zoneLiveBadge(props.zone))
-const details = computed(() => props.columns.filter(c => c.field.key !== 'name'))
+const details = computed(() => props.columns.filter(({ field }) => field.key !== 'name'
+  && (props.resource.key !== 'outputs' || field.key === props.target || applies(field, props.values))))
 </script>
 
 <template>

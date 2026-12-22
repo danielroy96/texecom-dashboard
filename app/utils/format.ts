@@ -489,7 +489,7 @@ export const VIEWS: Record<string, ResourceView> = {
   outputs: {
     group: 'Devices',
     icon: 'i-lucide-plug',
-    description: 'What turns each output on: the panel\'s own outputs, the digi outputs that drive a communicator, keypad outputs and communicator channels.',
+    description: 'Choose what activates each output and which areas it follows.',
     columns: [
       ['function', 'Type'],
       ['areas', 'Areas'],

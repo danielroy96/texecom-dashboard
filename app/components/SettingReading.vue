@@ -16,7 +16,9 @@ const inactive = computed(() => {
 })
 const preview = computed(() => props.resource.key === 'users' && props.field.key === 'type'
   ? userPresetDraft(props.resource, props.values, props.draft)
-  : undefined)
+  : props.resource.key === 'outputs' && props.field.key === 'function'
+    ? outputDraft(props.resource, props.values, props.draft)
+    : undefined)
 const label = computed(() => {
   const { field, values } = props
   if (!applies(field, values)) {

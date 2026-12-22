@@ -59,6 +59,15 @@ const optionUI = {
 }
 // Long lists (zone types, output types) get a search.
 const searchable = computed(() => options.value.length > 8)
+// A stored type number can be outside the new output group's list.
+// Leave the picker empty until the user selects an applicable option.
+const enumPlaceholder = computed(() => {
+  if (props.mixed)
+    return 'Mixed values'
+  if (props.field.when?.field === 'group' && !options.value.some(o => o.value === props.value))
+    return `Choose ${fieldLabel(props.field).toLowerCase()}`
+  return undefined
+})
 const optionSearch = computed(() => ({
   'placeholder': props.reportCode ? 'Code or description' : 'Search',
   'aria-label': `Search ${fieldLabel(props.field)}`,
@@ -218,7 +227,7 @@ const hint = computed(() => {
     <template v-else-if="field.kind === 'enum'">
       <USelectMenu
         v-if="searchable"
-        :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
+        :model-value="enumPlaceholder ? undefined : value as number" :placeholder="enumPlaceholder"
         :items="options"
         :ui="optionUI"
         value-key="value"
@@ -236,7 +245,7 @@ const hint = computed(() => {
       </USelectMenu>
       <USelect
         v-else
-        :model-value="mixed ? undefined : value as number" :placeholder="mixed ? 'Mixed values' : undefined"
+        :model-value="enumPlaceholder ? undefined : value as number" :placeholder="enumPlaceholder"
         :items="options"
         :ui="optionUI"
         class="w-full"

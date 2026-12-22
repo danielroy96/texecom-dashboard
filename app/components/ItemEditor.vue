@@ -60,6 +60,7 @@ const mixed = computed(() => props.resource.fields.some(f => f.status === 'verif
 // The values with this item's staged changes, so a field that depends on another (an output's
 // type on its group) follows the change before it's sent.
 const staged = computed(() => effective(props.resource.key, props.item))
+const outputType = computed(() => outputChoice(props.resource, staged.value))
 // A user's code has its own control (UserCode, in the code's place), which stays current after a
 // change.
 const isUserCode = (f: Field) => props.resource.key === 'users' && f.key === 'code'
@@ -240,6 +241,12 @@ function applyPreset(name: string | undefined) {
             :hide-ref="!hideSection && !!block.group.ref && (groups.length > 1 || !!only)"
             :report-code="isReportList(resource.key)" :shared-risk="reportRisk"
             @change="v => stage(resource, item, title, field.key, v)"
+          />
+          <UAlert
+            v-if="field.key === 'group' && outputType && !outputType.option && outputType.field.writable"
+            color="warning" variant="subtle" icon="i-lucide-list-filter"
+            :title="`Choose ${outputType.field.label.toLowerCase()}`"
+            description="The stored type is outside this group’s list. Choose a valid type before sending."
           />
           <UAlert
             v-if="arc && field.key === 'dial_attempts' && staged.protocol && staged.dial_attempts === 0"

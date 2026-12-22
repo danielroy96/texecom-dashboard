@@ -36,6 +36,19 @@ function jump(section: string) {
 const outputs = useTemplateRef('outputs')
 const loading = computed((): boolean => queries.some(q => q.isLoading.value) || wirelessRead.loading.value || !!outputs.value?.loading)
 
+// A link from output settings lands inside the scrolling dashboard panel.
+// Jump once, after the readings above the destination have taken up space.
+const route = useRoute()
+onMounted(() => {
+  const section = sections.find(s => route.hash === `#${s.target}`)
+  if (!section)
+    return
+  if (!loading.value)
+    jump(section.target)
+  else
+    watch(loading, () => jump(section.target), { once: true, flush: 'post' })
+})
+
 // Output states arrive live. Only a manual refresh needs to re-read
 // output settings, PC control outputs and control timers too.
 function readAll() {

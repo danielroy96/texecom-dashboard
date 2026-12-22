@@ -6,6 +6,10 @@ const { stage, effective } = useChanges()
 const records = computed(() => props.items.map(i => effective(props.resource.key, i)))
 // Keep the effective draft at entry. Undo must also preserve edits made before opening.
 const initial = records.value
+const missingTypes = computed(() => records.value.filter((values) => {
+  const choice = outputChoice(props.resource, values)
+  return choice?.field.writable && !choice.option
+}).length)
 const showStored = ref(false)
 const editable = computed(() => props.resource.fields.filter(f => f.writable && f.kind !== 'text' && f.kind !== 'secret' && !f.detail
   && records.value.every(v => applies(f, v))))
@@ -82,7 +86,7 @@ function undo() {
       title="Check report codes with the ARC" :description="reportRisk"
     />
     <section v-for="group in sections(fields)" :key="group.name" class="space-y-5">
-      <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
+      <h3 v-if="group.name" class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
         {{ group.name }}
       </h3>
       <div v-for="field in group.fields" :key="field.key">
@@ -108,6 +112,11 @@ function undo() {
           v-else :field="field" :value="records[0]?.[field.key]" :mixed="differs(field)" :original="records[0]?.[field.key]" :times-near="Number(initial[0]?.[field.key])"
           :report-code="isReportList(resource.key)" :shared-risk="reportRisk"
           @change="v => set(field, () => v)"
+        />
+        <UAlert
+          v-if="field.key === 'group' && missingTypes" class="mt-3" color="warning" variant="subtle"
+          icon="i-lucide-list-filter" title="Check output types"
+          :description="`${missingTypes} of ${items.length} selected outputs have a type outside their group’s list. Choose a valid type before sending.`"
         />
         <USwitch
           v-if="field.key === 'protocol' && stored.length" v-model="showStored" class="mt-4"
