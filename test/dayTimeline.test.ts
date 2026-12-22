@@ -107,6 +107,56 @@ describe('when an area was armed', () => {
     ], 1, LONDON, bounds, late, 'part')).toEqual(unknown)
   })
 
+  it('does not infer an earlier area state from a partial log', () => {
+    for (const [code, group] of [
+      [42, 5],
+      [37, 6],
+    ] as const) {
+      const changes = [
+        event('09:00:00', code, group),
+      ]
+      const spans = armedSpans(changes, 1, LONDON, bounds, late, undefined, { partial: true })
+      expect(spans[0]).toEqual({
+        from: bounds.from,
+        to: at('09:00:00'),
+        state: 'unknown',
+      })
+      expect(spans.length).toBe(group === 5
+        ? 1
+        : 2)
+    }
+  })
+
+  it('retains a known overnight part arm when there are older unread pages', () => {
+    const log = [
+      event('20:00:00', 38, 6, 1, '2026-12-02'),
+    ]
+    expect(armedSpans(log, 1, LONDON, bounds, late, undefined, { partial: true })).toEqual([
+      { ...bounds, state: 'part' },
+    ])
+  })
+
+  it('does not extend a last known area state past the offline archive', () => {
+    const history = {
+      partial: false,
+      through: at('10:00:00'),
+    }
+    const log = [
+      event('09:00:00', 38, 6),
+    ]
+    expect(armedSpans(log, 1, LONDON, bounds, late, undefined, history)).toEqual([
+      {
+        from: at('09:00:00'),
+        to: history.through,
+        state: 'part',
+      },
+      { from: history.through, to: bounds.to, state: 'unknown' },
+    ])
+    expect(armedSpans([], 1, LONDON, bounds, late, undefined, history)).toEqual([
+      { ...bounds, state: 'unknown' },
+    ])
+  })
+
   it('marks a missing transition as unknown only on the current day', () => {
     const log = [
       event('09:00:00', 37, 6),

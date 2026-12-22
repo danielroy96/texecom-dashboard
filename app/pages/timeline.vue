@@ -292,8 +292,13 @@ function eventText(e: LogEntry) {
     />
     <UAlert
       v-else-if="panel?.partial" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
-      title="Partial panel history" description="Only the latest 2,000 log entries were read. Earlier events may be missing."
+      title="Partial panel history" :description="panel.archive
+        ? 'Only the latest 2,000 log entries were read. Earlier events may be missing.'
+        : 'Only the entries still in the panel’s system log are available. Older events may have been overwritten.'"
     />
+    <p v-if="panel?.through !== undefined && panel.through < until" class="text-sm text-muted">
+      The panel is offline. Area status after the last recorded event or log read is unknown.
+    </p>
     <UAlert
       v-if="zoneError" color="warning" variant="subtle" icon="i-lucide-triangle-alert"
       :title="recorder ? 'Showing the last zone history' : 'Zone activity unavailable'" :description="zoneError"

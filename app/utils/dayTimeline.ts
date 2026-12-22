@@ -76,21 +76,22 @@ const has = (e: LogEntry, area: number) => (e.areas & (1 << (area - 1))) !== 0
 
 /**
  * When an area was armed in the day, from the log's entries (newest first, as the service gives
- * them, starting some days before). With nothing to say how the day began it's unknown until the
- * first arm or disarm: a first disarm means it was armed. Use a live state only
- * to detect a missing transition, never to fill in a day with no log.
+ * them, starting some days before). A complete log lets us infer the state
+ * before the first change. A truncated or overwritten one cannot. Offline,
+ * stop at the last time the archive can account for.
  */
-export function armedSpans(entries: LogEntry[], area: number, zone: string, bounds: Bounds, now: number, current?: AreaState): ArmedSpan[] {
+export function armedSpans(entries: LogEntry[], area: number, zone: string, bounds: Bounds, now: number, current?: AreaState, history?: { partial: boolean, through?: number }): ArmedSpan[] {
+  const end = Math.min(bounds.to, now)
+  const through = Math.max(bounds.from, Math.min(end, history?.through ?? end))
   const changes = entries
     .filter(e => has(e, area) && (e.group === ARMED || e.group === DISARMED))
     .map(e => ({
       ...e,
       at: panelMoment(e.panel_time, zone),
     }))
-    .filter(e => Number.isFinite(e.at) && e.at < Math.min(bounds.to, now))
+    .filter(e => Number.isFinite(e.at) && e.at < end && e.at <= through)
     .reverse()
-  const end = Math.min(bounds.to, now)
-  let state: AreaState = changes.length
+  let state: AreaState = changes.length && !history?.partial
     ? changes[0]!.group === DISARMED
       ? 'armed'
       : 'disarmed'
@@ -113,6 +114,10 @@ export function armedSpans(entries: LogEntry[], area: number, zone: string, boun
   // A live state can disprove the last stretch but cannot date the missing change.
   if (current && state !== current && now >= bounds.from && now < bounds.to)
     state = 'unknown'
+  if (through < end && state !== 'unknown') {
+    close(through)
+    state = 'unknown'
+  }
   close(end)
   return spans
 }

@@ -114,3 +114,22 @@ See the tests for [panel connections](../test/panelConnection.test.ts) and [cach
 | With six settings across three zones, use Find to jump to Remote test. Repeat with 102 output changes and jump to X-10 output 8. | Enter opens the selected field. Discarding the last output moves focus to the preceding card. Closing the drawer focuses Review. Clearing the final draft returns focus to Edit together when the rows are still selected. |
 
 The busy reply and lost responses were simulated in the browser. The successful writes, readbacks and competing edits used the simulated panel. The [editing tests](../test/editing.test.ts) also cover service interruptions, partially written settings, changed dependencies and the expected values sent on retry.
+
+## Visualisations
+
+Exercise the views against a disposable simulated Premier Elite 64. The checks used Chromium and WebKit, both themes, widths from 320 to 1,440 pixels, keyboard navigation and touch emulation. Use a separate archive for repeated arm and disarm tests.
+
+| View | Check | Expected result |
+| --- | --- | --- |
+| Overview | Full arm, trigger entry, wait for second entry and reload. | The countdown follows the reported phase. A reload without a start time keeps the phase and drops the estimate. |
+| Part arms | Stage a Part 1 omit flag. Compare Areas with the confirmation on Overview. Omit and reinstate a zone on the simulator. | The editor labels the unsent preview. The arm confirmation uses the saved settings and live omissions. |
+| Alarm sequence | Choose Entry/Exit 1 and 2. Compare a full and part arm. Open a short interval by keyboard and by touch. | Elapsed labels fit the plot. The popup gives precise times even where the display compresses a long delay. |
+| Schedules | Set an overnight timer, a one-minute period ending at midnight and two holiday slots for one date. Open 29 February 2028. | Day details keep exact times and link to the right timer. Both holiday slots are selectable. Unsent edits are labelled. |
+| Settings history | Select a day with many changes and search for a specific number. Repeat with a failed write among successful ones. | The selected entry opens in the right tab. A group with a failure remains distinguishable. |
+| Output map | Watch a simulated digi output switch. Search for its trigger and open a destination. Include outputs without a known bit. | The map and list agree. Unknown state stays distinct from Off. The warning about unverified status bits stays visible. |
+| Day timeline | Full arm and part arm, disarming after each. Compare the exact end times with the system log. Interrupt the panel connection and refresh. | Disarming closes each period. Missing history stays unknown and the disconnected panel is never asked for a fresh log. |
+| Day timeline | Supply clustered events, a cut-off archive, different recorder gaps and both UK clock changes. Fail each source independently. | Each event is selectable. The available source remains usable. The request covers 23 or 25 hours on the clock-change dates. |
+| Wireless history | Compare a single service sample with longer recordings. Change range in the drawer, switch readings, filter the list and retry a failed refresh. | Both views share the range. Gaps and brief dips survive averaging. The most recent value matches the last recorded sample. |
+| Voltage history | Omit the latest battery interval, change the range during loading, then fail the recorder request and retry. | No older battery reading is assigned the supply timestamp. A different period’s graph never appears under the new range. |
+
+The simulator supplied live state, panel logs, settings, real test writes and initial wireless readings. Longer signal and temperature series, Home Assistant WebSocket responses, dense event clusters and selected failures were local browser fixtures. These checks do not establish sensor accuracy, physical output mapping or compatibility with a particular live Home Assistant installation.

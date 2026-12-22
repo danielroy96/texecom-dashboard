@@ -6,7 +6,7 @@ import { watchDebounced } from '@vueuse/core'
 
 /** The panel log and Home Assistant's recorder are independent. Either can be missing. */
 export function useDayTimeline(day: Ref<string>, zone: Ref<string>, bounds: Ref<Bounds>) {
-  const { state, info, log } = usePanel()
+  const { state, info, log, recent } = usePanel()
   const live = useLivePanel()
   const areaName = useAreaName()
   const { history } = useHomeAssistant()
@@ -33,23 +33,42 @@ export function useDayTimeline(day: Ref<string>, zone: Ref<string>, bounds: Ref<
         }
         const entries: LogEntry[] = []
         let cursor = ''
+        let archive = false
+        let lastSync = 0
         for (let i = 0; i < 10; i++) {
-          const page = await log('system', {
+          // Without an archive the service returns the whole panel ring.
+          // Filter it locally and never mix it into a paged archive read.
+          const page = checkedLogPage(await log('system', {
             ...dates,
             limit: 200,
             fresh: fresh && !cursor,
             ...(cursor && { cursor }),
-          })
-          entries.push(...page.entries.filter(e => e.panel_time?.slice(0, 10) <= chosen))
+          }), 'system', { from: '', to: '' }, !!cursor)
+          archive = page.archive
+          lastSync = Date.parse(page.read_at ?? '') || 0
+          entries.push(...page.entries.filter((e) => {
+            const date = e.panel_time?.slice(0, 10)
+            return date >= dates.from && date <= chosen
+          }))
           cursor = page.archive
             ? page.next ?? ''
             : ''
           if (!cursor)
             break
         }
+        // The service adds events between full log reads. When the panel
+        // is offline neither source can account for the time since.
+        const offline = info.value?.link === false || state.value?.link === false
+        const through = archive && offline
+          ? Math.max(lastSync, entries.length
+              ? panelMoment(entries[0]!.panel_time, zone.value) || 0
+              : 0)
+          : undefined
         return {
           entries,
-          partial: !!cursor,
+          archive,
+          partial: !!cursor || !archive,
+          through,
           read: Date.now(),
         }
       },
@@ -103,14 +122,18 @@ export function useDayTimeline(day: Ref<string>, zone: Ref<string>, bounds: Ref<
       name: areaName(a.n),
       spans: armedSpans(entries.value, a.n, zone.value, bounds.value, result.read, live.value
         ? current[a.state ?? '']
-        : undefined),
+        : undefined, result),
     }))
   })
   // A live area update and its log record can arrive slightly apart.
-  watchDebounced(() => areasInUse(state.value).map(a => a.state).join(), () => {
-    if (live.value && Date.now() < bounds.value.to && !logQuery.isLoading.value)
+  watchDebounced([
+    () => areasInUse(state.value).map(a => a.state).join(),
+    () => recent.value.find(e => e.type === 'log'),
+    () => state.value?.link,
+  ], () => {
+    if (live.value && !document.hidden && Date.now() < bounds.value.to && !logQuery.isLoading.value)
       void logQuery.refetch()
-  }, { debounce: 1000 })
+  }, { debounce: 1000, maxWait: 5000 })
   const events = computed(() => dayMarks(entries.value, zone.value, bounds.value).filter(e => e.at < until.value))
   const rows = computed(() => {
     const result = recorder.value
@@ -144,7 +167,7 @@ export function useDayTimeline(day: Ref<string>, zone: Ref<string>, bounds: Ref<
   })
 
   function refresh(manual = false) {
-    if (manual && info.value?.link)
+    if (manual && info.value?.link && state.value?.link !== false)
       syncDay = day.value
     void logQuery.refetch()
     if (!entities.available)
