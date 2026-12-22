@@ -7,14 +7,21 @@ export type WirelessRow = ReturnType<typeof useWireless>['rows']['value'][number
 export function useWireless() {
   const query = useDiagnosticQuery('wireless')
   const wireless = computed(() => query.data.value ?? null)
+  /** Whether this zone's receiver has other devices, which could be in range of it. */
+  function hasNeighbours(zone: number) {
+    const receiver = wireless.value?.receivers?.find(r => zone >= r.first_zone && zone <= r.last_zone)
+    return !!receiver && wireless.value!.zones.some(z => z.zone !== zone && z.radio && z.zone >= receiver.first_zone && z.zone <= receiver.last_zone)
+  }
   const rows = computed(() => (wireless.value?.zones ?? []).map((zone) => {
-    const warnings = wirelessWarnings(zone)
+    const warnings = wirelessWarnings(zone, hasNeighbours(zone.zone))
     return {
       ...zone,
       device: wireless.value!.devices.find(d => d.number === wirelessDevice(zone.zone)) ?? null,
       warnings,
       reported: hasWirelessReport(zone.radio),
       problems: wirelessProblems(warnings),
+      notes: wirelessNotes(zone.radio),
+      backup: backupRating(zone.radio),
     }
   }))
 

@@ -225,6 +225,7 @@ const tabs = computed(() => [
 const list = 'grid items-baseline gap-x-3 gap-y-2 text-sm wrap-anywhere [&>dd]:text-end [&>dt]:text-muted'
 const readings = `${list} grid-cols-[minmax(0,2fr)_minmax(0,3fr)]`
 const hasTemperature = computed(() => rows.value.some(z => typeof z.temperature_c === 'number'))
+const hasBackups = computed(() => rows.value.some(z => z.backup))
 const sorting = ref<SortingState>([
   { id: 'zone', desc: false },
 ])
@@ -268,6 +269,22 @@ const columns = computed<TableColumn<Row>[]>(() => [
       class: { td: '@max-[44rem]/table:row-start-2 @max-[44rem]/table:col-[2/4] @max-[44rem]/table:text-end' },
     },
   },
+  ...(hasBackups.value
+    ? [
+        {
+          id: 'backup',
+          header: 'Backup routes',
+          accessorFn: (z: Row) => z.backup?.count,
+          enableSorting: true,
+          sortUndefined: 'last' as const,
+          sortDescFirst: false,
+          // Only when there's room: having none shows under Health, and the rest in its details.
+          meta: {
+            class: { th: 'hidden @4xl/table:table-cell', td: 'hidden @4xl/table:table-cell' },
+          },
+        },
+      ]
+    : []),
   ...(hasTemperature.value
     ? [
         {
@@ -308,8 +325,8 @@ const columns = computed<TableColumn<Row>[]>(() => [
 ])
 
 const sortOptions = computed(() => readingSortOptions(columns.value))
-watch(hasTemperature, (show) => {
-  if (!show && sorting.value[0]?.id === 'temperature') {
+watch(sortOptions, (options) => {
+  if (!options.some(o => o.value === sorting.value[0]?.id)) {
     sorting.value = [
       { id: 'zone', desc: false },
     ]
@@ -412,12 +429,17 @@ watch(hasTemperature, (show) => {
               <UBadge v-for="p in z.problems" :key="p.label" :color="p.color" variant="subtle" :label="p.label" class="max-w-full" :ui="{ label: 'whitespace-normal wrap-anywhere' }" />
               <UBadge v-if="!z.warnings.needsAttention && z.reported" v-bind="okStatus" variant="subtle" />
               <UBadge v-else-if="!z.warnings.needsAttention" color="neutral" variant="subtle" :label="z.radio ? 'Awaiting report' : 'No reading'" />
+              <UBadge v-for="n in z.notes" :key="n.label" color="neutral" variant="subtle" :label="n.label" />
             </div>
           </template>
           <template #signal-cell="{ row: { original: z } }">
             <span v-if="z.signal !== null" @click.stop>
               <WirelessSignal :name="zoneTitle(z)" :icon="zoneIcon(z.zone)" :signal="z.signal" :radio="z.radio" :weak="z.warnings.weak" :path="signalPath(z.radio, zoneName, zoneIcon)" />
             </span>
+            <span v-else class="text-muted">—</span>
+          </template>
+          <template #backup-cell="{ row: { original: z } }">
+            <UBadge v-if="z.backup" :color="z.backup.color" variant="subtle" class="tabular-nums" :label="z.backup.count ? `${z.backup.label} · ${z.backup.count}` : z.backup.label" />
             <span v-else class="text-muted">—</span>
           </template>
           <template #temperature-cell="{ row: { original: z } }">
@@ -528,6 +550,10 @@ watch(hasTemperature, (show) => {
       <template #body>
         <div class="max-w-prose space-y-2 text-sm text-muted">
           <p><strong>Signal</strong> is the weakest hop to the receiver, on the keypad’s own scale. Below {{ WEAK_SIGNAL }}% is shown as weak. Select it to see each hop. The route is the one its last message took.</p>
+          <p v-if="hasBackups">
+            <strong>Backup routes</strong> are the other wireless devices in range, which could relay a device’s messages if its own route is blocked: good with two or more, fair with one. The receiver takes about 20 minutes to work them out.
+          </p>
+          <p><strong>Running as</strong> is the mode the device last reported: awake, asleep to save its battery, or auto, where it checks in every 15 minutes. <strong>Updating</strong> means the panel has asked for a different one and is waiting for the device to confirm.</p>
           <p><strong>Battery</strong> shows whether the device has reported a low battery. The dashboard can’t read a battery percentage.</p>
           <p><strong>Sensors at last message</strong> shows what each sensor detected when the device last reported. For example, a door contact may also have a shock sensor.</p>
           <p v-if="hasTemperature">
@@ -567,6 +593,10 @@ watch(hasTemperature, (show) => {
                 v-else-if="!notice" color="neutral" variant="subtle" icon="i-lucide-unplug"
                 :title="picked.device ? 'No radio readings for this device' : 'No device learned to this zone'"
               />
+              <UAlert
+                v-for="n in picked.notes" :key="n.label"
+                color="neutral" variant="subtle" :icon="n.icon" :title="n.label" :description="n.advice"
+              />
 
               <section class="space-y-3">
                 <h3 class="border-b border-default pb-1 text-sm font-semibold text-highlighted">
@@ -574,6 +604,10 @@ watch(hasTemperature, (show) => {
                 </h3>
                 <WirelessRoute :from="zoneTitle(picked)" :icon="zoneIcon(picked.zone)" :path="signalPath(picked.radio, zoneName, zoneIcon)" />
                 <div v-if="backups" class="space-y-1.5 text-sm">
+                  <p v-if="picked.backup" class="flex items-center justify-between gap-2">
+                    <span class="font-medium text-highlighted">Backup routes</span>
+                    <UBadge :color="picked.backup.color" variant="subtle" :label="picked.backup.label" />
+                  </p>
                   <p class="text-muted">
                     {{ backups.length ? 'Other devices in range that could relay messages' : 'No other wireless device is in range to relay messages.' }}
                   </p>
@@ -655,6 +689,10 @@ watch(hasTemperature, (show) => {
                       {{ picked.temperature_c }} °C
                     </dd>
                   </template>
+                  <template v-if="reportedMode(picked.radio)">
+                    <dt>Running as</dt>
+                    <dd>{{ reportedMode(picked.radio) }}</dd>
+                  </template>
                   <dt>Last message</dt>
                   <dd :class="{ 'text-warning': picked.warnings.late }">
                     {{ lastMessage(picked.radio, stale) }}
@@ -696,7 +734,7 @@ watch(hasTemperature, (show) => {
                   </template>
                   <dt>Type</dt>
                   <dd>{{ deviceType(picked) || '—' }}</dd>
-                  <dt>Mode</dt>
+                  <dt>Mode setting</dt>
                   <dd>{{ deviceMode(picked.device_mode) }}</dd>
                   <template v-if="picked.device">
                     <dt>Device ID</dt>

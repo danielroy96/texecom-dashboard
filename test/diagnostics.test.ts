@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeSensors, backupRoutes, compareWirelessHealth, deviceBadges, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesActivity, matchesWireless, messageAge, networkDeviceInUse, radioJamming, receiverProblems, signalPath, timerActions, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
+import { activeSensors, backupRating, backupRoutes, compareWirelessHealth, deviceBadges, deviceConditions, deviceIcon, lastMessage, latestOutputs, matchesActivity, matchesWireless, messageAge, networkDeviceInUse, radioJamming, receiverProblems, reportedMode, signalPath, timerActions, wirelessNotes, wirelessProblems, wirelessReadNotice, wirelessSummary, wirelessWarnings } from '~/utils/diagnostics'
 import { wirelessLearned } from '~/utils/format'
 
 describe('network device visibility', () => {
@@ -114,6 +114,10 @@ describe('wireless diagnostics', () => {
     expect(matchesWireless(unknown, 'Zone 9')).toBe(true)
     expect(matchesWireless(unknown, 'Contact')).toBe(false)
     expect(matchesWireless(unknown, 'Contact', 'Contact')).toBe(true)
+    expect(matchesWireless({
+      ...door,
+      notes: wirelessNotes({ updating: true }),
+    }, 'front updating')).toBe(true)
   })
 
   it('distinguishes missing readings from a weak link and includes zero signal', () => {
@@ -154,6 +158,29 @@ describe('wireless diagnostics', () => {
       radio: { ...radio, over_an_hour: true },
     }))
       .toMatchObject({ late: true, supervision: false, needsAttention: true })
+  })
+
+  it('counts a device as quiet once it has missed a check-in, before the panel stops counting', () => {
+    const late = (last_message_seconds: number | null) => wirelessWarnings({
+      ...normal,
+      radio: { ...radio, last_message_seconds },
+    }).late
+    expect([null, 0, 900, 1200].map(late)).toEqual([false, false, false, false])
+    expect(late(1215)).toBe(true)
+  })
+
+  it('warns of no backup route only when reported, and other devices could have been in range', () => {
+    const alone = (in_range: number[] | null, neighbours: boolean, via: number[] | null = null) => wirelessWarnings({
+      ...normal,
+      radio: { ...radio, in_range, via },
+    }, neighbours)
+    expect(alone([], true)).toMatchObject({ alone: true, needsAttention: true })
+    // The only one in range is the repeater it already depends on.
+    expect(alone([10], true, [10]).alone).toBe(true)
+    expect(alone([10], true).alone).toBe(false)
+    expect(alone(null, true).alone).toBe(false)
+    expect(alone([], false).alone).toBe(false)
+    expect(wirelessWarnings({ ...normal, radio: null }, true).alone).toBe(false)
   })
 
   it('includes tamper, supervision and either source of low battery independently', () => {
@@ -198,6 +225,31 @@ describe('wireless devices', () => {
     expect(backupRoutes(null)).toBeNull()
   })
 
+  it('rates backup routes by how many there are, and not at all when not reported', () => {
+    const rating = (in_range: number[] | null) => backupRating({ in_range })?.label ?? null
+    expect([
+      null,
+      [],
+      [9],
+      [9, 10],
+      [9, 10, 11],
+    ].map(rating)).toEqual([null, 'None', 'Fair', 'Good', 'Good'])
+  })
+
+  it('notes a walk test or a mode change without calling it a problem', () => {
+    expect(wirelessNotes({ walk_test: true, updating: true }).map(n => n.label)).toEqual(['Walk test', 'Updating'])
+    expect(wirelessNotes({ walk_test: false, updating: false })).toEqual([])
+    expect(wirelessNotes({})).toEqual([]) // an older service
+    expect(wirelessNotes(null)).toEqual([])
+  })
+
+  it('names the mode a device reports, if it has said', () => {
+    expect(reportedMode({ mode: 'asleep' })).toBe('Asleep')
+    expect(reportedMode({ mode: '' })).toBeNull()
+    expect(reportedMode({})).toBeNull()
+    expect(reportedMode(null)).toBeNull()
+  })
+
   it('asks for attention when a device reports a fault in itself', () => {
     const warnings = wirelessWarnings({
       low_battery: false,
@@ -221,6 +273,7 @@ describe('wireless devices', () => {
       battery: false,
       weak: false,
       late: false,
+      alone: false,
       others: [],
       needsAttention: false,
     }

@@ -617,6 +617,11 @@ export interface RicochetStatus {
   /** The status flag the keypad shows for a low battery (probably: decoded from the firmware). */
   low_battery: boolean
   flags: number
+  /** How the device says it's running; "" if it hasn't said, or its model doesn't. Missing from an older service, as are the next two. */
+  mode?: '' | 'asleep' | 'awake' | 'auto'
+  walk_test?: boolean
+  /** The panel has asked it to change mode, and it hasn't confirmed that yet. */
+  updating?: boolean
   /** Seconds since the device last sent anything (to 15 s); null if not since the panel started. */
   last_message_seconds: number | null
   /** The panel stopped counting: over an hour since its last message. */

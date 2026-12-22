@@ -56,18 +56,23 @@ export function deviceBadges(status?: Pick<DeviceStatus, 'fitted' | 'present' | 
 // check-in is worth a look even without a panel supervision fault.
 export const WEAK_SIGNAL = 30
 
+/** Minutes without a message before a device counts as quiet: they check in every 15 or so (INS176, Ricochet device mode), and the panel's countdown for Texecom's Ricochet Monitor runs out at 20. */
+export const QUIET_MINUTES = 20
+
 type Reading = Pick<WirelessDiagnostics['zones'][number], 'low_battery' | 'signal' | 'supervision_fault'> & {
-  radio: Pick<RicochetStatus, 'low_battery' | 'tamper' | 'fault' | 'over_an_hour' | 'conditions'> | null
+  radio: Pick<RicochetStatus, 'low_battery' | 'tamper' | 'fault' | 'over_an_hour' | 'conditions'> & Partial<Pick<RicochetStatus, 'last_message_seconds' | 'in_range' | 'via'>> | null
 }
 
-export function wirelessWarnings(zone: Reading) {
+/** hasNeighbours: the receiver has other devices, so having none in range says something about this one. */
+export function wirelessWarnings(zone: Reading, hasNeighbours = false) {
   const flags = {
     supervision: zone.supervision_fault,
     battery: zone.low_battery || !!zone.radio?.low_battery,
     tamper: !!zone.radio?.tamper,
     fault: !!zone.radio?.fault,
     weak: zone.signal !== null && zone.signal < WEAK_SIGNAL,
-    late: !!zone.radio?.over_an_hour,
+    late: !!zone.radio && (zone.radio.over_an_hour || (zone.radio.last_message_seconds ?? 0) > QUIET_MINUTES * 60),
+    alone: hasNeighbours && backupRoutes(zone.radio)?.length === 0,
   }
   // What only some models report: a dirty smoke head, a masked detector, which battery is low.
   const others = (zone.radio?.conditions ?? []).filter(c => c.active && c.key !== 'battery' && c.key !== 'fault')
@@ -130,9 +135,39 @@ export function wirelessProblems(warnings: WirelessWarnings) {
     warnings.late && {
       label: 'Not heard from',
       color: 'warning' as const,
-      advice: 'It hasn’t sent anything for over an hour. If it stays quiet, the panel will report a supervision fault.',
+      advice: `It hasn’t sent anything for over ${QUIET_MINUTES} minutes, and devices usually check in every 15. Give it another 15. If it stays quiet, check its battery and whether something new is blocking its signal: the panel will report a supervision fault in time.`,
+    },
+    warnings.alone && {
+      label: 'No backup route',
+      color: 'warning' as const,
+      advice: 'If its route to the receiver is blocked, no other wireless device is in range to pass its messages on. Adding one between them can help.',
     },
   ].filter(p => !!p)
+}
+
+/** What a device is in the middle of. Nothing's wrong, so it doesn't ask for attention. */
+export function wirelessNotes(radio: Pick<RicochetStatus, 'walk_test' | 'updating'> | null) {
+  return [
+    radio?.walk_test && {
+      label: 'Walk test',
+      icon: 'i-lucide-footprints',
+      advice: 'It’s in walk test, so it reports everything it detects. It goes back to normal when the test ends.',
+    },
+    radio?.updating && {
+      label: 'Updating',
+      icon: 'i-lucide-hourglass',
+      advice: 'The panel has asked it to change mode and it hasn’t confirmed yet. That’s normal for a while after a settings change, or after arming or disarming.',
+    },
+  ].filter(n => !!n)
+}
+
+const DEVICE_MODES = { asleep: 'Asleep', awake: 'Awake', auto: 'Auto' }
+
+/** How a device says it's running, or null if it hasn't said. */
+export function reportedMode(radio: Pick<RicochetStatus, 'mode'> | null) {
+  return radio?.mode
+    ? DEVICE_MODES[radio.mode]
+    : null
 }
 
 /** The battery and fault rows for a device: those its model can report, or the usual two if the service doesn't say. */
@@ -332,7 +367,7 @@ export function receiverProblems(r: WirelessReceiver) {
 /** A wireless device's number: device 1 is zone 9, as the panel's first eight zones are wired. */
 export const wirelessDevice = (zone: number) => zone - 8
 
-/** Search device identity and the warnings actually shown in the table. */
+/** Search device identity and the warnings and notes actually shown in the table. */
 export function matchesWireless(row: {
   zone: number
   name: string
@@ -340,6 +375,7 @@ export function matchesWireless(row: {
   device: { device_id: string } | null
   radio: { type_name?: string | null, model?: string | null } | null
   problems: { label: string }[]
+  notes?: { label: string }[]
 }, search: string, type?: string) {
   const q = search.trim().toLowerCase()
   if (!q)
@@ -357,6 +393,7 @@ export function matchesWireless(row: {
     row.radio?.model,
     row.device?.device_id,
     ...row.problems.map(p => p.label),
+    ...(row.notes ?? []).map(n => n.label),
   ].join(' ').toLowerCase()
   return q.split(/\s+/).every(word => text.includes(word))
 }
@@ -397,6 +434,18 @@ export function signalPath(radio: Pick<RicochetStatus, 'signal' | 'via'> | null,
 /** The other devices in range that could relay for this one, bar any that do now; null if not reported. */
 export function backupRoutes(radio: Pick<RicochetStatus, 'in_range' | 'via'> | null) {
   return radio?.in_range?.filter(zone => !radio.via?.includes(zone)) ?? null
+}
+
+/** How well covered a device is if its route is blocked; null if not reported. */
+export function backupRating(radio: Parameters<typeof backupRoutes>[0]) {
+  const count = backupRoutes(radio)?.length
+  if (count === undefined)
+    return null
+  if (!count)
+    return { count, label: 'None', color: 'warning' as const }
+  return count === 1
+    ? { count, label: 'Fair', color: 'neutral' as const }
+    : { count, label: 'Good', color: 'success' as const }
 }
 
 /** Zone numbers are exact. Other words can span a name, zone type and current state. */
