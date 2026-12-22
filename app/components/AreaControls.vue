@@ -13,7 +13,7 @@ import { ARMING_MODE, exitSeconds, exitStatus } from '~/utils/exitTimer'
 // Full arm, Part arm 1 to 3 (with their Text names), Disarm.
 
 const { api } = useApi()
-const { info, state } = usePanel()
+const { info, state, onConfigRead } = usePanel()
 const toast = useToast()
 const areaName = useAreaName()
 
@@ -35,7 +35,7 @@ const partNames = ref<Record<ArmMode, string>>({
 })
 async function loadPartNames() {
   try {
-    const v = (await api<Item>('config/messages/1')).values
+    const v = (await api<Item>('config/messages/1?stale=1')).values
     for (const n of [1, 2, 3] as const) {
       const text = String(v[`part_arm_${n}`] ?? '').trim()
       if (text)
@@ -58,25 +58,39 @@ const exitEnds = ref<Record<number, number>>({}) // area -> when its exit ends (
 const appSets = ref<Record<number, { secs: number | null, at: number }>>({}) // area -> a set from the Set button
 const now = useNow()
 
-async function loadExitTiming(area: number): Promise<ExitTiming | undefined> {
-  if (!exitTimings.value[area]) {
-    try {
-      const [a, timers] = await Promise.all([
-        api<Item>(`config/areas/${area}`),
-        api<Item>('config/system_timers/1'),
-      ])
-      exitTimings.value[area] = {
-        mode: Number(a.values.arming_mode),
-        exitTime: Number(a.values.exit_time),
-        settle: Number(timers.values.exit_settle),
-      }
-    }
-    catch {
-      return undefined
+async function readExitTiming(area: number) {
+  try {
+    const [a, timers] = await Promise.all([
+      api<Item>(`config/areas/${area}?stale=1`),
+      api<Item>('config/system_timers/1?stale=1'),
+    ])
+    exitTimings.value[area] = {
+      mode: Number(a.values.arming_mode),
+      exitTime: Number(a.values.exit_time),
+      settle: Number(timers.values.exit_settle),
     }
   }
+  catch {
+    // the panel may be busy: what's known stays
+  }
+}
+
+async function loadExitTiming(area: number): Promise<ExitTiming | undefined> {
+  if (!exitTimings.value[area])
+    await readExitTiming(area)
   return exitTimings.value[area]
 }
+
+// The part arm names and exit times come from the service's cache (?stale=1), so they don't wait on
+// the panel. It reads them again behind, and says so when any changed.
+onBeforeUnmount(onConfigRead((resource, changed) => {
+  if (changed && !changed.length)
+    return
+  if (!resource || resource === 'messages')
+    void loadPartNames()
+  if (!resource || resource === 'areas' || resource === 'system_timers')
+    Object.keys(exitTimings.value).forEach(area => void readExitTiming(Number(area)))
+}))
 
 /** An Entry/Exit zone in the area is open: the way out isn't shut yet. */
 function exitDoorOpen(area: number) {

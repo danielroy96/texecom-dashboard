@@ -12,7 +12,7 @@ import type { DiagError, Outputs } from '~/utils/types'
 // disarm an area aren't switched from here.
 
 const { api } = useApi()
-const { state } = usePanel()
+const { state, onConfigRead } = usePanel()
 
 const toast = useToast()
 const data = ref<Outputs | null>(null)
@@ -35,6 +35,20 @@ async function load() {
   }
 }
 onMounted(load)
+
+const SHOWN_SETTINGS = new Set([
+  '',
+  'outputs',
+  'messages',
+  'areas',
+  'users',
+]) // '': any may have changed
+// The service answers with the settings it has, then reads them again behind and says when any
+// changed: the outputs' types, their texts, and the areas and users the timers act on.
+onBeforeUnmount(onConfigRead((resource, changed) => {
+  if (SHOWN_SETTINGS.has(resource) && (!changed || changed.length) && switching.value === null)
+    void load()
+}))
 
 // A switch already triggers its own read. Avoid competing responses.
 defineExpose({
