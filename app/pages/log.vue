@@ -26,6 +26,7 @@ const current = computed({
 })
 const currentLog = computed(() => logs.value.find(l => l.key === current.value))
 const config = useConfig()
+const pages = useLogPages()
 // Rows, counts and the cursor belong to a single log and date range. The
 // archive capability stays visible so a failed date filter can still be cleared.
 const result = shallowRef<LogPage | null>(null)
@@ -106,10 +107,20 @@ async function load(fresh = false) {
     namesUnavailable.value = true
     userNames.value = {}
   })
+  const dates = { from: from.value, to: to.value }
+  // The last read of this log shows at once, until the new one is here.
+  const last = result.value
+    ? undefined
+    : pages.last(current.value, dates)
+  if (last) {
+    result.value = last
+    archive.value = last.archive
+  }
   try {
     const page = await readPage({ fresh, limit: PAGE })
     if (request !== epoch)
       return
+    pages.keep(current.value, dates, page)
     result.value = page
     archive.value = page.archive
   }

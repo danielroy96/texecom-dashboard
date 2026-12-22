@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import type { WriteEntry } from '~/utils/types'
 import type { JournalItem, WriteFilter } from '~/utils/writeHistory'
 import { ApiError } from '~/utils/errors'
 
-const { readWrites, undoWrites } = useWriteHistory()
+const { undoWrites } = useWriteHistory()
 const { schema, info } = usePanel()
 const live = useLivePanel()
 const { savedAt } = useChanges()
 const toast = useToast()
-const writes = shallowRef<WriteEntry[]>([])
-const loading = ref(true)
-const error = ref<string | null>(null)
+// Older services return null for an empty journal. Nothing is undone while it's being read, so
+// never from the journal of an earlier visit.
+const { data: journalRead, error: readError, loading, refetch: load, refresh } = usePanelRead('writes')
+const writes = computed(() => journalRead.value?.writes ?? [])
+const error = computed(() => readError.value && !loading.value
+  ? explainError(readError.value)
+  : null)
 const undoError = ref<string | null>(null)
 const undoing = ref(false)
 const open = ref(false)
@@ -70,26 +73,10 @@ async function changePage(n: number) {
   list.value?.scrollIntoView({ block: 'start' })
 }
 
-async function load() {
-  loading.value = true
-  error.value = null
-  try {
-    // Older services return null for an empty journal.
-    writes.value = await readWrites()
-  }
-  catch (err) {
-    error.value = explainError(err)
-  }
-  finally {
-    loading.value = false
-  }
-}
-onMounted(load)
+// A send makes every read out of date (app.vue), this one included.
 watch(savedAt, () => {
-  if (!undoing.value) {
+  if (!undoing.value)
     open.value = false
-    void load()
-  }
 })
 defineExpose({ load, loading, undoing })
 
@@ -147,7 +134,8 @@ async function undo() {
   finally {
     // A failure can leave some settings undone and a failed attempt in the journal.
     savedAt.value = Date.now()
-    await load()
+    await nextTick() // app.vue has started the read
+    await refresh()
     open.value = false
     undoing.value = false
     if (undoError.value)

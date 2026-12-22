@@ -23,6 +23,7 @@ which the service checks itself.
 | `app/utils/format.ts` | `VIEWS`: each settings resource's nav group, icon, description, table columns and "in use" filter. `NAV_GROUPS` orders the sidebar |
 | `app/components/FieldControl.vue` | One field as the control its kind needs (text, enum, int, bool, bitmask, secret) |
 | `app/composables/useChanges.ts` | Staged edits: nothing goes to the panel until "Review and send". Each PATCH carries `expect` |
+| `app/composables/useConfig.ts`, `useDiagnosticQuery.ts`, `usePanelRead.ts` | **Every read goes through these**, into Pinia Colada's cache under `CONFIG_KEY`: settings, diagnostics, and the rest (alerts, clock, tests, snapshots, logs...). The last answer shows at once and is read again behind it; signing out forgets it. Nothing that acts on the panel is offered from an earlier visit's answer (`checked`, `loading`), and commands, restore plans and the live state (`usePanel`) stay out |
 | `app/utils/errors.ts` | A message for every service error `code` (`internal/api/errors.go` in the service) |
 | `server/utils/gateway.ts` | **The only requests that reach the gateway**: method, path pattern, the body cut down to what the service takes, and the audit log line |
 | `server/middleware/auth.ts`, `server/utils/ha.ts` | Home Assistant sign-in check (admins only, optional allowlist) |

@@ -13,38 +13,27 @@ import type { DiagError, Outputs } from '~/utils/types'
 
 const { api } = useApi()
 const { state, onConfigRead } = usePanel()
+// Shared with the control timers' settings page. Nothing switches while it's being read, so never
+// from the reading of an earlier visit.
+const { data, error: readProblem, isLoading: loading, refetch } = useDiagnosticQuery('outputs')
 
 const toast = useToast()
-const data = ref<Outputs | null>(null)
 const switching = ref<number | null>(null)
-const error = ref<string | null>(null)
+const error = computed(() => readProblem.value
+  ? explainError(readProblem.value)
+  : null)
 const showAll = ref(false)
-const loading = ref(false)
-
-async function load() {
-  loading.value = true
-  try {
-    data.value = await api<Outputs>('outputs')
-    error.value = null
-  }
-  catch (err) {
-    error.value = explainError(err)
-  }
-  finally {
-    loading.value = false
-  }
-}
-onMounted(load)
+const load = () => refetch()
 
 const SHOWN_SETTINGS = new Set([
-  '',
   'outputs',
   'messages',
   'areas',
   'users',
-]) // '': any may have changed
+])
 // The service answers with the settings it has, then reads them again behind and says when any
-// changed: the outputs' types, their texts, and the areas and users the timers act on.
+// changed: the outputs' types, their texts, and the areas and users the timers act on. After the
+// event stream drops, the app reads everything on screen again itself.
 onBeforeUnmount(onConfigRead((resource, changed) => {
   if (SHOWN_SETTINGS.has(resource) && (!changed || changed.length) && switching.value === null)
     void load()

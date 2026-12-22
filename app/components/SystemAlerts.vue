@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TableColumn } from '@nuxt/ui'
-import type { Alerts, LogEntry } from '~/utils/types'
+import type { LogEntry } from '~/utils/types'
 
 // What the keypad shows under SYSTEM ALERTS: alarms since the last reset, faults and tampers,
 // areas waiting for a reset, a failed arm. Shown only when there's something, with what each
@@ -10,29 +10,14 @@ import type { Alerts, LogEntry } from '~/utils/types'
 const { api } = useApi()
 const { state, recent } = usePanel()
 const toast = useToast()
-const alerts = ref<Alerts | null>(null)
-const error = ref<string | null>(null)
-let request = 0
-
-async function load() {
-  const id = ++request
-  try {
-    const result = await api<Alerts>('alerts')
-    if (id !== request)
-      return
-    alerts.value = result
-    error.value = null
-  }
-  catch (err) {
-    if (id === request)
-      error.value = (err as Error).message
-  }
-}
+// `checked` is false while these are from an earlier visit: no reset until they're read again.
+const { data: alerts, error: readError, checked, refetch } = usePanelRead('alerts')
+const error = computed(() => readError.value?.message ?? null)
+const load = () => refetch()
 
 let timer: ReturnType<typeof setInterval> | undefined
 let soon: ReturnType<typeof setTimeout> | undefined
 onMounted(() => {
-  void load()
   timer = setInterval(load, 60_000)
 })
 onBeforeUnmount(() => {
@@ -98,7 +83,7 @@ const resetting = ref(false)
 const resetError = ref<string | null>(null)
 
 const live = useLivePanel()
-const canReset = computed(() => live.value && !error.value && !resetting.value
+const canReset = computed(() => live.value && checked.value && !error.value && !resetting.value
   && alerts.value?.reset && inAlarm.value.some(a => a.area === confirming.value && a.resettable))
 
 watch(inAlarm, (areas) => {
@@ -158,7 +143,7 @@ async function reset() {
           ? 'Find what set it off, then reset it here or with a code at a keypad.'
           : 'Disarm it with a code to silence the bells. Then find what set it off before resetting.'"
         :actions="a.resettable && alerts?.reset
-          ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'neutral', variant: 'outline', disabled: !live || !!error, onClick: () => { confirming = a.area; resetError = null } }]
+          ? [{ label: 'Reset', icon: 'i-lucide-rotate-ccw', color: 'neutral', variant: 'outline', disabled: !live || !checked || !!error, onClick: () => { confirming = a.area; resetError = null } }]
           : undefined"
       />
 

@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import type { KeypadScreen } from '~/utils/types'
 
-const keypadScreens = ref<KeypadScreen[]>([
-  { id: 'app', label: 'This app', keys: true },
-])
-
 // The overview's keypad, drawn like the Premier Elite LCD keypad on the wall: what its screen
 // shows right now (read from the panel every second while this is on screen), its indicators
 // worked out from the panel's state, and its keys, which press the same keys on the panel's
@@ -27,7 +23,11 @@ const APP: KeypadScreen = {
   label: 'This app',
   keys: true,
 }
-const screens = keypadScreens // kept for the sign-in, so coming back needn't look them up first
+// The last list shows at once, so coming back needn't look them up first.
+const { data: keypads, error: readError, refetch: loadScreens } = usePanelRead('display/screens')
+const screens = computed(() => keypads.value?.screens?.length
+  ? keypads.value.screens
+  : [APP])
 const STORE = 'texecom-keypad-screen'
 const selected = ref(storedScreen())
 function storedScreen() {
@@ -49,26 +49,18 @@ const current = computed(() => screens.value.find(s => s.id === selected.value) 
 // that's gone is refused, and the list then puts This app back).
 const { screen: display, error, errorCode, connected, paused } = useDisplay(selected)
 
-const screensError = ref<string | null>(null)
+const screensError = computed(() => readError.value
+  ? explainError(readError.value)
+  : null)
 // Don't briefly show or enable This app while looking up a saved wired keypad.
 const pending = computed(() => !screensError.value && current.value.id !== selected.value)
 const screen = computed(() => pending.value ? null : display.value)
-async function loadScreens() {
-  try {
-    const res = await api<{ screens: KeypadScreen[] }>('display/screens')
-    screens.value = res.screens?.length
-      ? res.screens
-      : [APP]
-    if (!screens.value.some(s => s.id === selected.value))
-      selected.value = APP.id
-    screensError.value = null
-  }
-  catch (err) {
-    // Keep the saved selection so a retry can restore it.
-    screensError.value = explainError(err)
-  }
-}
-onMounted(loadScreens)
+// Only a new list can say a keypad has gone. A failed read keeps the saved selection, so a retry
+// can restore it.
+watch(keypads, () => {
+  if (keypads.value && !screens.value.some(s => s.id === selected.value))
+    selected.value = APP.id
+})
 
 const pickerItems = computed(() => screens.value.map(s => ({
   label: s.label,

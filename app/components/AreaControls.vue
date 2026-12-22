@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ExitTiming } from '~/utils/exitTimer'
-import type { ArmMode, ArmResult, Chime, Item, OpenZone } from '~/utils/types'
+import type { ArmMode, ArmResult, OpenZone } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
 import { ARMING_MODE, exitSeconds, exitStatus } from '~/utils/exitTimer'
 
@@ -14,6 +14,7 @@ import { ARMING_MODE, exitSeconds, exitStatus } from '~/utils/exitTimer'
 
 const { api } = useApi()
 const { info, state, onConfigRead } = usePanel()
+const config = useConfig()
 const toast = useToast()
 const areaName = useAreaName()
 
@@ -27,25 +28,22 @@ const areas = computed(() => areasInUse(state.value))
 
 // ------------------------------------------------------------------ part arm names
 
-const partNames = ref<Record<ArmMode, string>>({
-  full: 'Full arm',
-  part1: 'Part arm 1',
-  part2: 'Part arm 2',
-  part3: 'Part arm 3',
+// The panel's own texts, once they're read: until then the plain names do.
+const { items: texts } = useConfigItems(() => control.value ? 'messages' : undefined)
+const partNames = computed(() => {
+  const names: Record<ArmMode, string> = {
+    full: 'Full arm',
+    part1: 'Part arm 1',
+    part2: 'Part arm 2',
+    part3: 'Part arm 3',
+  }
+  for (const n of [1, 2, 3] as const) {
+    const text = String(texts.value[0]?.values[`part_arm_${n}`] ?? '').trim()
+    if (text)
+      names[`part${n}`] = `${text} (part arm ${n})`
+  }
+  return names
 })
-async function loadPartNames() {
-  try {
-    const v = (await api<Item>('config/messages/1?stale=1')).values
-    for (const n of [1, 2, 3] as const) {
-      const text = String(v[`part_arm_${n}`] ?? '').trim()
-      if (text)
-        partNames.value[`part${n}`] = `${text} (part arm ${n})`
-    }
-  }
-  catch {
-    // the panel may be busy: the plain names do
-  }
-}
 
 // ------------------------------------------------------------------ exit countdown
 
@@ -60,10 +58,13 @@ const now = useNow()
 
 async function readExitTiming(area: number) {
   try {
-    const [a, timers] = await Promise.all([
-      api<Item>(`config/areas/${area}?stale=1`),
-      api<Item>('config/system_timers/1?stale=1'),
+    const [settings, [timers]] = await Promise.all([
+      config.items('areas'),
+      config.items('system_timers'),
     ])
+    const a = settings.find(i => i.number === area)
+    if (!a || !timers)
+      return
     exitTimings.value[area] = {
       mode: Number(a.values.arming_mode),
       exitTime: Number(a.values.exit_time),
@@ -81,13 +82,11 @@ async function loadExitTiming(area: number): Promise<ExitTiming | undefined> {
   return exitTimings.value[area]
 }
 
-// The part arm names and exit times come from the service's cache (?stale=1), so they don't wait on
-// the panel. It reads them again behind, and says so when any changed.
+// The exit times come from the settings kept here (useConfig), so they don't wait on the panel. The
+// service reads them again behind, and says so when any changed.
 onBeforeUnmount(onConfigRead((resource, changed) => {
   if (changed && !changed.length)
     return
-  if (!resource || resource === 'messages')
-    void loadPartNames()
   if (!resource || resource === 'areas' || resource === 'system_timers')
     Object.keys(exitTimings.value).forEach(area => void readExitTiming(Number(area)))
 }))
@@ -147,12 +146,6 @@ function exitWait(area: number) {
     return 'arms when the exit button is pressed'
   return null
 }
-
-onMounted(loadChime)
-watch(control, (on) => {
-  if (on)
-    void loadPartNames()
-}, { immediate: true })
 
 function exitLeft(area: number) {
   const end = exitEnds.value[area]
@@ -330,16 +323,9 @@ async function omitAndArm() {
 
 // ------------------------------------------------------------------ chime
 
-const chime = ref<Chime | null>(null)
+// A failed read leaves it as it was, or unknown: the panel may be busy.
+const { data: chime, checked: chimeChecked, refetch: loadChime } = usePanelRead('chime')
 const chimeBusy = ref<number | null>(null)
-async function loadChime() {
-  try {
-    chime.value = await api<Chime>('chime')
-  }
-  catch {
-    // the panel may be busy: shown as unknown
-  }
-}
 async function setChime(area: number, on: boolean) {
   if (!live.value)
     return
@@ -449,7 +435,7 @@ async function disarm(code: string) {
             :model-value="chime.areas[a.n]"
             label="Chime" :aria-label="`Chime · ${areaName(a.n)}`"
             size="sm"
-            :disabled="!live || !chime.chime || a.state !== 'disarmed' || chimeBusy !== null"
+            :disabled="!live || !chimeChecked || !chime.chime || a.state !== 'disarmed' || chimeBusy !== null"
             :loading="chimeBusy === a.n"
             @update:model-value="v => setChime(a.n, !!v)"
           />

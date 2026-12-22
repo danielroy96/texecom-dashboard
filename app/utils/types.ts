@@ -415,6 +415,8 @@ export interface Alerts {
   /** The last arming attempt, when it failed. */
   arm_failed: LogEntry | null
   conditions: StateSnapshot['conditions']
+  /** Connect's area flags, raw (hex): the keypad sounder takes chime from them. */
+  area_flags?: string
   /** Connect's system flags, raw (8 bytes in hex). */
   system_flags: string | null
   /** The system flags that are set, decoded; null when they couldn't be read (or an older service). */

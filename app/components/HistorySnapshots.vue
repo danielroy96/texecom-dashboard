@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Snapshot, SnapshotDiff } from '~/utils/types'
+import type { Snapshot } from '~/utils/types'
 
 const { api } = useApi()
 const { schema } = usePanel()
@@ -7,9 +7,11 @@ const live = useLivePanel()
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
-const snapshots = shallowRef<Snapshot[]>([])
-const loading = ref(true)
-const listError = ref<string | null>(null)
+const { data: list, error: readError, loading, refetch: load } = usePanelRead('snapshots')
+const snapshots = computed(() => list.value?.snapshots ?? [])
+const listError = computed(() => readError.value && !loading.value
+  ? explainError(readError.value)
+  : null)
 const taking = ref(false)
 const takeError = ref<string | null>(null)
 const panelBusy = usePanelBusy(() => takeNow())
@@ -36,20 +38,6 @@ const previous = computed(() => current.value
   : undefined)
 const newer = computed(() => snapshots.value[index.value - 1])
 
-async function load() {
-  loading.value = true
-  listError.value = null
-  try {
-    snapshots.value = (await api<{ snapshots: Snapshot[] | null }>('snapshots')).snapshots ?? []
-  }
-  catch (err) {
-    listError.value = explainError(err)
-  }
-  finally {
-    loading.value = false
-  }
-}
-onMounted(load)
 let unmounted = false
 onBeforeUnmount(() => {
   unmounted = true
@@ -89,37 +77,16 @@ defineExpose({
   busy: panelBusy.busy,
 })
 
-const diff = shallowRef<SnapshotDiff | null>(null)
-const diffError = ref<string | null>(null)
-const diffing = ref(false)
-const retry = ref(0)
+// Each pair has its own entry, so a slow answer for an older selection can't appear under a new
+// heading.
+const { data: diff, error: diffProblem, isLoading: diffing, refetch: compareAgain } = useSnapshotDiff(() =>
+  previous.value && current.value
+    ? { from: previous.value.id, to: current.value.id }
+    : undefined)
+const diffError = computed(() => diffProblem.value
+  ? explainError(diffProblem.value)
+  : null)
 const groups = computed(() => comparisonGroups(diff.value?.changes ?? [], schema.value))
-
-// Only the currently selected pair can supply its differences or errors. A
-// slow response for an older selection must never appear under a new heading.
-watch([current, previous, retry], async ([to, from], _, cleanup) => {
-  diff.value = null
-  diffError.value = null
-  diffing.value = !!to && !!from
-  if (!from || !to)
-    return
-  const controller = new AbortController()
-  const { signal } = controller
-  cleanup(() => controller.abort())
-  try {
-    const data = await api<SnapshotDiff>(`snapshots/${from.id}/diff/${to.id}`, { signal })
-    if (!signal.aborted)
-      diff.value = data
-  }
-  catch (err) {
-    if (!signal.aborted)
-      diffError.value = explainError(err)
-  }
-  finally {
-    if (!signal.aborted)
-      diffing.value = false
-  }
-})
 
 const exporting = ref(false)
 const exportOpen = ref(false)
@@ -239,13 +206,13 @@ async function exportWintex() {
         v-if="!previous" icon="i-lucide-camera" variant="naked" size="sm" title="No earlier snapshot"
         description="You can compare this copy with the panel. Later snapshots show what changed since the previous one."
       />
-      <div v-else-if="diffing" class="space-y-2">
+      <div v-else-if="diffing && !diff" class="space-y-2">
         <USkeleton v-for="n in 2" :key="n" class="h-20" />
       </div>
       <UAlert
         v-else-if="diffError" color="error" variant="subtle" icon="i-lucide-circle-x"
         title="Couldn’t compare snapshots" :description="diffError"
-        :actions="[{ label: 'Retry', color: 'neutral', variant: 'outline', icon: 'i-lucide-refresh-cw', onClick: () => retry++ }]"
+        :actions="[{ label: 'Retry', color: 'neutral', variant: 'outline', icon: 'i-lucide-refresh-cw', onClick: () => compareAgain() }]"
       />
       <div v-else-if="diff" class="space-y-4">
         <ComparisonList v-if="groups.length" :groups="groups" label="Snapshot changes" settings />

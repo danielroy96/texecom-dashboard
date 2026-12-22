@@ -9,37 +9,24 @@ import type { Clock } from '~/utils/types'
 defineProps<{ settings?: boolean }>()
 const { api } = useApi()
 const toast = useToast()
-const clock = ref<Clock | null>(null)
-const error = ref<string | null>(null)
+const { data: clock, error: readError, refetch, put } = usePanelRead('clock')
+const error = computed(() => readError.value?.message ?? null)
 const confirming = ref(false)
 const setting = ref(false)
 const showingDetails = ref(false)
 const setError = ref<string | null>(null)
 
-// A late read must not replace the result of setting the clock.
-let request = 0
 async function load() {
-  if (setting.value)
-    return
-  const id = ++request
-  try {
-    const result = await api<Clock>('clock')
-    if (id !== request)
-      return
-    clock.value = result
-    error.value = null
-  }
-  catch (err) {
-    if (id !== request)
-      return
-    showingDetails.value = false
-    error.value = (err as Error).message
-  }
+  if (!setting.value)
+    await refetch()
 }
+watch(error, (problem) => {
+  if (problem)
+    showingDetails.value = false
+})
 
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
-  void load()
   timer = setInterval(load, 5 * 60_000)
 })
 onBeforeUnmount(() => clearInterval(timer))
@@ -56,12 +43,11 @@ function confirmSet() {
 async function setNow() {
   if (!canSet.value)
     return
-  request++
   setting.value = true
   setError.value = null
   try {
     const c = await api<Clock>('clock', { method: 'POST', body: {} })
-    clock.value = c
+    put(c) // a read that went out before must not replace it
     confirming.value = false
     toast.add({
       title: 'Panel clock set',

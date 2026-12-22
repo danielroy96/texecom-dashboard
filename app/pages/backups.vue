@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { DiffGroup } from '~/components/DiffList.vue'
-import type { BackupCompare, Snapshot } from '~/utils/types'
+import type { BackupCompare } from '~/utils/types'
 import { ApiError } from '~/utils/errors'
 
 // Backups: compare the panel with a snapshot, a Wintex account or Wintex's factory defaults, and
@@ -15,7 +15,11 @@ const { savedAt } = useChanges()
 const toast = useToast()
 const route = useRoute()
 
-const snapshots = ref<Snapshot[]>([])
+const { data: list, error: readError, loading, refresh } = usePanelRead('snapshots')
+const snapshots = computed(() => list.value?.snapshots ?? [])
+const listError = computed(() => readError.value && !loading.value
+  ? explainError(readError.value)
+  : null)
 const chosenSnapshot = ref<number | undefined>()
 const file = ref<File | null>(null)
 const comparing = ref(false)
@@ -43,23 +47,15 @@ const sources = [
   { label: 'Snapshot', icon: 'i-lucide-camera', value: 'snapshot' },
   { label: 'Wintex file', icon: 'i-lucide-file-up', value: 'file' },
 ]
-const loading = ref(true)
-const listError = ref<string | null>(null)
 const selected = computed(() => snapshots.value.find(s => s.id === chosenSnapshot.value))
 const when = (t: string) => formatTime(t, { seconds: true })
 
 async function loadSnapshots() {
-  loading.value = true
-  listError.value = null
-  try {
-    snapshots.value = (await api<{ snapshots: Snapshot[] | null }>('snapshots')).snapshots ?? []
-  }
-  catch (err) {
-    listError.value = explainError(err)
-    return
-  }
-  finally {
-    loading.value = false
+  // A snapshot in the last list still exists (they're kept). One that isn't may be new.
+  if (!snapshots.value.some(s => s.id === Number(route.query.snapshot))) {
+    const { status } = await refresh()
+    if (status !== 'success')
+      return
   }
   if (route.query.snapshot && source.value === 'snapshot') {
     const id = Number(route.query.snapshot)
@@ -280,6 +276,7 @@ async function reviewLastRestore() {
   readingUndo.value = true
   undoReadError.value = null
   try {
+    // Straight from the service, never the cache: this is what gets undone.
     const journal = journalItems(await readWrites(), schema.value)
     const remaining = pendingRestores(journal).get(last.group)
     if (!remaining?.length) {
@@ -378,7 +375,7 @@ function showOutcome() {
             label="Settings history" class="-mx-2 @max-md/panel:hidden"
           />
         </div>
-        <USkeleton v-if="loading" class="h-10 w-full" />
+        <USkeleton v-if="loading && !snapshots.length" class="h-10 w-full" />
         <UAlert
           v-else-if="listError && source === 'snapshot'"
           title="Couldn’t load snapshots" :description="listError" color="error" variant="subtle" icon="i-lucide-circle-x"

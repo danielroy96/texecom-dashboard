@@ -13,8 +13,8 @@ import { ApiError } from '~/utils/errors'
 const { api } = useApi()
 const { info } = usePanel()
 
-const data = ref<Tests | null>(null)
-const error = ref<string | null>(null)
+const { data, error: readError, checked, refetch, refresh, put } = usePanelRead('tests')
+const error = computed(() => readError.value?.message ?? null)
 
 // Starting or stopping a test moves `epoch` on. A load that went out before then answers with
 // the test as it was (on the real panel a load can take seconds while a test stops), so its
@@ -22,22 +22,14 @@ const error = ref<string | null>(null)
 let epoch = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let mounted = false
-async function poll() {
+async function poll(again = false) {
   if (!mounted)
     return
   clearTimeout(timer)
   const asked = ++epoch
-  try {
-    const got = await api<Tests>('tests')
-    if (asked !== epoch)
-      return
-    data.value = got
-    error.value = null
-  }
-  catch (err) {
-    if (asked === epoch)
-      error.value = (err as Error).message
-  }
+  await (again
+    ? refetch()
+    : refresh())
   if (mounted && asked === epoch)
     timer = setTimeout(poll, data.value?.running ? 2000 : 30_000)
 }
@@ -59,7 +51,8 @@ function showRunning() {
   card?.scrollIntoView({ block: 'start' })
 }
 
-const running = computed(() => data.value?.running ?? null)
+// The last visit's tests and results show at once, but not a test it left running: that may be over.
+const running = computed(() => (checked.value && data.value?.running) || null)
 const enabled = computed(() => data.value?.enabled ?? info.value?.controls?.tests ?? false)
 
 // ------------------------------------------------------------------ starting
@@ -85,7 +78,7 @@ watch(outsideNow, () => {
   here.value = false
 })
 
-const available = computed(() => live.value && enabled.value && !running.value && !error.value)
+const available = computed(() => live.value && checked.value && enabled.value && !running.value && !error.value)
 const canStart = computed(() => available.value && !busy.value && !!choosing.value
   && (!outsideNow.value || here.value)
   && (!choosing.value.outputs || outputs.value.length > 0))
@@ -129,7 +122,7 @@ async function startTest() {
     // Show it running at once, from the start's own answer; the next poll catches up.
     epoch++
     if (data.value)
-      data.value = { ...data.value, running: res.run }
+      put({ ...data.value, running: res.run })
     choosing.value = null
     clearTimeout(timer)
     if (mounted)
@@ -154,11 +147,11 @@ async function stopTest() {
     // Over, from the stop's own answer.
     epoch++
     if (data.value) {
-      data.value = {
+      put({
         ...data.value,
         running: null,
         runs: [res.run, ...data.value.runs],
-      }
+      })
     }
     if (!res.ok) {
       toast.add({
@@ -179,7 +172,7 @@ async function stopTest() {
   }
   finally {
     stopping.value = false
-    await poll()
+    await poll(true)
   }
 }
 
@@ -343,7 +336,7 @@ const runItems = computed(() => (data.value?.runs ?? []).map(r => ({
     <UAlert
       v-if="error" color="error" variant="subtle" icon="i-lucide-circle-x"
       :title="data ? 'Couldn\'t refresh the tests' : 'Couldn\'t load the tests'" :description="error"
-      :actions="[{ label: 'Retry', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loadingAuto: true, onClick: poll }]"
+      :actions="[{ label: 'Retry', icon: 'i-lucide-refresh-cw', color: 'neutral', variant: 'outline', loadingAuto: true, onClick: () => poll(true) }]"
     />
     <UAlert
       v-else-if="data && !enabled"

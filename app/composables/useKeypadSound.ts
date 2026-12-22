@@ -227,8 +227,8 @@ if (import.meta.client) {
 
 export function useKeypadSound() {
   const { state, streaming } = usePanel()
-  const { api } = useApi()
   const config = useConfig()
+  const readAlerts = useSharedRead('alerts')
 
   const keypad = ref<KeypadSetup>({ ...ALL_TONES })
   const zoneChime = new Map<number, number>()
@@ -287,9 +287,9 @@ export function useKeypadSound() {
   }
 
   /** Chime on or off (Connect area flag 39), from the gateway's alerts (which carry the raw flags). */
-  async function loadChime() {
+  async function loadChime(maxAge?: number) {
     try {
-      const a = await api<{ area_flags?: string }>('alerts')
+      const a = await readAlerts(maxAge)
       const f = areaFlag(a.area_flags, 39)
       if (f !== null)
         chimeOn = f
@@ -348,7 +348,7 @@ export function useKeypadSound() {
         loaded = true
         await Promise.all([
           loadSettings(),
-          loadChime(),
+          loadChime(0), // with the alerts card's own read, when both have just opened
         ])
       }
       else {
@@ -362,7 +362,7 @@ export function useKeypadSound() {
       clearInterval(ticker)
       clearInterval(chimeTicker)
       ticker = setInterval(update, 500) // the exit tone's last seconds
-      chimeTicker = setInterval(loadChime, 60_000)
+      chimeTicker = setInterval(loadChime, 60_000, 30_000) // the alerts card may have just read them
     }
     catch (err) {
       problem.value = (err as Error).message || 'The browser wouldn\'t start the sound.'
